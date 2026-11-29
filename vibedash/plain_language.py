@@ -447,15 +447,36 @@ def explain_statistics(
             "far more “discoveries” than are real. The descriptions of your data in this report are still accurate.",
             "If you need proven drivers, use a method built for time series, or compare independent groups such as customers or stores.",
         )
+    design = validation.get("design") if isinstance(validation.get("design"), Mapping) else {}
+    entity = _name(design.get("entity_column"))
+    entities = _count(design.get("entity_count"))
+    if status == "inference_withheld" and validation.get("reason") == "too_few_entities":
+        if entity is None or entities is None:
+            return None
+        return _explanation(
+            f"Patterns were not tested, because the rows describe only {entities} different {entity} values.",
+            f"Several rows of the same {entity} are not independent evidence: they share whatever makes that "
+            f"{entity} different. With this few {entity} values, any test would mostly measure who happened to be "
+            "in the data, and would report “discoveries” that are not real. The descriptions of your data are still accurate.",
+            f"To test patterns, collect data on more {entity} values (at least {_count(design.get('min_entities')) or 10}).",
+        )
     if status == "ok":
         candidates = _count(validation.get("candidate_test_count"))
         survived = _count(validation.get("significant_test_count"))
         if candidates is None or survived is None:
             return None
+        meaning = (
+            "Testing many patterns at once guarantees some lucky hits. We corrected for that, so the patterns that "
+            "remain are unlikely to be chance. They are still associations, not proof of cause."
+        )
+        if design.get("clustered") and entity is not None and entities is not None:
+            meaning += (
+                f" The rows repeat the same {entity}, so each test counts the {entities} {entity} values as the "
+                "evidence, not every row; a pattern carried by one or two of them does not pass."
+            )
         return _explanation(
             f"We checked {candidates} possible patterns; {survived} held up under strict testing.",
-            "Testing many patterns at once guarantees some lucky hits. We corrected for that, so the patterns that "
-            "remain are unlikely to be chance. They are still associations, not proof of cause.",
+            meaning,
             "Use the confirmed patterns to choose what to investigate or test next, not as final answers.",
         )
     return None

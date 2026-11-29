@@ -286,10 +286,126 @@ def evaluate_segments_over_time(seeds: int = 300, *, alpha: float = DEFAULT_ALPH
     return report
 
 
+# --------------------------------------------------------------------------
+# Rows that repeat the same entity (players, patients, stores)
+# --------------------------------------------------------------------------
+#
+# Each entity has its own level, so its rows are correlated (intra-class
+# correlation, ICC).  Without clustering, twenty rows of one player count as
+# twenty independent players.  ``naive_rate`` runs the same engine on the
+# same rows with the entity column removed: what the scan reported before.
+
+
+def _entity_effects(rng: np.random.Generator, entity: np.ndarray, count: int, icc: float) -> np.ndarray:
+    return rng.normal(0.0, np.sqrt(icc), count)[entity] + rng.normal(0.0, np.sqrt(1.0 - icc), len(entity))
+
+
+def _players_team(rng: np.random.Generator, shift: float = 0.0) -> pd.DataFrame:
+    players, rows = 30, 20
+    player = np.repeat(np.arange(players), rows)
+    team = rng.permutation(np.repeat(["Red", "Blue"], players // 2))[player]
+    minutes = 70.0 + 10.0 * (_entity_effects(rng, player, players, 0.5) + shift * (team == "Red"))
+    return pd.DataFrame({"Player": [f"P{index}" for index in player], "Team": team, "Minutes": minutes})
+
+
+def _players_position_skewed(rng: np.random.Generator) -> pd.DataFrame:
+    players, rows = 30, 20
+    player = np.repeat(np.arange(players), rows)
+    position = rng.choice(["Defender", "Midfielder", "Forward"], players, p=(0.5, 0.3, 0.2))[player]
+    rating = np.exp(0.8 * _entity_effects(rng, player, players, 0.5))
+    return pd.DataFrame({"Player": [f"P{index}" for index in player], "Position": position, "Rating": rating})
+
+
+def _players_two_measures(rng: np.random.Generator) -> pd.DataFrame:
+    players, rows = 30, 20
+    player = np.repeat(np.arange(players), rows)
+    return pd.DataFrame({
+        "Player": [f"P{index}" for index in player],
+        "Minutes": 70.0 + 10.0 * _entity_effects(rng, player, players, 0.6),
+        "Distance": 9.0 + 1.2 * _entity_effects(rng, player, players, 0.6),
+    })
+
+
+def _patients_rate(rng: np.random.Generator) -> pd.DataFrame:
+    patients, visits = 16, 8
+    patient = np.repeat(np.arange(patients), visits)
+    arm = rng.permutation(np.repeat(["Drug", "Placebo"], patients // 2))[patient]
+    improved = np.where(_entity_effects(rng, patient, patients, 0.5) > 0.3, "Yes", "No")
+    return pd.DataFrame({"patient_id": [f"PT{index:03d}" for index in patient], "Arm": arm, "Improved": improved})
+
+
+def _stores(rng: np.random.Generator, promo_lift: float = 0.0) -> pd.DataFrame:
+    stores = 12
+    sizes = rng.choice([5, 20, 60, 150], stores)
+    store = np.repeat(np.arange(stores), sizes)
+    store_format = rng.permutation(np.array(["Mall"] * 3 + ["Street"] * (stores - 3)))[store]
+    promo = rng.choice(["Yes", "No"], len(store), p=(0.3, 0.7))
+    revenue = np.exp(7.0 + 0.5 * _entity_effects(rng, store, stores, 0.3) + promo_lift * (promo == "Yes"))
+    return pd.DataFrame({"Store": [f"S{index}" for index in store], "Format": store_format, "Revenue": revenue}
+                        if promo_lift == 0.0 else
+                        {"Store": [f"S{index}" for index in store], "Promo": promo, "Revenue": revenue})
+
+
+ENTITY_SCENARIOS = (
+    ("players_team_null", "false_alarm", 0.07, ["Minutes", "Team"], _players_team, "Player",
+     "30 players x 20 matches, ICC 0.5, team fixed per player, no team difference."),
+    ("players_position_skewed_null", "false_alarm", 0.07, ["Rating", "Position"], _players_position_skewed, "Player",
+     "30 players, unequal positions (50/30/20%), log-normal ratings with ICC 0.5, no position difference."),
+    ("players_correlation_null", "false_alarm", 0.07, ["Minutes", "Distance"], _players_two_measures, "Player",
+     "Two unrelated measures that both vary mostly between players (ICC 0.6)."),
+    ("patients_rate_null", "false_alarm", 0.07, ["Improved", "Arm"], _patients_rate, "patient_id",
+     "16 patients x 8 visits, arm fixed per patient, improvement depends on the patient but not the arm."),
+    ("stores_unbalanced_null", "false_alarm", 0.07, ["Revenue", "Format"], _stores, "Store",
+     "12 stores of 5 to 150 rows, 3 mall versus 9 street stores, log-normal revenue, no format difference."),
+    ("players_team_difference", "detection", 0.70, ["Minutes", "Team"],
+     lambda rng: _players_team(rng, shift=0.75), "Player",
+     "One team plays 0.75 standard deviations more minutes (15 players per team, ICC 0.5)."),
+    ("stores_promo_lift", "detection", 0.70, ["Revenue", "Promo"],
+     lambda rng: _stores(rng, promo_lift=0.15), "Store",
+     "Promotion days earn 16% more within each store; 12 unbalanced stores."),
+)
+
+
+def evaluate_repeated_entities(seeds: int = 300, *, alpha: float = DEFAULT_ALPHA, base_seed: int = 20261129) -> dict:
+    """False alarms and detection when rows repeat the same entity."""
+    if seeds < 1:
+        raise ValueError("seeds must be positive")
+    report = {"seeds": seeds, "alpha": alpha, "scenarios": []}
+    for offset, (name, metric, threshold, columns, generate, entity, description) in enumerate(ENTITY_SCENARIOS):
+        rng = np.random.default_rng(base_seed + offset)
+        hits = naive = 0
+        for _ in range(seeds):
+            frame = generate(rng)
+            for target, data in (("clustered", frame), ("naive", frame.drop(columns=entity))):
+                result = StatisticalValidationEngine(data, alpha=alpha).analyze(max_results=20)
+                test = next((item for item in result.get("tests") or [] if item.get("columns") == columns), None)
+                flagged = bool(test and test.get("significant"))
+                if target == "clustered":
+                    hits += flagged
+                else:
+                    naive += flagged
+        rate = hits / seeds
+        allowance = 2.0 * float(np.sqrt(threshold * (1.0 - threshold) / seeds))
+        passed = rate <= threshold + allowance if metric == "false_alarm" else rate >= threshold - allowance
+        report["scenarios"].append({
+            "name": name,
+            "description": description,
+            "metric": metric,
+            "threshold": threshold,
+            "rate": rate,
+            "naive_rate": naive / seeds,
+            "allowance": round(allowance, 4),
+            "passed": bool(passed),
+        })
+    report["passed"] = all(item["passed"] for item in report["scenarios"])
+    return report
+
+
 if __name__ == "__main__":  # pragma: no cover - manual reporting helper
     import json
 
     print(json.dumps({
         "segments": evaluate_group_comparisons(1000),
         "segments_over_time": evaluate_segments_over_time(1000),
+        "repeated_entities": evaluate_repeated_entities(1000),
     }, indent=2))
