@@ -106,6 +106,8 @@ profile and are follow-up integrations.
 | `src/semantic_contract.py` | Bounded proposal, validation, fingerprinting, and confirmed profile overrides | Domain truth, ontology management, or standalone drift/direct ML confirmation |
 | `vibedash/comparison_semantics.py` | Matching roles and units across two confirmed schemas and schema-only audit metadata | Scale conversion, currency conversion, or proof that row/population definitions match |
 | `src/statistical_primitives.py` | Validated Pearson intervals, Welch inference, Hedges' g, Benjamini–Hochberg FDR, PSI, and total-variation calculations shared across engines | Eligibility rules, semantic interpretation, or causal claims |
+| `src/repeated_entities.py` | Finds the column whose values repeat the same player, patient, store or customer, preferring a coarser nesting level when it has enough entities | Proof of the sampling design; two-way clustering |
+| `src/cluster_inference.py` | Least squares with CR2 cluster-robust errors, Bell-McCaffrey degrees of freedom for one contrast and a moment-matched F test for several | Random-effects or mixed models |
 | `src/demo_data.py` | Deterministic synthetic SaaS data for the product demo | User data or production fixtures |
 | `src/data_analyzer.py` | Descriptive profiling and data-quality checks | Predictive modelling |
 | `vibedash/insight_engine.py` | Deterministic evidence-backed findings | Causal claims |
@@ -326,6 +328,39 @@ datasets without dates, or change the separate two-period/drift/predictive
 engines. Those inference designs need their own review. Methodological basis:
 [NIST consequences of non-randomness](https://itl.nist.gov/div898/handbook/eda/section2/eda251.htm)
 and [SciPy Pearson assumptions](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.pearsonr.html).
+
+### Repeated entities
+
+Rows of one player, patient or store share whatever makes that entity
+different, so they are not independent observations. Before any test, the
+engine looks for a column that repeats entities (identifier role, an entity
+name such as player/patient/store/customer, or a text column with more
+repeating labels than the segment limit). Players nested in clubs are
+clustered by club when there are enough clubs. The report carries
+`design.entity_column`, the entity count and why the column was chosen;
+`analysis_context["entity_column"]` overrides the choice.
+
+With an entity column every test is clustered by it:
+
+- group differences fit cell means by least squares with CR2 cluster-robust
+  errors (Bell and McCaffrey 2002); one contrast uses Bell-McCaffrey
+  Satterthwaite degrees of freedom, which shrink when only a few entities sit
+  in one group (Imbens and Kolesar 2016); three or more groups use a Wald F
+  test whose denominator degrees of freedom match the moments of the CR2
+  covariance to a Wishart distribution (after Pustejovsky and Tipton 2018);
+- two-level outcomes use the same model on 0/1 values; when both the outcome
+  and the segment are fixed per entity, the exact or chi-square table test runs
+  on one row per entity;
+- correlations test the slope between standardised measures and also report
+  the within-entity and between-entity correlations, flagging opposite signs;
+- a group needs at least 3 entities and a file at least 8, otherwise inference
+  is withheld with `reason=too_few_entities`.
+
+The repeated-entity gate in `vibedash/group_quality.py` measures false alarms
+on players, patients and unbalanced stores (about 4-6% at 1,000 seeds, against
+28-73% when rows are treated as independent) and detection of a real team gap
+and a within-store promotion lift (75-79%). Dependence through a second
+repeating column (for example opponent as well as player) is not modelled.
 
 ## Drift-monitoring flow
 

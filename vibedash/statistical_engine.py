@@ -10,13 +10,27 @@ from src.column_semantics import columns_for_role, profile_dataframe_columns
 from src.analysis_context import is_relevant
 from src.structural_dependencies import additive_pair_dependency, detect_additive_dependencies
 from src.semantic_contract import ALLOWED_UNITS, infer_column_unit
+from src.cluster_inference import (
+    ClusterRobustOLS,
+    cell_means_design,
+    difference_contrast,
+    equal_means_contrast,
+)
 from src.group_statistics import (
+    GroupMeansComparison,
+    PairwiseDifference,
+    RateTestResult,
+    WelchAnovaResult,
     compare_group_means,
+    holm,
     newcombe_difference,
     rate_difference_test,
+    welch_anova,
     wilson_interval,
 )
+from src.repeated_entities import detect_entity_column, entity_labels
 from src.statistical_primitives import (
+    WelchResult,
     benjamini_hochberg as _benjamini_hochberg,
     pearson_summary,
     welch_independent_summary,
@@ -30,6 +44,12 @@ MAX_NUMERIC_COLUMNS = 8
 MAX_CATEGORICAL_COLUMNS = 5
 MAX_GROUP_LEVELS = 12
 MAX_REPORTED_PAIRS = 6
+# Rows that repeat an entity are tested with entity-clustered (CR2) methods.
+# In simulations (skewed values, unequal entity sizes and group splits) the
+# clustered tests kept false alarms at or below 5% from 6 entities and 3 per
+# group; 8 entities leaves a margin. Below that, inference is withheld.
+MIN_ENTITIES = 8
+MIN_ENTITIES_PER_GROUP = 3
 MAGNITUDE_RANK = {"large": 0, "medium": 1, "small": 2, "negligible": 3}
 _POSITIVE_LABELS = frozenset({"yes", "y", "true", "t", "1", "1.0"})
 
@@ -96,6 +116,8 @@ class StatisticalValidationEngine:
             structural_dependencies if structural_dependencies is not None
             else detect_additive_dependencies(df, self.column_profiles, self.analysis_context)
         )
+        self.entity_design: Optional[Dict[str, Any]] = None
+        self._entities: Optional[pd.Series] = None
 
     def analyze(self, max_results: int = 6) -> Dict[str, Any]:
         """Return corrected test results, ordered by adjusted p-value."""
@@ -135,15 +157,26 @@ class StatisticalValidationEngine:
                 ],
             }
 
+        design = detect_entity_column(
+            self.df, self.column_profiles, self.analysis_context, min_entities=MIN_ENTITIES
+        )
+        if design is not None and design["entity_count"] < MIN_ENTITIES:
+            return self._few_entities_report(design)
+        self.entity_design = design
+        self._entities = entity_labels(self.df, design)
+
         candidates = (
             self._correlation_candidates()
             + self._group_candidates()
             + self._rate_candidates()
         )
         if not candidates:
-            return self._empty_report(
+            report = self._empty_report(
                 "No eligible hypotheses: more numeric variation or adequately sized groups are required."
             )
+            if design is not None:
+                report["design"] = _design_summary(design)
+            return report
 
         adjusted = _benjamini_hochberg([item.raw_p_value for item in candidates])
         for result, adjusted_p_value in zip(candidates, adjusted):
@@ -181,6 +214,16 @@ class StatisticalValidationEngine:
         )
         significant_count = sum(bool(item.significant) for item in candidates)
         displayed = _diversified(candidates, max_results)
+        summary = (
+            f"Evaluated {len(candidates)} automatically generated hypotheses; "
+            f"{significant_count} remained significant at FDR {self.alpha:.0%}."
+        )
+        if design is not None:
+            summary += (
+                f" Rows repeat the same {design['entity_column']} "
+                f"({design['entity_count']} distinct values), so each test uses the variation "
+                f"between {design['entity_column']} values, not between rows."
+            )
         return {
             "status": "ok",
             "alpha": self.alpha,
@@ -188,20 +231,16 @@ class StatisticalValidationEngine:
             "candidate_test_count": len(candidates),
             "displayed_test_count": len(displayed),
             "significant_test_count": significant_count,
-            "summary": (
-                f"Evaluated {len(candidates)} automatically generated hypotheses; "
-                f"{significant_count} remained significant at FDR {self.alpha:.0%}."
-            ),
+            "summary": summary,
+            "design": _design_summary(design),
             "tests": [item.to_dict() for item in displayed],
-            "methodology_notes": [
-                "The sampling design and independence of observations have not been verified automatically; these tests are conditional on their assumptions.",
+            "methodology_notes": self._design_notes(design) + [
                 "P-values are adjusted across every eligible hypothesis, not only displayed results.",
                 (
                     f"The automatic scan is bounded to the first {MAX_NUMERIC_COLUMNS} eligible numeric "
                     f"and {MAX_CATEGORICAL_COLUMNS} categorical columns; group comparisons use levels with at "
                     f"least {MIN_GROUP_SAMPLE} rows and at most {MAX_GROUP_LEVELS} such levels."
                 ),
-                "Three or more groups use Welch's ANOVA (bootstrap-t p-value up to 5,000 rows) with family-wise adjusted pairwise differences and simultaneous intervals, reported only when the overall test survives FDR; a two-level outcome across segments is a rate comparison (chi-square when every expected count is at least 5, otherwise Fisher's exact or a seeded Monte Carlo exact test).",
                 "Identifiers and temporal fields are excluded; numeric category codes are tested as categories, not measures.",
                 "Confidence intervals quantify uncertainty; effect sizes quantify practical magnitude.",
                 "Statistical association alone does not establish causality or business importance.",
@@ -254,7 +293,9 @@ class StatisticalValidationEngine:
                         if test["significant"]
                         else "Treat the result as inconclusive; collect more data or test a pre-specified hypothesis."
                     ),
-                    "confidence": _sample_support(int(test["sample_size"])),
+                    "confidence": _sample_support(int(
+                        (test.get("estimates") or {}).get("entity_count") or test["sample_size"]
+                    )),
                     "severity": "warning" if test["significant"] else "info",
                     "sample_size": int(test["sample_size"]),
                     "metrics": {
@@ -292,17 +333,39 @@ class StatisticalValidationEngine:
                     continue
                 correlation = summary.correlation
                 lower, upper = summary.confidence_interval
+                p_value = summary.p_value
+                method = "Pearson correlation"
+                estimates: Dict[str, Any] = {"pearson_r": round(float(correlation), 6)}
+                limitations = [
+                    "Pearson correlation measures linear association and can be sensitive to outliers.",
+                    "Association does not establish causality; confounding may explain the pattern.",
+                ]
+                if self._entities is not None:
+                    clustered = self._clustered_correlation(paired)
+                    if clustered is None:
+                        continue
+                    p_value, (lower, upper), extra = clustered
+                    method = "Pearson correlation, entity-clustered test (CR2)"
+                    estimates.update(extra)
+                    limitations = self._clustered_limitations(extra["entity_count"], int(len(paired))) + limitations
+                    within, between = extra.get("within_entity_r"), extra.get("between_entity_r")
+                    if within is not None and between is not None and within * between < 0 and min(abs(within), abs(between)) >= 0.1:
+                        limitations.insert(0, (
+                            f"Within one {self.entity_design['entity_column']} the association runs the other way "
+                            f"(r={within:.2f}) than between {self.entity_design['entity_column']} values (r={between:.2f}); "
+                            "the pooled correlation hides this."
+                        ))
                 results.append(
                     StatisticalTestResult(
                         test_id=f"pearson-{left}-{right}",
                         family="correlation",
                         title=f"Linear association: {left} vs {right}",
-                        method="Pearson correlation",
+                        method=method,
                         null_hypothesis="The population linear correlation is zero.",
                         columns=[str(left), str(right)],
                         sample_size=int(len(paired)),
                         statistic=round(float(correlation), 6),
-                        raw_p_value=summary.p_value,
+                        raw_p_value=p_value,
                         adjusted_p_value=None,
                         significant=None,
                         effect_size={
@@ -316,11 +379,8 @@ class StatisticalValidationEngine:
                             "upper": round(upper, 6),
                             "parameter": "Pearson r",
                         },
-                        estimates={"pearson_r": round(float(correlation), 6)},
-                        limitations=[
-                            "Pearson correlation measures linear association and can be sensitive to outliers.",
-                            "Association does not establish causality; confounding may explain the pattern.",
-                        ],
+                        estimates=estimates,
+                        limitations=limitations,
                     )
                 )
         return results
@@ -332,6 +392,12 @@ class StatisticalValidationEngine:
         for category in categorical_columns:
             counts = self.df[category].dropna().value_counts()
             levels = list(counts.index)
+            if self._entities is not None:
+                for numeric in numeric_columns:
+                    result = self._clustered_group_result(numeric, category, levels)
+                    if result is not None:
+                        results.append(result)
+                continue
             if len(levels) == 2:
                 left_level, right_level = levels
                 for numeric in numeric_columns:
@@ -379,10 +445,16 @@ class StatisticalValidationEngine:
         category: Any,
         groups: List[Any],
         excluded_rows: int,
+        *,
+        comparison: Optional[GroupMeansComparison] = None,
+        limitations: Optional[List[str]] = None,
+        extra_estimates: Optional[Dict[str, Any]] = None,
+        group_entities: Optional[List[int]] = None,
     ) -> Optional[StatisticalTestResult]:
         names = [str(level) for level, _ in groups]
         arrays = [values for _, values in groups]
-        comparison = compare_group_means(arrays)
+        if comparison is None:
+            comparison = compare_group_means(arrays)
         if comparison is None:
             return None
         summary, pairs = comparison.anova, comparison.pairs
@@ -413,12 +485,13 @@ class StatisticalValidationEngine:
                 "ci_lower": round(low_ci, 6),
                 "ci_upper": round(high_ci, 6),
             })
-        limitations = [
-            "Welch's ANOVA compares group means without assuming equal variances; it assumes independent observations.",
-            "Means are sensitive to outliers; a few very large values can drive a group difference.",
-            "Pairwise differences are family-wise adjusted, and their intervals hold simultaneously across all pairs.",
-            "Association with a segment does not establish that the segment causes the difference.",
-        ]
+        if limitations is None:
+            limitations = [
+                "Welch's ANOVA compares group means without assuming equal variances; it assumes independent observations.",
+                "Means are sensitive to outliers; a few very large values can drive a group difference.",
+                "Pairwise differences are family-wise adjusted, and their intervals hold simultaneously across all pairs.",
+                "Association with a segment does not establish that the segment causes the difference.",
+            ]
         if excluded_rows:
             limitations.append(
                 f"{excluded_rows} rows in levels with fewer than {MIN_GROUP_SAMPLE} observations were not compared."
@@ -452,7 +525,12 @@ class StatisticalValidationEngine:
                 "unit": self._unit(numeric),
                 "group_count": len(names),
                 "groups": [
-                    {"group": names[index], "size": summary.sizes[index], "mean": round(summary.means[index], 6)}
+                    {
+                        "group": names[index],
+                        "size": summary.sizes[index],
+                        "mean": round(summary.means[index], 6),
+                        **({"entities": group_entities[index]} if group_entities else {}),
+                    }
                     for index in order
                 ],
                 "highest_group": names[top],
@@ -465,6 +543,7 @@ class StatisticalValidationEngine:
                 "pairs_tested": len(pairs),
                 "pairwise": pairwise[:MAX_REPORTED_PAIRS],
                 "excluded_rows": excluded_rows,
+                **(extra_estimates or {}),
             },
             limitations=limitations,
         )
@@ -507,8 +586,23 @@ class StatisticalValidationEngine:
 
     def _rate_result(self, outcome: Any, outcome_counts: pd.Series, segment: Any) -> Optional[StatisticalTestResult]:
         frame = self.df[[outcome, segment]].dropna()
+        per_entity_count = None
+        if self._entities is not None:
+            owners = self._entities.loc[frame.index].to_numpy()
+            spread = frame.groupby(owners, sort=False).nunique()
+            if bool((spread[outcome] <= 1).all() and (spread[segment] <= 1).all()):
+                # Both columns are fixed per entity: the data hold one outcome
+                # per entity, so compare entities directly with the exact or
+                # chi-square table test instead of an approximate clustered one.
+                frame = frame.groupby(owners, sort=False).first()
+                per_entity_count = int(len(frame))
         segment_counts = frame[segment].value_counts()
         sized = [level for level in segment_counts.index if int(segment_counts[level]) >= MIN_GROUP_SAMPLE]
+        entities = None
+        if self._entities is not None and per_entity_count is None:
+            entities = self._entities.loc[frame.index]
+            per_level = entities.groupby(frame[segment].to_numpy()).nunique()
+            sized = [level for level in sized if int(per_level.get(level, 0)) >= MIN_ENTITIES_PER_GROUP]
         if len(sized) < 2 or len(sized) > MAX_GROUP_LEVELS:
             return None
         positive = _positive_level(outcome_counts)
@@ -526,10 +620,18 @@ class StatisticalValidationEngine:
         top, bottom = order[0], order[-1]
         pair_count = len(names) * (len(names) - 1) // 2
         level = 1.0 - (1.0 - 0.95) / pair_count
-        lower, upper = newcombe_difference(successes[top], totals[top], successes[bottom], totals[bottom], level)
+        effective = [float(total) for total in totals]
+        extra: Dict[str, Any] = {}
+        if entities is not None:
+            clustered = self._clustered_rate(frame, outcome, segment, positive, sized, entities, top, bottom, level)
+            if clustered is None:
+                return None
+            test, (lower, upper), effective, extra = clustered
+        else:
+            lower, upper = newcombe_difference(successes[top], totals[top], successes[bottom], totals[bottom], level)
         segments = []
         for index in order:
-            low, high = wilson_interval(successes[index], totals[index])
+            low, high = wilson_interval(rates[index] * effective[index], effective[index])
             segments.append({
                 "segment": names[index],
                 "size": totals[index],
@@ -544,15 +646,38 @@ class StatisticalValidationEngine:
             "Rate differences between segments are associations; other differences between the segments may explain them.",
             f"The interval for the highest-minus-lowest rate is simultaneous across all {pair_count} segment pairs.",
         ]
+        if per_entity_count is not None:
+            entity = self.entity_design["entity_column"]
+            limitations[0] = (
+                f"Each {entity} has a single {outcome} and {segment}, so the test counts each of the "
+                f"{sum(totals)} {entity} values once; different {entity} values are assumed independent."
+            )
+            extra = {
+                "entity_column": entity,
+                "entity_count": int(sum(totals)),
+                "segment_fixed_within_entity": True,
+                "compared_per_entity": True,
+            }
+        if entities is not None:
+            limitations = self._clustered_limitations(extra["entity_count"], int(sum(totals))) + limitations[1:]
+            if extra.get("segment_fixed_within_entity"):
+                limitations.insert(1, (
+                    f"Each {self.entity_design['entity_column']} belongs to one {segment}, so this compares "
+                    f"{extra['entity_count']} {self.entity_design['entity_column']} values, not {sum(totals)} rows."
+                ))
         if excluded_rows:
             limitations.append(
-                f"{excluded_rows} rows in segments with fewer than {MIN_GROUP_SAMPLE} observations were not compared."
+                f"{excluded_rows} {'entities' if per_entity_count is not None else 'rows'} in segments with fewer "
+                f"than {MIN_GROUP_SAMPLE} observations were not compared."
             )
         return StatisticalTestResult(
             test_id=f"rate-{outcome}-{segment}",
             family="rate-comparison",
             title=f"Rate differences: {outcome} = {positive} across {segment}",
-            method=test.method,
+            method=(
+                f"{test.method}, one row per {self.entity_design['entity_column']}"
+                if per_entity_count is not None else test.method
+            ),
             null_hypothesis=f"The share of {outcome} = {positive} is equal in every {segment} group.",
             columns=[str(outcome), str(segment)],
             sample_size=int(sum(totals)),
@@ -584,6 +709,7 @@ class StatisticalValidationEngine:
                 "rate_difference": round(rates[top] - rates[bottom], 6),
                 "min_expected_count": round(test.min_expected_count, 3),
                 "excluded_rows": excluded_rows,
+                **extra,
             },
             limitations=limitations,
         )
@@ -594,12 +720,18 @@ class StatisticalValidationEngine:
         category: Any,
         left_level: Any,
         right_level: Any,
-        left: pd.Series,
-        right: pd.Series,
+        left: Any,
+        right: Any,
+        *,
+        summary: Optional[WelchResult] = None,
+        method: str = "Welch's independent-samples t-test",
+        limitations: Optional[List[str]] = None,
+        extra_estimates: Optional[Dict[str, Any]] = None,
     ) -> Optional[StatisticalTestResult]:
-        left_values = left.to_numpy(dtype=float)
-        right_values = right.to_numpy(dtype=float)
-        summary = welch_independent_summary(left_values, right_values)
+        left_values = np.asarray(left, dtype=float)
+        right_values = np.asarray(right, dtype=float)
+        if summary is None:
+            summary = welch_independent_summary(left_values, right_values)
         if summary is None:
             return None
         left_name = str(left_level)
@@ -608,7 +740,7 @@ class StatisticalValidationEngine:
             test_id=f"welch-{numeric}-{category}-{left_name}-{right_name}",
             family="group-comparison",
             title=f"Group difference: {numeric} by {category}",
-            method="Welch's independent-samples t-test",
+            method=method,
             null_hypothesis=f"Mean {numeric} is equal for {left_name} and {right_name}.",
             columns=[str(numeric), str(category)],
             sample_size=int(len(left_values) + len(right_values)),
@@ -637,9 +769,13 @@ class StatisticalValidationEngine:
                 "group_a_mean": round(float(np.mean(left_values)), 6),
                 "group_b_mean": round(float(np.mean(right_values)), 6),
                 "mean_difference": round(summary.mean_difference, 6),
-                "welch_degrees_of_freedom": round(summary.degrees_of_freedom, 3),
+                **(
+                    extra_estimates
+                    if extra_estimates
+                    else {"welch_degrees_of_freedom": round(summary.degrees_of_freedom, 3)}
+                ),
             },
-            limitations=[
+            limitations=limitations or [
                 "Welch's t-test assumes independent observations and estimates a difference in means.",
                 "Outliers, dependence, selection bias or confounding can invalidate the conclusion.",
             ],
@@ -716,6 +852,316 @@ class StatisticalValidationEngine:
             f"(adjusted p={adjusted}). This does not prove that the groups are equivalent."
         )
 
+    # ------------------------------------------------------------------
+    # Repeated entities: tests clustered by player, patient, store, ...
+    # ------------------------------------------------------------------
+
+    def _entity_column_names(self) -> set:
+        return {self.entity_design["entity_column"]} if self.entity_design else set()
+
+    def _clustered_limitations(self, entity_count: int, rows: int) -> List[str]:
+        entity = self.entity_design["entity_column"]
+        return [
+            (
+                f"Rows of the same {entity} may be correlated; uncertainty comes from the {entity_count} "
+                f"distinct {entity} values, not from the {rows} rows (CR2 cluster-robust errors)."
+            ),
+            f"Different {entity} values are assumed to be independent of each other.",
+        ]
+
+    def _clustered_correlation(self, paired: pd.DataFrame) -> Optional[tuple]:
+        entities = self._entities.loc[paired.index]
+        entity_count = int(entities.nunique())
+        if entity_count < MIN_ENTITIES:
+            return None
+        left = paired["left"].to_numpy(dtype=float)
+        right = paired["right"].to_numpy(dtype=float)
+        left_scaled = (left - left.mean()) / left.std()
+        right_scaled = (right - right.mean()) / right.std()
+        try:
+            model = ClusterRobustOLS(
+                right_scaled, np.column_stack([np.ones(len(left)), left_scaled]), entities.to_numpy()
+            )
+            test = model.test(np.array([[0.0, 1.0]]))
+        except np.linalg.LinAlgError:
+            return None
+        if test is None:
+            return None
+        lower, upper = test.interval(0.95)
+        frame = pd.DataFrame({"left": left, "right": right, "entity": entities.to_numpy()})
+        centred = frame[["left", "right"]] - frame.groupby("entity")[["left", "right"]].transform("mean")
+        means = frame.groupby("entity")[["left", "right"]].mean()
+        extra = {
+            "entity_column": self.entity_design["entity_column"],
+            "entity_count": entity_count,
+            "within_entity_r": _safe_correlation(centred["left"], centred["right"]),
+            "between_entity_r": _safe_correlation(means["left"], means["right"]),
+            "clustered_degrees_of_freedom": round(test.df_denominator, 3),
+        }
+        return test.p_value, (max(-1.0, lower), min(1.0, upper)), extra
+
+    def _clustered_groups(self, numeric: Any, category: Any, levels: List[Any]) -> Optional[Dict[str, Any]]:
+        values = _finite_numeric(self.df[numeric])
+        labels = self.df.loc[values.index, category]
+        entities = self._entities.loc[values.index]
+        kept = []
+        for level in levels:
+            mask = (labels == level).to_numpy()
+            if int(mask.sum()) >= MIN_GROUP_SAMPLE and int(entities[mask].nunique()) >= MIN_ENTITIES_PER_GROUP:
+                kept.append(level)
+        if len(kept) < 2 or len(kept) > MAX_GROUP_LEVELS:
+            return None
+        inside = labels.isin(kept).to_numpy()
+        group_entities = entities[inside]
+        entity_count = int(group_entities.nunique())
+        if entity_count < MIN_ENTITIES:
+            return None
+        codes = pd.Categorical(labels[inside], categories=kept).codes.astype(int)
+        counts = self.df[category].dropna().value_counts()
+        between = bool(
+            pd.DataFrame({"entity": group_entities.to_numpy(), "label": codes})
+            .groupby("entity")["label"].nunique().max() == 1
+        )
+        return {
+            "values": values.to_numpy(dtype=float)[inside],
+            "codes": codes,
+            "entities": group_entities.to_numpy(),
+            "levels": kept,
+            "entity_count": entity_count,
+            "group_entities": [
+                int(pd.Series(group_entities.to_numpy()[codes == index]).nunique())
+                for index in range(len(kept))
+            ],
+            "excluded_rows": int(counts.sum() - counts[kept].sum()),
+            "between_entities": between,
+        }
+
+    def _clustered_group_result(self, numeric: Any, category: Any, levels: List[Any]) -> Optional[StatisticalTestResult]:
+        data = self._clustered_groups(numeric, category, levels)
+        if data is None or (len(levels) == 2) != (len(data["levels"]) == 2):
+            return None
+        values, codes, kept = data["values"], data["codes"], data["levels"]
+        count = len(kept)
+        try:
+            model = ClusterRobustOLS(values, cell_means_design(codes, count), data["entities"])
+        except np.linalg.LinAlgError:
+            return None
+        entity = self.entity_design["entity_column"]
+        limitations = self._clustered_limitations(data["entity_count"], int(len(values)))
+        if data["between_entities"]:
+            limitations.append(
+                f"Each {entity} belongs to one {category}, so this compares {data['entity_count']} "
+                f"{entity} values, not {len(values)} rows."
+            )
+        limitations += [
+            "Means are sensitive to outliers; a few very large values can drive a group difference.",
+            "Association with a segment does not establish that the segment causes the difference.",
+        ]
+        extra = {
+            "entity_column": entity,
+            "entity_count": data["entity_count"],
+            "segment_fixed_within_entity": data["between_entities"],
+        }
+        arrays = [values[codes == index] for index in range(count)]
+        if count == 2:
+            test = model.test(difference_contrast(2, 0, 1))
+            plain = welch_independent_summary(arrays[0], arrays[1])
+            if test is None or plain is None:
+                return None
+            summary = WelchResult(
+                statistic=test.statistic,
+                p_value=test.p_value,
+                degrees_of_freedom=test.df_denominator,
+                mean_difference=test.estimate[0],
+                standard_error=float(test.standard_error),
+                confidence_interval=test.interval(0.95),
+                hedges_g=plain.hedges_g,
+            )
+            extra.update({
+                "group_a_entities": data["group_entities"][0],
+                "group_b_entities": data["group_entities"][1],
+                "clustered_degrees_of_freedom": round(test.df_denominator, 3),
+            })
+            return self._welch_result(
+                numeric, category, kept[0], kept[1], arrays[0], arrays[1],
+                summary=summary,
+                method="Entity-clustered mean difference (CR2, Bell-McCaffrey df)",
+                limitations=limitations,
+                extra_estimates=extra,
+            )
+        omnibus = model.test(equal_means_contrast(count))
+        plain = welch_anova(arrays)
+        if omnibus is None or plain is None:
+            return None
+        index_pairs = [(left, right) for left in range(count) for right in range(left + 1, count)]
+        level = 1.0 - (1.0 - 0.95) / len(index_pairs)
+        tests = [model.test(difference_contrast(count, left, right)) for left, right in index_pairs]
+        if any(test is None for test in tests):
+            return None
+        adjusted = holm([test.p_value for test in tests])
+        pairs = [
+            PairwiseDifference(
+                left=left,
+                right=right,
+                difference=test.estimate[0],
+                p_value=test.p_value,
+                adjusted_p_value=adjusted_p,
+                confidence_interval=test.interval(level),
+            )
+            for (left, right), test, adjusted_p in zip(index_pairs, tests, adjusted)
+        ]
+        anova = WelchAnovaResult(
+            statistic=omnibus.statistic,
+            p_value=omnibus.p_value,
+            df_between=float(count - 1),
+            df_within=omnibus.df_denominator,
+            omega_squared=plain.omega_squared,
+            sizes=tuple(len(array) for array in arrays),
+            means=tuple(float(np.mean(array)) for array in arrays),
+        )
+        comparison = GroupMeansComparison(
+            anova=anova,
+            p_value=omnibus.p_value,
+            method="Entity-clustered comparison of means (CR2 Wald F test, Holm-adjusted pairs)",
+            pairs=pairs,
+        )
+        limitations.append(
+            f"Pairwise differences are Holm-adjusted; the gap interval is Bonferroni-simultaneous across {len(pairs)} pairs."
+        )
+        return self._anova_result(
+            numeric, category, list(zip(kept, arrays)), data["excluded_rows"],
+            comparison=comparison,
+            limitations=limitations,
+            extra_estimates=extra,
+            group_entities=data["group_entities"],
+        )
+
+    def _clustered_rate(
+        self,
+        frame: pd.DataFrame,
+        outcome: Any,
+        segment: Any,
+        positive: Any,
+        sized: List[Any],
+        entities: pd.Series,
+        top: int,
+        bottom: int,
+        level: float,
+    ) -> Optional[tuple]:
+        entities = entities.loc[frame.index]
+        inside = frame[segment].isin(sized).to_numpy()
+        labels = frame[segment].to_numpy(dtype=object)[inside]
+        events = (frame[outcome] == positive).to_numpy(dtype=float)[inside]
+        groups = entities.to_numpy()[inside]
+        entity_count = int(pd.Series(groups).nunique())
+        if entity_count < MIN_ENTITIES:
+            return None
+        codes = pd.Categorical(labels, categories=sized).codes.astype(int)
+        count = len(sized)
+        try:
+            model = ClusterRobustOLS(events, cell_means_design(codes, count), groups)
+        except np.linalg.LinAlgError:
+            return None
+        omnibus = model.test(difference_contrast(2, 0, 1) if count == 2 else equal_means_contrast(count))
+        gap = model.test(difference_contrast(count, top, bottom))
+        if omnibus is None or gap is None:
+            return None
+        plain = rate_difference_test(
+            [int(events[codes == index].sum()) for index in range(count)],
+            [int((codes == index).sum()) for index in range(count)],
+        )
+        if plain is None:
+            return None
+        test = RateTestResult(
+            statistic=omnibus.statistic if count > 2 else omnibus.statistic ** 2,
+            p_value=omnibus.p_value,
+            method="Entity-clustered comparison of rates (CR2 linear probability model)",
+            cramers_v=plain.cramers_v,
+            min_expected_count=plain.min_expected_count,
+        )
+        effective = []
+        for index in range(count):
+            mask = codes == index
+            rate = float(events[mask].mean())
+            variance = float(model.covariance[index, index])
+            entities_here = int(pd.Series(groups[mask]).nunique())
+            if 0.0 < rate < 1.0 and variance > 0:
+                effective.append(float(np.clip(rate * (1.0 - rate) / variance, 1.0, mask.sum())))
+            else:
+                effective.append(float(entities_here))
+        between = bool(pd.DataFrame({"entity": groups, "label": codes}).groupby("entity")["label"].nunique().max() == 1)
+        lower, upper = gap.interval(level)
+        extra = {
+            "entity_column": self.entity_design["entity_column"],
+            "entity_count": entity_count,
+            "segment_fixed_within_entity": between,
+            "clustered_degrees_of_freedom": round(omnibus.df_denominator, 3),
+        }
+        return test, (max(-1.0, lower), min(1.0, upper)), effective, extra
+
+    def _design_notes(self, design: Optional[Mapping[str, Any]]) -> List[str]:
+        if design is None:
+            return [
+                "The sampling design and independence of observations have not been verified automatically; these tests are conditional on their assumptions.",
+                "No column repeats an entity (such as a player, patient or store), so rows are treated as independent observations.",
+                "Three or more groups use Welch's ANOVA (bootstrap-t p-value up to 5,000 rows) with family-wise adjusted pairwise differences and simultaneous intervals, reported only when the overall test survives FDR; a two-level outcome across segments is a rate comparison (chi-square when every expected count is at least 5, otherwise Fisher's exact or a seeded Monte Carlo exact test).",
+            ]
+        entity = design["entity_column"]
+        notes = [
+            (
+                f"Rows repeat the same {entity} ({design['entity_count']} distinct values, median "
+                f"{design['median_rows_per_entity']:g} rows each; {_REASON_TEXT[design['reason']]}). "
+                f"Every test clusters by {entity}: CR2 cluster-robust standard errors with Bell-McCaffrey "
+                "degrees of freedom, so repeated rows of one entity are not counted as independent evidence."
+            ),
+            (
+                "Two groups are compared with a clustered t-test, three or more with a clustered Wald F test "
+                "(moment-matched degrees of freedom) and Holm-adjusted pairs, two-level outcomes with a clustered "
+                "linear probability model; correlations test the slope between standardised measures and report "
+                "the within- and between-entity correlations as well."
+            ),
+            (
+                f"Clustered tests need at least {MIN_ENTITIES} distinct {entity} values in total and "
+                f"{MIN_ENTITIES_PER_GROUP} in every compared group."
+            ),
+        ]
+        if design.get("nested_from"):
+            notes.append(
+                f"{design['nested_from']} values sit inside {entity} values, so clustering by the coarser {entity} covers both."
+            )
+        others = [column for column in design.get("other_repeating_columns") or [] if column != design.get("nested_from")]
+        if others:
+            notes.append(
+                f"Other columns also repeat ({', '.join(others)}); dependence through them is not modelled as a second clustering level."
+            )
+        return notes
+
+    def _few_entities_report(self, design: Mapping[str, Any]) -> Dict[str, Any]:
+        entity = design["entity_column"]
+        return {
+            "status": "inference_withheld",
+            "inference_status": "withheld",
+            "reason": "too_few_entities",
+            "design": _design_summary(design),
+            "alpha": self.alpha,
+            "correction": None,
+            "candidate_test_count": 0,
+            "displayed_test_count": 0,
+            "significant_test_count": None,
+            "summary": (
+                f"Inferential validation withheld: rows repeat the same {entity}, but there are only "
+                f"{design['entity_count']} distinct values. Rows of one {entity} are not independent, and with "
+                f"fewer than {MIN_ENTITIES} {entity} values the variation between them cannot be estimated "
+                "reliably. Descriptive calculations remain available; significance is not assessed."
+            ),
+            "tests": [],
+            "methodology_notes": [
+                f"Treating the {design['rows']} rows as independent would count repeated rows of one {entity} as separate evidence and report false discoveries.",
+                f"Entity detection: {_REASON_TEXT[design['reason']]}.",
+                f"Collect data on at least {MIN_ENTITIES} {entity} values, or compare within each {entity} with a pre-specified design.",
+            ],
+        }
+
     def _numeric_columns(self) -> List[Any]:
         columns = columns_for_role(
             self.df,
@@ -732,6 +1178,7 @@ class StatisticalValidationEngine:
             and self.df[column].replace([np.inf, -np.inf], np.nan).nunique(dropna=True) >= 2
         ]
         excluded = set(self.analysis_context.get("excluded_columns") or [])
+        excluded |= self._entity_column_names()
         focus = set(self.analysis_context.get("focus_columns") or [])
         return sorted(
             [column for column in eligible if str(column) not in excluded],
@@ -746,6 +1193,7 @@ class StatisticalValidationEngine:
             require_variation=True,
         )
         excluded = set(self.analysis_context.get("excluded_columns") or [])
+        excluded |= self._entity_column_names()
         requested = set(self.analysis_context.get("group_columns") or [])
         return sorted(
             [column for column in columns if str(column) not in excluded],
@@ -768,6 +1216,43 @@ class StatisticalValidationEngine:
                 f"Group comparison uses categorical columns with 2 to {MAX_GROUP_LEVELS} levels of at least {MIN_GROUP_SAMPLE} rows.",
             ],
         }
+
+
+_REASON_TEXT = {
+    "requested": "chosen in the analysis request",
+    "identifier": "the column is an identifier",
+    "named": "the column name describes an entity",
+    "repeated_labels": "the column has many repeating labels",
+}
+
+
+def _design_summary(design: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    if design is None:
+        return {"unit": "row", "clustered": False}
+    return {
+        "unit": "entity",
+        "clustered": True,
+        "entity_column": design["entity_column"],
+        "entity_count": int(design["entity_count"]),
+        "rows": int(design["rows"]),
+        "reason": design["reason"],
+        "nested_from": design.get("nested_from"),
+        "median_rows_per_entity": float(design["median_rows_per_entity"]),
+        "max_rows_per_entity": int(design["max_rows_per_entity"]),
+        "rows_without_entity": int(design["rows_without_entity"]),
+        "other_repeating_columns": list(design.get("other_repeating_columns") or []),
+        "method": "CR2 cluster-robust standard errors, Bell-McCaffrey degrees of freedom",
+        "min_entities": MIN_ENTITIES,
+        "min_entities_per_group": MIN_ENTITIES_PER_GROUP,
+    }
+
+
+def _safe_correlation(left: pd.Series, right: pd.Series) -> Optional[float]:
+    left = np.asarray(left, dtype=float)
+    right = np.asarray(right, dtype=float)
+    if len(left) < 3 or np.std(left) <= 1e-12 or np.std(right) <= 1e-12:
+        return None
+    return round(float(np.corrcoef(left, right)[0, 1]), 6)
 
 
 def _finite_numeric(values: pd.Series) -> pd.Series:

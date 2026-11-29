@@ -29,13 +29,22 @@ def build_decision_brief(
     focused = bool(context.get("focus_columns"))
     inference_withheld = statistics.get("inference_status") == "withheld"
     if inference_withheld:
+        few_entities = statistics.get("reason") == "too_few_entities"
         priorities.append({
             "category": "assumption-review",
-            "title": "Review the temporal sampling design before statistical inference",
+            "title": (
+                "Collect data on more entities before statistical inference"
+                if few_entities
+                else "Review the temporal sampling design before statistical inference"
+            ),
             "finding": str(statistics.get("summary") or "Statistical inference was withheld."),
             "evidence": [str(note) for note in statistics.get("methodology_notes") or []],
             "risk": "Ordinary p-values and confidence intervals may be misleading when observations are dependent.",
-            "action": "Establish the sampling unit and temporal dependence, then choose and validate an appropriate inferential method.",
+            "action": (
+                "Add more independent entities, or pre-specify a within-entity comparison, before testing patterns."
+                if few_entities
+                else "Establish the sampling unit and temporal dependence, then choose and validate an appropriate inferential method."
+            ),
             "confidence": "exploratory",
             "source": "statistical_validation",
         })
