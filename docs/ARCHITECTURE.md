@@ -323,9 +323,11 @@ relationship/trend support is labelled exploratory. The decision brief promotes
 sampling-design review, not a validated statistical signal. Both report templates
 and standalone HTML exports display the withholding reason.
 
-This does not implement time-series inference, establish independence for
-datasets without dates, or change the separate two-period/drift/predictive
-engines. Those inference designs need their own review. Methodological basis:
+The exception is data that follow several entities over time (players by
+match, stores by day, patients by visit); see "Entities followed over time".
+This does not implement single-series time-series inference, establish
+independence for datasets without dates, or change the separate
+two-period/drift/predictive engines. Those inference designs need their own review. Methodological basis:
 [NIST consequences of non-randomness](https://itl.nist.gov/div898/handbook/eda/section2/eda251.htm)
 and [SciPy Pearson assumptions](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.pearsonr.html).
 
@@ -361,6 +363,35 @@ on players, patients and unbalanced stores (about 4-6% at 1,000 seeds, against
 28-73% when rows are treated as independent) and detection of a real team gap
 and a within-store promotion lift (75-79%). Dependence through a second
 repeating column (for example opponent as well as player) is not modelled.
+
+### Entities followed over time
+
+When dated rows also repeat an entity with at least 8 values, the statistical
+engine tests them instead of withholding inference:
+
+- every test is clustered by entity, which allows any dependence between one
+  entity's rows over time (serial correlation, entity level, entity trend);
+- one fixed effect per period is absorbed by demeaning within periods, so a
+  trend, a season or a match day shared by every entity cannot create a
+  relationship. `src/repeated_entities.panel_periods` picks the finest period
+  (exact date, day, week, month, quarter, year) in which at least 90% of dated
+  rows sit beside two or more other entities; if none exists, inference stays
+  withheld;
+- with absorbed periods the CR2 adjustment is `A_g = M_g^(-1/2) L_g^(-1/2)`
+  with `L_g = I - H_D,gg`, which keeps the estimator unbiased under the working
+  model and is checked against a dense computation with explicit period dummies;
+- correlations report the within-period r (the tested quantity) next to the
+  pooled r; group means and rates are period-adjusted;
+- a column that is set for a whole coarser group at once (home/away for every
+  player of a team on a date) is not tested when that group has fewer than 8
+  values, because its members share whatever else happened to the group;
+- the segments-over-time engine then compares only the entities themselves;
+  segments made of several entities are left to the clustered tests.
+
+`group_quality.evaluate_entities_over_time` checks false alarms on players by
+match, stores by day and patients on irregular visit dates, and detection of a
+team gap and a within-store promotion lift. Shocks shared by a whole team on
+one date (beyond the date effect) are not modelled.
 
 ## Drift-monitoring flow
 

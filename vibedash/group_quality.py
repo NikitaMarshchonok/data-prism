@@ -401,6 +401,134 @@ def evaluate_repeated_entities(seeds: int = 300, *, alpha: float = DEFAULT_ALPHA
     return report
 
 
+# --------------------------------------------------------------------------
+# Entities followed over time (players by match, stores by day, patients by visit)
+# --------------------------------------------------------------------------
+#
+# On top of the entity's own level, every row carries a trend and shocks that
+# all entities share on the same date, and each entity's noise is
+# autocorrelated.  Ordinary tests were withheld on such data before; the
+# ``naive_rate`` is what a row-level scan reports once dates and entities are
+# ignored.
+
+
+def _autoregressive(rng: np.random.Generator, entities: int, periods: int, rho: float) -> np.ndarray:
+    noise = np.zeros((entities, periods))
+    noise[:, 0] = rng.normal(size=entities)
+    for period in range(1, periods):
+        noise[:, period] = rho * noise[:, period - 1] + np.sqrt(1.0 - rho * rho) * rng.normal(size=entities)
+    return noise
+
+
+def _players_by_match(rng: np.random.Generator, team_shift: float = 0.0) -> pd.DataFrame:
+    players, matches = 30, 25
+    dates = pd.date_range("2025-08-02", periods=matches, freq="7D")
+    team = rng.permutation(np.repeat(["Red", "Blue"], players // 2))
+    trend = np.linspace(-1.0, 1.0, matches)[None, :]
+
+    def measure() -> np.ndarray:
+        return (
+            rng.normal(0.0, 0.6, players)[:, None] + rng.normal(0.0, 0.8, matches)[None, :]
+            + 0.8 * trend + 0.7 * _autoregressive(rng, players, matches, 0.6)
+        )
+
+    frame = pd.DataFrame({
+        "Player": np.repeat([f"P{index}" for index in range(players)], matches),
+        "Date": np.tile(dates, players),
+        "Team": np.repeat(team, matches),
+        "Minutes": (70.0 + 10.0 * (measure() + team_shift * (team == "Red")[:, None])).ravel(),
+        "Distance": (9.0 + 1.2 * measure()).ravel(),
+    })
+    return frame.sample(frac=0.9, random_state=int(rng.integers(2**31))).reset_index(drop=True)
+
+
+def _stores_by_day(rng: np.random.Generator, promo_lift: float = 0.0) -> pd.DataFrame:
+    stores, days = 20, 120
+    dates = pd.date_range("2025-01-01", periods=days)
+    store_format = rng.permutation(np.array(["Mall"] * 6 + ["Street"] * (stores - 6)))
+    weekly = 0.2 * np.sin(2.0 * np.pi * np.arange(days) / 7.0)[None, :]
+    level = (
+        rng.normal(0.0, 0.3, stores)[:, None] + weekly + np.linspace(0.0, 0.4, days)[None, :]
+        + rng.normal(0.0, 0.15, days)[None, :] + 0.25 * _autoregressive(rng, stores, days, 0.7)
+    )
+    promo = rng.random((stores, days)) < 0.25
+    return pd.DataFrame({
+        "Store": np.repeat([f"S{index}" for index in range(stores)], days),
+        "Date": np.tile(dates, stores),
+        "Format": np.repeat(store_format, days),
+        "Promo": np.where(promo, "Yes", "No").ravel(),
+        "Revenue": np.exp(8.0 + level + promo_lift * promo).ravel(),
+    })
+
+
+def _patients_by_visit(rng: np.random.Generator) -> pd.DataFrame:
+    patients = 24
+    arm = rng.permutation(np.repeat(["Drug", "Placebo"], patients // 2))
+    level = rng.normal(0.0, 0.8, patients)
+    rows = []
+    for patient in range(patients):
+        visits = int(rng.integers(6, 11))
+        days = np.sort(rng.choice(365, visits, replace=False))
+        values = 5.0 + level[patient] + 0.8 * np.cos(2.0 * np.pi * days / 365.0) + rng.normal(0.0, 0.6, visits)
+        for day, value in zip(days, values):
+            rows.append((f"PT{patient:02d}", pd.Timestamp("2025-01-01") + pd.Timedelta(days=int(day)), arm[patient], value))
+    return pd.DataFrame(rows, columns=["patient_id", "Visit date", "Arm", "Lab value"])
+
+
+PANEL_SCENARIOS = (
+    ("players_by_match_team_null", "false_alarm", 0.07, ["Minutes", "Team"], _players_by_match, ["Player", "Date"],
+     "30 players over 25 weekly matches: player level, season trend, match-day shocks, autocorrelated form; no team difference."),
+    ("players_by_match_correlation_null", "false_alarm", 0.07, ["Minutes", "Distance"], _players_by_match, ["Player", "Date"],
+     "Two measures that both follow the season trend and match-day swings but are otherwise unrelated."),
+    ("stores_by_day_format_null", "false_alarm", 0.07, ["Revenue", "Format"], _stores_by_day, ["Store", "Date"],
+     "20 stores over 120 days (weekly pattern, growth, shared daily shocks, AR 0.7), 6 mall versus 14 street, no format difference."),
+    ("patients_by_visit_arm_null", "false_alarm", 0.07, ["Lab value", "Arm"], _patients_by_visit, ["patient_id", "Visit date"],
+     "24 patients with 6 to 10 visits on irregular dates and a seasonal swing; arm fixed per patient, no arm difference."),
+    ("players_by_match_team_gap", "detection", 0.80, ["Minutes", "Team"],
+     lambda rng: _players_by_match(rng, team_shift=0.9), ["Player", "Date"],
+     "One team plays 0.9 standard deviations more minutes."),
+    ("stores_by_day_promo_lift", "detection", 0.80, ["Revenue", "Promo"],
+     lambda rng: _stores_by_day(rng, promo_lift=0.08), ["Store", "Date"],
+     "Promotion days earn 8% more within each store."),
+)
+
+
+def evaluate_entities_over_time(seeds: int = 300, *, alpha: float = DEFAULT_ALPHA, base_seed: int = 20261130) -> dict:
+    """False alarms and detection when the same entities are followed over time."""
+    if seeds < 1:
+        raise ValueError("seeds must be positive")
+    report = {"seeds": seeds, "alpha": alpha, "scenarios": []}
+    for offset, (name, metric, threshold, columns, generate, design, description) in enumerate(PANEL_SCENARIOS):
+        rng = np.random.default_rng(base_seed + offset)
+        hits = naive = 0
+        for _ in range(seeds):
+            frame = generate(rng)
+            frame = frame[[column for column in frame.columns if column in set(design) | set(columns)]]
+            for target, data in (("panel", frame), ("naive", frame.drop(columns=design))):
+                result = StatisticalValidationEngine(data, alpha=alpha).analyze(max_results=20)
+                test = next((item for item in result.get("tests") or [] if item.get("columns") == columns), None)
+                flagged = bool(test and test.get("significant"))
+                if target == "panel":
+                    hits += flagged
+                else:
+                    naive += flagged
+        rate = hits / seeds
+        allowance = 2.0 * float(np.sqrt(threshold * (1.0 - threshold) / seeds))
+        passed = rate <= threshold + allowance if metric == "false_alarm" else rate >= threshold - allowance
+        report["scenarios"].append({
+            "name": name,
+            "description": description,
+            "metric": metric,
+            "threshold": threshold,
+            "rate": rate,
+            "naive_rate": naive / seeds,
+            "allowance": round(allowance, 4),
+            "passed": bool(passed),
+        })
+    report["passed"] = all(item["passed"] for item in report["scenarios"])
+    return report
+
+
 if __name__ == "__main__":  # pragma: no cover - manual reporting helper
     import json
 
@@ -408,4 +536,5 @@ if __name__ == "__main__":  # pragma: no cover - manual reporting helper
         "segments": evaluate_group_comparisons(1000),
         "segments_over_time": evaluate_segments_over_time(1000),
         "repeated_entities": evaluate_repeated_entities(1000),
+        "entities_over_time": evaluate_entities_over_time(1000),
     }, indent=2))

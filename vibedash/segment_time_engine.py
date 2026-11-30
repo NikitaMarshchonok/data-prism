@@ -33,6 +33,8 @@ from scipy import stats
 from src.column_semantics import columns_for_role, profile_dataframe_columns
 from src.group_statistics import holm
 from src.semantic_contract import ALLOWED_UNITS, infer_column_unit
+from src.repeated_entities import detect_entity_column
+from .statistical_engine import MIN_ENTITIES as MIN_PANEL_ENTITIES
 from src.statistical_primitives import benjamini_hochberg
 
 
@@ -233,6 +235,25 @@ class SegmentTimeEngine:
         outcome_columns = {column for column, _ in outcomes}
         dimensions = [column for column, _ in categories if column not in outcome_columns]
         dimensions.sort(key=lambda column: (str(column) not in groups, str(column)))
+        # When rows follow the same players, stores or patients over time, a
+        # segment's period averages share those entities in every period, so
+        # batch means would mistake a fixed difference between the sampled
+        # entities for a real segment difference. Those segments are tested
+        # with entity-clustered methods in statistical validation; here only
+        # the entities themselves are compared with each other.
+        entity = detect_entity_column(
+            self.df, self.column_profiles, self.analysis_context, min_entities=MIN_PANEL_ENTITIES
+        )
+        entity_note = None
+        if entity is not None:
+            kept = [column for column in dimensions if str(column) == entity["entity_column"]]
+            if len(kept) < len(dimensions):
+                entity_note = (
+                    f"Rows repeat the same {entity['entity_column']}; segments made of several "
+                    f"{entity['entity_column']} values are compared in statistical validation with "
+                    "entity-clustered tests instead."
+                )
+            dimensions = kept
         dimensions = dimensions[:MAX_DIMENSIONS]
 
         targets: list[dict[str, Any]] = []
@@ -246,8 +267,10 @@ class SegmentTimeEngine:
         if not targets or not dimensions:
             return self._status(
                 "not_applicable",
-                "Comparing segments over time needs a measure or Yes/No outcome and a column with 2 to "
-                f"{MAX_LEVELS} segments.",
+                entity_note or (
+                    "Comparing segments over time needs a measure or Yes/No outcome and a column with 2 to "
+                    f"{MAX_LEVELS} segments."
+                ),
                 time_column=str(time_column),
             )
 
@@ -296,7 +319,7 @@ class SegmentTimeEngine:
             skipped=skipped,
             correction="Benjamini-Hochberg false discovery rate (FDR)",
             significant_test_count=significant,
-            methodology_notes=self._notes(),
+            methodology_notes=self._notes() + ([entity_note] if entity_note else []),
         )
 
     def _notes(self) -> list[str]:
