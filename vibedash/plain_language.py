@@ -410,6 +410,16 @@ def _explain_rate_comparison(test: Mapping[str, Any], significant: bool) -> Opti
     return sentence + _small_effect_note(test)
 
 
+_PERIOD_WORDS = {
+    "exact": "date",
+    "day": "day",
+    "week": "week",
+    "month": "month",
+    "quarter": "quarter",
+    "year": "year",
+}
+
+
 def explain_statistics(
     validation: Mapping[str, Any],
     *,
@@ -473,6 +483,12 @@ def explain_statistics(
             meaning += (
                 f" The rows repeat the same {entity}, so each test counts the {entities} {entity} values as the "
                 "evidence, not every row; a pattern carried by one or two of them does not pass."
+            )
+        grain = _PERIOD_WORDS.get(design.get("period_grain"))
+        if design.get("unit") == "entity_time" and grain:
+            meaning += (
+                f" Because the data run over time, values are compared within the same {grain}, so seasons, "
+                "trends and one-off days that affect everyone cannot create a pattern."
             )
         return _explanation(
             f"We checked {candidates} possible patterns; {survived} held up under strict testing.",

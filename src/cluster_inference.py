@@ -59,9 +59,27 @@ class ClusterRobustOLS:
     ``clusters`` labels each row's entity; rows with the same label are
     allowed to be correlated in any way, rows of different entities are
     assumed independent.  The design must have full column rank.
+
+    ``absorb`` optionally labels each row's period.  One fixed effect per
+    period is then removed by demeaning within periods (Frisch-Waugh-Lovell),
+    so a shock shared by every entity in a period, such as a holiday or a
+    match day, cannot masquerade as a relationship.  ``X`` must then not
+    contain an intercept.  The period effects are not entity-specific, so
+    their leverage enters each entity block as ``I - H_D,gg`` (constant
+    blocks ``J / n_t`` for the rows an entity has in period ``t``).  The CR2
+    adjustment becomes ``A_g = M_g^(-1/2) L_g^(-1/2)`` with
+    ``L_g = I - H_D,gg`` and ``M_g = L_g^(-1/2) (I - H_gg) L_g^(-1/2)``, which
+    satisfies ``A_g (I - H_gg) A_g' = I`` and therefore keeps CR2 unbiased
+    under the working model while every step stays a k x k computation.
     """
 
-    def __init__(self, y: Sequence[float], X: np.ndarray, clusters: Sequence[object]):
+    def __init__(
+        self,
+        y: Sequence[float],
+        X: np.ndarray,
+        clusters: Sequence[object],
+        absorb: Optional[Sequence[object]] = None,
+    ):
         y = np.asarray(y, dtype=float)
         X = np.asarray(X, dtype=float)
         if X.ndim != 2 or len(y) != len(X):
@@ -70,12 +88,43 @@ class ClusterRobustOLS:
         if len(codes) != len(y):
             raise ValueError("clusters must label every row")
         order = np.argsort(codes, kind="stable")
-        self.y, self.X, codes = y[order], X[order], codes[order]
+        y, X, codes = y[order], X[order], codes[order]
         boundaries = np.r_[True, codes[1:] != codes[:-1]]
         self._starts = np.flatnonzero(boundaries)
         self._cluster = np.cumsum(boundaries) - 1
         self.cluster_count = int(len(self._starts))
-        self.rows, self.parameters = self.X.shape
+        self.rows, self.parameters = X.shape
+
+        self._periods = None
+        if absorb is not None:
+            periods = _cluster_codes(absorb)
+            if len(periods) != len(order):
+                raise ValueError("absorb must label every row")
+            periods = periods[order]
+            period_size = np.bincount(periods).astype(float)
+            y = y - (np.bincount(periods, weights=y) / period_size)[periods]
+            X = X - np.column_stack([
+                (np.bincount(periods, weights=X[:, column]) / period_size)[periods]
+                for column in range(X.shape[1])
+            ]) if X.shape[1] else X
+            cell, cell_index = np.unique(self._cluster * (int(periods.max()) + 1) + periods, return_inverse=True)
+            cell_size = np.bincount(cell_index).astype(float)
+            cell_period = periods[np.unique(cell_index, return_index=True)[1]]
+            cell_cluster = self._cluster[np.unique(cell_index, return_index=True)[1]]
+            share = cell_size / period_size[cell_period]
+            self._periods = periods
+            self._period_size = period_size
+            self._cell_index = cell_index
+            self._cell_size = cell_size
+            self._cell_period = cell_period
+            self._cell_cluster = cell_cluster
+            self._cell_scale = np.where(
+                share < 1.0 - _LEVERAGE_TOLERANCE,
+                1.0 / np.sqrt(np.clip(1.0 - share, _LEVERAGE_TOLERANCE, None)) - 1.0,
+                -1.0,
+            )
+        self.y, self.X = y, X
+        self.absorbed_periods = int(len(self._period_size)) if self._periods is not None else 0
 
         gram = self.X.T @ self.X
         eigenvalues = np.linalg.eigvalsh(gram)
@@ -85,6 +134,7 @@ class ClusterRobustOLS:
         self.bread = (self.bread + self.bread.T) / 2.0
         self.beta = self.bread @ (self.X.T @ self.y)
         self.residuals = self.y - self.X @ self.beta
+        self._Y = np.column_stack([self._period_root(self.X[:, column]) for column in range(self.parameters)])
         self._adjustment = self._cr2_adjustment()
         scores = self._per_cluster(self.X * self._adjust(self.residuals)[:, None])
         meat = scores.T @ scores
@@ -128,14 +178,21 @@ class ClusterRobustOLS:
     def _per_cluster(self, values: np.ndarray) -> np.ndarray:
         return np.add.reduceat(values, self._starts, axis=0)
 
+    def _period_root(self, vector: np.ndarray) -> np.ndarray:
+        """``L^(-1/2) v``: rescale each entity-period cell's mean component."""
+        if self._periods is None:
+            return vector
+        means = np.bincount(self._cell_index, weights=vector, minlength=len(self._cell_size)) / self._cell_size
+        return vector + (self._cell_scale * means)[self._cell_index]
+
     def _cr2_adjustment(self) -> np.ndarray:
-        """Per-entity ``T_g`` with ``(I - H_gg)^(-1/2) = I + X_g T_g X_g'``."""
+        """Per-entity ``T_g`` with ``M_g^(-1/2) = I + Y_g T_g Y_g'`` and ``Y = L^(-1/2) X``."""
         eigenvalues, eigenvectors = np.linalg.eigh(self.bread)
         root = (eigenvectors * np.sqrt(np.clip(eigenvalues, 0.0, None))) @ eigenvectors.T
         k = self.parameters
         outer = np.empty((self.cluster_count, k, k))
         for row in range(k):
-            outer[:, row, :] = self._per_cluster(self.X * self.X[:, [row]])
+            outer[:, row, :] = self._per_cluster(self._Y * self._Y[:, [row]])
         leverage = root @ outer @ root
         values, vectors = np.linalg.eigh((leverage + np.swapaxes(leverage, 1, 2)) / 2.0)
         values = np.clip(values, 0.0, None)
@@ -145,47 +202,79 @@ class ClusterRobustOLS:
         rotated = root @ vectors
         return (rotated * scale[:, None, :]) @ np.swapaxes(rotated, 1, 2)
 
-    def _adjust(self, vector: np.ndarray) -> np.ndarray:
-        """Apply the block-diagonal CR2 matrix ``A`` to an n-vector."""
-        totals = self._per_cluster(self.X * vector[:, None])
+    def _model_root(self, vector: np.ndarray) -> np.ndarray:
+        totals = self._per_cluster(self._Y * vector[:, None])
         shifted = np.einsum("gij,gj->gi", self._adjustment, totals)
-        return vector + np.einsum("ij,ij->i", self.X, shifted[self._cluster])
+        return vector + np.einsum("ij,ij->i", self._Y, shifted[self._cluster])
+
+    def _adjust(self, vector: np.ndarray) -> np.ndarray:
+        """Apply the block-diagonal CR2 matrix ``A = M^(-1/2) L^(-1/2)``."""
+        return self._model_root(self._period_root(vector))
+
+    def _adjust_transpose(self, vector: np.ndarray) -> np.ndarray:
+        """Apply ``A' = L^(-1/2) M^(-1/2)``."""
+        return self._period_root(self._model_root(vector))
+
+    def _period_totals(self, vector: np.ndarray):
+        """Sparse entity x period matrix of ``sum(v) / sqrt(n_t)`` per cell."""
+        from scipy import sparse
+
+        sums = np.bincount(self._cell_index, weights=vector, minlength=len(self._cell_size))
+        values = sums / np.sqrt(self._period_size[self._cell_period])
+        return sparse.csr_matrix(
+            (values, (self._cell_cluster, self._cell_period)),
+            shape=(self.cluster_count, len(self._period_size)),
+        )
 
     def _wishart_moments(self, L: np.ndarray) -> Optional[tuple[np.ndarray, np.ndarray]]:
         """Mean and variance of each element of ``L V L'`` under a working i.i.d. model.
 
-        With ``a_s = A X B l_s`` split by entity and ``M`` the residual maker,
+        With ``a_s = A' X B l_s`` split by entity and ``M`` the residual maker,
         the estimate is ``e' G_s G_t' e`` with ``G_s = M [a_s1 ... a_sG]``.  Its
         mean is ``tr(B_st)`` and its variance ``tr(B_ts B_ts) + tr(B_ss B_tt)``
-        where ``B_st = G_s' G_t = D_st - C_s W C_t'`` needs only k x k algebra.
+        where ``B_st = G_s' G_t = D_st - C_s W C_t' - F_s F_t'``.  ``D`` is
+        diagonal, ``C`` is G x k and ``F`` (absorbed periods only) is a sparse
+        G x periods matrix, so no G x G matrix is ever formed.
         """
         q = L.shape[0]
-        adjusted = [self._adjust(self.X @ (self.bread @ row)) for row in L]
+        adjusted = [self._adjust_transpose(self.X @ (self.bread @ row)) for row in L]
         C = [self._per_cluster(self.X * vector[:, None]) for vector in adjusted]
-        D = {}
-        CW = [matrix @ self.bread for matrix in C]
-        for s in range(q):
-            for t in range(s, q):
-                D[s, t] = D[t, s] = self._per_cluster(adjusted[s] * adjusted[t])
-        products = {}
+        F = [self._period_totals(vector) for vector in adjusted] if self._periods is not None else None
+        W = self.bread
+        D, CC, cross, FF, FC, fcross = {}, {}, {}, {}, {}, {}
+        CW = [matrix @ W for matrix in C]
         for s in range(q):
             for t in range(q):
-                products[s, t] = C[s].T @ C[t]
-        cross = {}
-        for s in range(q):
-            for t in range(q):
+                D[s, t] = self._per_cluster(adjusted[s] * adjusted[t])
+                CC[s, t] = C[s].T @ C[t]
                 cross[s, t] = np.einsum("gi,gi->g", CW[s], C[t])
+                if F is not None:
+                    FF[s, t] = (F[s].T @ F[t]).toarray()
+                    FC[s, t] = np.asarray(F[s].T @ C[t])
+                    fcross[s, t] = np.asarray(F[s].multiply(F[t]).sum(axis=1)).ravel()
 
         def trace(s: int, t: int) -> float:
-            return float(D[s, t].sum() - np.trace(self.bread @ products[t, s]))
+            value = D[s, t].sum() - np.trace(W @ CC[t, s])
+            if F is not None:
+                value -= fcross[s, t].sum()
+            return float(value)
 
         def trace_product(a: int, b: int, c: int, d: int) -> float:
-            return float(
+            value = (
                 np.dot(D[a, b], D[c, d])
                 - np.dot(D[a, b], cross[c, d])
                 - np.dot(D[c, d], cross[a, b])
-                + np.trace(self.bread @ products[b, c] @ self.bread @ products[d, a])
+                + np.trace(W @ CC[b, c] @ W @ CC[d, a])
             )
+            if F is not None:
+                value += (
+                    - np.dot(D[a, b], fcross[c, d])
+                    - np.dot(D[c, d], fcross[a, b])
+                    + np.trace(W @ FC[c, b].T @ FC[d, a])
+                    + np.trace(FC[b, c] @ W @ FC[a, d].T)
+                    + np.trace(FF[b, c] @ FF[d, a])
+                )
+            return float(value)
 
         expected = np.array([[trace(s, t) for t in range(q)] for s in range(q)])
         variances = np.array([
@@ -226,3 +315,36 @@ def equal_means_contrast(level_count: int) -> np.ndarray:
     contrast[:, 0] = -1.0
     contrast[np.arange(level_count - 1), np.arange(1, level_count)] = 1.0
     return contrast
+
+
+def group_design(levels: np.ndarray, level_count: int, absorbed: bool = False) -> np.ndarray:
+    """Cell means, or (with absorbed period effects) differences from the first level."""
+    design = cell_means_design(levels, level_count)
+    return design[:, 1:] if absorbed else design
+
+
+def group_difference(level_count: int, left: int, right: int, absorbed: bool = False) -> np.ndarray:
+    """Contrast for ``level left - level right`` in either coding."""
+    contrast = difference_contrast(level_count, left, right)
+    return contrast[:, 1:] if absorbed else contrast
+
+
+def group_equality(level_count: int, absorbed: bool = False) -> np.ndarray:
+    """Every level equal to every other, in either coding."""
+    return np.eye(level_count - 1) if absorbed else equal_means_contrast(level_count)
+
+
+def adjusted_level_means(
+    model: "ClusterRobustOLS",
+    levels: np.ndarray,
+    level_count: int,
+    overall_mean: float,
+    absorbed: bool = False,
+) -> np.ndarray:
+    """Level means whose differences are the model's (period-adjusted) differences."""
+    if not absorbed:
+        return np.asarray(model.beta, dtype=float)
+    effects = np.r_[0.0, model.beta]
+    shares = np.bincount(levels, minlength=level_count) / len(levels)
+    return overall_mean + effects - float(shares @ effects)
+

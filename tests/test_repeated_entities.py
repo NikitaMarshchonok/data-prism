@@ -78,6 +78,16 @@ class EntityDetectionTests(unittest.TestCase):
             frame = pd.DataFrame({name: np.repeat([f"x{i}" for i in range(8)], 5), "v": rng.normal(size=40)})
             self.assertEqual(_detect(frame)["entity_column"], name)
 
+    def test_attributes_and_measures_of_an_entity_are_not_entities(self):
+        rng = np.random.default_rng(9)
+        frame = pd.DataFrame({
+            "Date": pd.date_range("2025-01-01", periods=120),
+            "CustomerCount": rng.integers(50, 80, 120),
+            "Customer type": rng.choice(["new", "returning"], 120),
+            "Revenue": rng.normal(100, 10, 120),
+        })
+        self.assertIsNone(_detect(frame))
+
     def test_requested_entity_overrides_detection(self):
         frame = _players(np.random.default_rng(8), players=60, rows=5, clubs=20)
         design = _detect(frame, {"entity_column": "Player"})

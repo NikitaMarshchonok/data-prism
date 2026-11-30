@@ -121,10 +121,18 @@ def _candidate(
     }
 
 
+# Words that may follow an entity name without changing what the column is
+# ("player_id", "Store name"). Any other word turns it into an attribute or a
+# measure of the entity ("CustomerCount", "Customer type", "store_revenue").
+_IDENTITY_WORDS = frozenset({"code", "id", "key", "label", "name", "no", "nr", "num", "number", "имя", "код", "номер"})
+
+
 def _named_like_entity(column: Any) -> bool:
     terms = column_terms(column)
-    singular = {term[:-1] for term in terms if term.endswith("s") and len(term) > 3}
-    return bool((terms | singular) & ENTITY_TERMS)
+    singular = {term[:-1] if term[:-1] in ENTITY_TERMS else term for term in terms if term.endswith("s") and len(term) > 3}
+    normalized = {term for term in terms if not (term.endswith("s") and len(term) > 3)} | singular
+    entity_words = normalized & ENTITY_TERMS
+    return bool(entity_words) and not (normalized - ENTITY_TERMS - _IDENTITY_WORDS)
 
 
 def _integer_like(series: pd.Series) -> bool:
@@ -174,3 +182,77 @@ def entity_labels(dataframe: pd.DataFrame, design: Optional[Mapping[str, Any]]) 
     if missing.any():
         codes[missing] = codes.max(initial=-1) + 1 + np.arange(int(missing.sum()))
     return pd.Series(codes, index=dataframe.index)
+
+
+# --------------------------------------------------------------------------
+# Entities observed over time
+# --------------------------------------------------------------------------
+
+PANEL_GRAINS = ("exact", "day", "week", "month", "quarter", "year")
+_PANEL_FREQUENCY = {"day": "D", "week": "W-SUN", "month": "M", "quarter": "Q", "year": "Y"}
+MIN_ENTITIES_PER_PERIOD = 3
+MIN_COVERED_SHARE = 0.9
+MAX_PANEL_PERIODS = 2_000
+
+
+def panel_periods(
+    dataframe: pd.DataFrame,
+    time_column: Any,
+    entities: pd.Series,
+) -> Optional[Dict[str, Any]]:
+    """Choose the finest period in which entities are observed together.
+
+    Period fixed effects remove shocks that every entity shares at the same
+    time.  They only work when a period holds several entities, so the grain
+    moves from the exact time stamp to day, week, month, quarter and year
+    until at least 90% of dated rows sit in periods with three or more
+    entities.  ``None`` means entities are never observed side by side.
+    Rows without a usable time get a period of their own, which removes
+    them from period-adjusted tests instead of guessing their period.
+    """
+    raw = dataframe[time_column]
+    if pd.api.types.is_numeric_dtype(raw) and not pd.api.types.is_bool_dtype(raw):
+        if not _integer_like(raw):
+            return None
+        candidates = [("exact", raw.where(raw.notna()))]
+        present = raw.notna().to_numpy()
+    else:
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            times = pd.to_datetime(raw, errors="coerce")
+        if getattr(times.dt, "tz", None) is not None:
+            times = times.dt.tz_convert("UTC").dt.tz_localize(None)
+        present = times.notna().to_numpy()
+        candidates = [("exact", times)] + [
+            (grain, times.dt.to_period(_PANEL_FREQUENCY[grain])) for grain in PANEL_GRAINS[1:]
+        ]
+    if present.sum() < max(2, 0.5 * len(dataframe)):
+        return None
+    owners = np.asarray(entities)
+    for grain, labels in candidates:
+        codes, uniques = pd.factorize(labels, sort=True)
+        codes = np.asarray(codes, dtype=np.int64)
+        period_count = int(len(uniques))
+        if period_count > MAX_PANEL_PERIODS:
+            continue
+        frame = pd.DataFrame({"period": codes[present], "entity": owners[present]})
+        entities_per_period = frame.groupby("period")["entity"].nunique()
+        covered = float(frame["period"].map(entities_per_period).ge(MIN_ENTITIES_PER_PERIOD).mean())
+        if covered < MIN_COVERED_SHARE:
+            continue
+        codes = codes.copy()
+        missing = codes < 0
+        if missing.any():
+            codes[missing] = period_count + np.arange(int(missing.sum()))
+        return {
+            "codes": pd.Series(codes, index=dataframe.index),
+            "time_column": str(time_column),
+            "grain": grain,
+            "periods": period_count,
+            "covered_share": round(covered, 4),
+            "rows_without_time": int((~present).sum()),
+            "median_entities_per_period": float(entities_per_period.median()),
+        }
+    return None

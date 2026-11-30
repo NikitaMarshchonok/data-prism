@@ -12,9 +12,10 @@ from src.structural_dependencies import additive_pair_dependency, detect_additiv
 from src.semantic_contract import ALLOWED_UNITS, infer_column_unit
 from src.cluster_inference import (
     ClusterRobustOLS,
-    cell_means_design,
-    difference_contrast,
-    equal_means_contrast,
+    adjusted_level_means,
+    group_design,
+    group_difference,
+    group_equality,
 )
 from src.group_statistics import (
     GroupMeansComparison,
@@ -28,7 +29,7 @@ from src.group_statistics import (
     welch_anova,
     wilson_interval,
 )
-from src.repeated_entities import detect_entity_column, entity_labels
+from src.repeated_entities import detect_entity_column, entity_labels, panel_periods
 from src.statistical_primitives import (
     WelchResult,
     benjamini_hochberg as _benjamini_hochberg,
@@ -118,6 +119,10 @@ class StatisticalValidationEngine:
         )
         self.entity_design: Optional[Dict[str, Any]] = None
         self._entities: Optional[pd.Series] = None
+        self.panel_design: Optional[Dict[str, Any]] = None
+        self._periods: Optional[pd.Series] = None
+        self._shared_cache: Dict[Any, Optional[str]] = {}
+        self._shared_notes: Dict[str, str] = {}
 
     def analyze(self, max_results: int = 6) -> Dict[str, Any]:
         """Return corrected test results, ordered by adjusted p-value."""
@@ -128,39 +133,25 @@ class StatisticalValidationEngine:
             str(column) for column in self.df.columns
             if self.column_profiles.get(column, {}).get("role") == "temporal"
         ]
-        if temporal_columns and not self.df.empty:
-            # A date is a risk indicator, not proof of serial dependence (or
-            # independence). Do not run IID tests and hide the caveat later.
-            return {
-                "status": "inference_withheld",
-                "inference_status": "withheld",
-                "reason": "temporal_design_unverified",
-                "temporal_columns": temporal_columns,
-                "alpha": self.alpha,
-                "correction": None,
-                "candidate_test_count": 0,
-                "displayed_test_count": 0,
-                "significant_test_count": None,
-                "summary": (
-                    "Inferential validation withheld: temporal fields are present, "
-                    "but independence of observations and the time-series design "
-                    "have not been established. Ordinary Pearson/Welch p-values "
-                    "and confidence intervals are not reported. Descriptive "
-                    "calculations remain available; significance is not assessed."
-                ),
-                "tests": [],
-                "methodology_notes": [
-                    "A temporal field does not itself prove autocorrelation; this is a conservative eligibility rule.",
-                    "Neither a low lag-1 autocorrelation nor shuffling rows establishes independence.",
-                    "Review the sampling unit, repeated entities, serial dependence and seasonality before choosing an inferential method.",
-                    "FDR correction cannot repair invalid individual p-values.",
-                ],
-            }
-
         design = detect_entity_column(
             self.df, self.column_profiles, self.analysis_context, min_entities=MIN_ENTITIES
         )
-        if design is not None and design["entity_count"] < MIN_ENTITIES:
+        if temporal_columns and not self.df.empty:
+            # A date is a risk indicator, not proof of serial dependence (or
+            # independence). Ordinary IID tests are never run on dated rows.
+            # Entities observed over time are the exception: clustering by
+            # entity allows any dependence between one entity's rows, and
+            # period effects remove shocks shared by every entity at a time.
+            if design is None:
+                return self._temporal_withheld_report(temporal_columns)
+            if design["entity_count"] < MIN_ENTITIES:
+                return self._few_entities_report(design)
+            panel = panel_periods(self.df, self._time_column(temporal_columns), entity_labels(self.df, design))
+            if panel is None:
+                return self._temporal_withheld_report(temporal_columns, entity_design=design)
+            self.panel_design = panel
+            self._periods = panel["codes"]
+        elif design is not None and design["entity_count"] < MIN_ENTITIES:
             return self._few_entities_report(design)
         self.entity_design = design
         self._entities = entity_labels(self.df, design)
@@ -175,7 +166,7 @@ class StatisticalValidationEngine:
                 "No eligible hypotheses: more numeric variation or adequately sized groups are required."
             )
             if design is not None:
-                report["design"] = _design_summary(design)
+                report["design"] = _design_summary(design, self.panel_design)
             return report
 
         adjusted = _benjamini_hochberg([item.raw_p_value for item in candidates])
@@ -224,6 +215,12 @@ class StatisticalValidationEngine:
                 f"({design['entity_count']} distinct values), so each test uses the variation "
                 f"between {design['entity_column']} values, not between rows."
             )
+        if self.panel_design is not None:
+            summary += (
+                f" Rows run over time ({self.panel_design['time_column']}); swings shared by every "
+                f"{design['entity_column']} in the same {_GRAIN_WORDS[self.panel_design['grain']]} are removed "
+                "before testing."
+            )
         return {
             "status": "ok",
             "alpha": self.alpha,
@@ -232,9 +229,9 @@ class StatisticalValidationEngine:
             "displayed_test_count": len(displayed),
             "significant_test_count": significant_count,
             "summary": summary,
-            "design": _design_summary(design),
+            "design": _design_summary(design, self.panel_design),
             "tests": [item.to_dict() for item in displayed],
-            "methodology_notes": self._design_notes(design) + [
+            "methodology_notes": self._design_notes(design) + list(self._shared_notes.values()) + [
                 "P-values are adjusted across every eligible hypothesis, not only displayed results.",
                 (
                     f"The automatic scan is bounded to the first {MAX_NUMERIC_COLUMNS} eligible numeric "
@@ -348,6 +345,14 @@ class StatisticalValidationEngine:
                     method = "Pearson correlation, entity-clustered test (CR2)"
                     estimates.update(extra)
                     limitations = self._clustered_limitations(extra["entity_count"], int(len(paired))) + limitations
+                    if self._periods is not None:
+                        correlation = extra["within_period_r"]
+                        method = "Within-period correlation, entity-clustered test (CR2, period effects removed)"
+                        limitations.insert(0, (
+                            f"Tested within each {_GRAIN_WORDS[self.panel_design['grain']]}: swings that every "
+                            f"{self.entity_design['entity_column']} shares at the same time (pooled r="
+                            f"{estimates['pearson_r']:.2f}) are removed first."
+                        ))
                     within, between = extra.get("within_entity_r"), extra.get("between_entity_r")
                     if within is not None and between is not None and within * between < 0 and min(abs(within), abs(between)) >= 0.1:
                         limitations.insert(0, (
@@ -585,6 +590,8 @@ class StatisticalValidationEngine:
         return results
 
     def _rate_result(self, outcome: Any, outcome_counts: pd.Series, segment: Any) -> Optional[StatisticalTestResult]:
+        if self._shared_assignment(outcome) or self._shared_assignment(segment):
+            return None
         frame = self.df[[outcome, segment]].dropna()
         per_entity_count = None
         if self._entities is not None:
@@ -623,10 +630,17 @@ class StatisticalValidationEngine:
         effective = [float(total) for total in totals]
         extra: Dict[str, Any] = {}
         if entities is not None:
-            clustered = self._clustered_rate(frame, outcome, segment, positive, sized, entities, top, bottom, level)
+            clustered = self._clustered_rate(frame, outcome, segment, positive, sized, entities)
             if clustered is None:
                 return None
-            test, (lower, upper), effective, extra = clustered
+            test, effective, extra = clustered["test"], clustered["effective"], clustered["extra"]
+            rates = clustered["rates"]
+            order = sorted(range(len(names)), key=lambda index: (-rates[index], names[index]))
+            top, bottom = order[0], order[-1]
+            gap = clustered["gap"](top, bottom, level)
+            if gap is None:
+                return None
+            lower, upper = gap
         else:
             lower, upper = newcombe_difference(successes[top], totals[top], successes[bottom], totals[bottom], level)
         segments = []
@@ -660,6 +674,8 @@ class StatisticalValidationEngine:
             }
         if entities is not None:
             limitations = self._clustered_limitations(extra["entity_count"], int(sum(totals))) + limitations[1:]
+            if self._periods is not None:
+                limitations.insert(0, self._period_limitation("Rates are"))
             if extra.get("segment_fixed_within_entity"):
                 limitations.insert(1, (
                     f"Each {self.entity_design['entity_column']} belongs to one {segment}, so this compares "
@@ -727,6 +743,7 @@ class StatisticalValidationEngine:
         method: str = "Welch's independent-samples t-test",
         limitations: Optional[List[str]] = None,
         extra_estimates: Optional[Dict[str, Any]] = None,
+        means: Optional[tuple] = None,
     ) -> Optional[StatisticalTestResult]:
         left_values = np.asarray(left, dtype=float)
         right_values = np.asarray(right, dtype=float)
@@ -766,8 +783,8 @@ class StatisticalValidationEngine:
                 "group_b": right_name,
                 "group_a_size": int(len(left_values)),
                 "group_b_size": int(len(right_values)),
-                "group_a_mean": round(float(np.mean(left_values)), 6),
-                "group_b_mean": round(float(np.mean(right_values)), 6),
+                "group_a_mean": round(float(means[0] if means else np.mean(left_values)), 6),
+                "group_b_mean": round(float(means[1] if means else np.mean(right_values)), 6),
                 "mean_difference": round(summary.mean_difference, 6),
                 **(
                     extra_estimates
@@ -876,19 +893,33 @@ class StatisticalValidationEngine:
             return None
         left = paired["left"].to_numpy(dtype=float)
         right = paired["right"].to_numpy(dtype=float)
-        left_scaled = (left - left.mean()) / left.std()
-        right_scaled = (right - right.mean()) / right.std()
+        periods = self._period_codes(paired.index)
+        within_period_r = None
+        if periods is None:
+            left_centred, right_centred = left - left.mean(), right - right.mean()
+            design = lambda values: np.column_stack([np.ones(len(values)), values])
+            contrast = np.array([[0.0, 1.0]])
+        else:
+            left_centred, right_centred = _period_demean(left, periods), _period_demean(right, periods)
+            design = lambda values: values[:, None]
+            contrast = np.array([[1.0]])
+        if left_centred.std() <= 1e-12 or right_centred.std() <= 1e-12:
+            return None
+        left_scaled = left_centred / left_centred.std()
+        right_scaled = right_centred / right_centred.std()
+        if periods is not None:
+            within_period_r = round(float(np.mean(left_scaled * right_scaled)), 6)
         try:
-            model = ClusterRobustOLS(
-                right_scaled, np.column_stack([np.ones(len(left)), left_scaled]), entities.to_numpy()
-            )
-            test = model.test(np.array([[0.0, 1.0]]))
+            model = ClusterRobustOLS(right_scaled, design(left_scaled), entities.to_numpy(), absorb=periods)
+            test = model.test(contrast)
         except np.linalg.LinAlgError:
             return None
         if test is None:
             return None
         lower, upper = test.interval(0.95)
-        frame = pd.DataFrame({"left": left, "right": right, "entity": entities.to_numpy()})
+        # Within- and between-entity correlations use period-adjusted values
+        # when periods are absorbed, so a shared trend does not inflate them.
+        frame = pd.DataFrame({"left": left_centred, "right": right_centred, "entity": entities.to_numpy()})
         centred = frame[["left", "right"]] - frame.groupby("entity")[["left", "right"]].transform("mean")
         means = frame.groupby("entity")[["left", "right"]].mean()
         extra = {
@@ -898,6 +929,9 @@ class StatisticalValidationEngine:
             "between_entity_r": _safe_correlation(means["left"], means["right"]),
             "clustered_degrees_of_freedom": round(test.df_denominator, 3),
         }
+        if within_period_r is not None:
+            extra["within_period_r"] = within_period_r
+            extra["period_grain"] = self.panel_design["grain"]
         return test.p_value, (max(-1.0, lower), min(1.0, upper)), extra
 
     def _clustered_groups(self, numeric: Any, category: Any, levels: List[Any]) -> Optional[Dict[str, Any]]:
@@ -922,9 +956,11 @@ class StatisticalValidationEngine:
             pd.DataFrame({"entity": group_entities.to_numpy(), "label": codes})
             .groupby("entity")["label"].nunique().max() == 1
         )
+        periods = self._period_codes(values.index)
         return {
             "values": values.to_numpy(dtype=float)[inside],
             "codes": codes,
+            "periods": periods[inside] if periods is not None else None,
             "entities": group_entities.to_numpy(),
             "levels": kept,
             "entity_count": entity_count,
@@ -937,17 +973,26 @@ class StatisticalValidationEngine:
         }
 
     def _clustered_group_result(self, numeric: Any, category: Any, levels: List[Any]) -> Optional[StatisticalTestResult]:
+        if self._shared_assignment(category):
+            return None
         data = self._clustered_groups(numeric, category, levels)
         if data is None or (len(levels) == 2) != (len(data["levels"]) == 2):
             return None
         values, codes, kept = data["values"], data["codes"], data["levels"]
         count = len(kept)
+        periods = data["periods"]
+        absorbed = periods is not None
         try:
-            model = ClusterRobustOLS(values, cell_means_design(codes, count), data["entities"])
+            model = ClusterRobustOLS(values, group_design(codes, count, absorbed), data["entities"], absorb=periods)
         except np.linalg.LinAlgError:
+            # A segment that only changes from one period to the next cannot
+            # be told apart from the period itself.
             return None
+        means = adjusted_level_means(model, codes, count, float(values.mean()), absorbed)
         entity = self.entity_design["entity_column"]
         limitations = self._clustered_limitations(data["entity_count"], int(len(values)))
+        if absorbed:
+            limitations.insert(0, self._period_limitation("Group means are"))
         if data["between_entities"]:
             limitations.append(
                 f"Each {entity} belongs to one {category}, so this compares {data['entity_count']} "
@@ -964,7 +1009,7 @@ class StatisticalValidationEngine:
         }
         arrays = [values[codes == index] for index in range(count)]
         if count == 2:
-            test = model.test(difference_contrast(2, 0, 1))
+            test = model.test(group_difference(2, 0, 1, absorbed))
             plain = welch_independent_summary(arrays[0], arrays[1])
             if test is None or plain is None:
                 return None
@@ -982,20 +1027,26 @@ class StatisticalValidationEngine:
                 "group_b_entities": data["group_entities"][1],
                 "clustered_degrees_of_freedom": round(test.df_denominator, 3),
             })
+            if absorbed:
+                extra["period_grain"] = self.panel_design["grain"]
             return self._welch_result(
                 numeric, category, kept[0], kept[1], arrays[0], arrays[1],
                 summary=summary,
-                method="Entity-clustered mean difference (CR2, Bell-McCaffrey df)",
+                method=(
+                    "Entity-clustered mean difference within periods (CR2, period effects removed)"
+                    if absorbed else "Entity-clustered mean difference (CR2, Bell-McCaffrey df)"
+                ),
                 limitations=limitations,
                 extra_estimates=extra,
+                means=(float(means[0]), float(means[1])),
             )
-        omnibus = model.test(equal_means_contrast(count))
+        omnibus = model.test(group_equality(count, absorbed))
         plain = welch_anova(arrays)
         if omnibus is None or plain is None:
             return None
         index_pairs = [(left, right) for left in range(count) for right in range(left + 1, count)]
         level = 1.0 - (1.0 - 0.95) / len(index_pairs)
-        tests = [model.test(difference_contrast(count, left, right)) for left, right in index_pairs]
+        tests = [model.test(group_difference(count, left, right, absorbed)) for left, right in index_pairs]
         if any(test is None for test in tests):
             return None
         adjusted = holm([test.p_value for test in tests])
@@ -1017,14 +1068,19 @@ class StatisticalValidationEngine:
             df_within=omnibus.df_denominator,
             omega_squared=plain.omega_squared,
             sizes=tuple(len(array) for array in arrays),
-            means=tuple(float(np.mean(array)) for array in arrays),
+            means=tuple(float(mean) for mean in means),
         )
         comparison = GroupMeansComparison(
             anova=anova,
             p_value=omnibus.p_value,
-            method="Entity-clustered comparison of means (CR2 Wald F test, Holm-adjusted pairs)",
+            method=(
+                "Entity-clustered comparison of means within periods (CR2 Wald F test, period effects removed, Holm-adjusted pairs)"
+                if absorbed else "Entity-clustered comparison of means (CR2 Wald F test, Holm-adjusted pairs)"
+            ),
             pairs=pairs,
         )
+        if absorbed:
+            extra["period_grain"] = self.panel_design["grain"]
         limitations.append(
             f"Pairwise differences are Holm-adjusted; the gap interval is Bonferroni-simultaneous across {len(pairs)} pairs."
         )
@@ -1044,10 +1100,7 @@ class StatisticalValidationEngine:
         positive: Any,
         sized: List[Any],
         entities: pd.Series,
-        top: int,
-        bottom: int,
-        level: float,
-    ) -> Optional[tuple]:
+    ) -> Optional[Dict[str, Any]]:
         entities = entities.loc[frame.index]
         inside = frame[segment].isin(sized).to_numpy()
         labels = frame[segment].to_numpy(dtype=object)[inside]
@@ -1058,13 +1111,15 @@ class StatisticalValidationEngine:
             return None
         codes = pd.Categorical(labels, categories=sized).codes.astype(int)
         count = len(sized)
+        periods = self._period_codes(frame.index)
+        periods = periods[inside] if periods is not None else None
+        absorbed = periods is not None
         try:
-            model = ClusterRobustOLS(events, cell_means_design(codes, count), groups)
+            model = ClusterRobustOLS(events, group_design(codes, count, absorbed), groups, absorb=periods)
         except np.linalg.LinAlgError:
             return None
-        omnibus = model.test(difference_contrast(2, 0, 1) if count == 2 else equal_means_contrast(count))
-        gap = model.test(difference_contrast(count, top, bottom))
-        if omnibus is None or gap is None:
+        omnibus = model.test(group_equality(count, absorbed))
+        if omnibus is None:
             return None
         plain = rate_difference_test(
             [int(events[codes == index].sum()) for index in range(count)],
@@ -1075,29 +1130,159 @@ class StatisticalValidationEngine:
         test = RateTestResult(
             statistic=omnibus.statistic if count > 2 else omnibus.statistic ** 2,
             p_value=omnibus.p_value,
-            method="Entity-clustered comparison of rates (CR2 linear probability model)",
+            method=(
+                "Entity-clustered comparison of rates within periods (CR2 linear probability model, period effects removed)"
+                if absorbed else "Entity-clustered comparison of rates (CR2 linear probability model)"
+            ),
             cramers_v=plain.cramers_v,
             min_expected_count=plain.min_expected_count,
         )
+        rates = [
+            float(np.clip(value, 0.0, 1.0))
+            for value in adjusted_level_means(model, codes, count, float(events.mean()), absorbed)
+        ]
         effective = []
         for index in range(count):
             mask = codes == index
             rate = float(events[mask].mean())
-            variance = float(model.covariance[index, index])
             entities_here = int(pd.Series(groups[mask]).nunique())
+            variance = float(model.covariance[index, index]) if not absorbed else 0.0
             if 0.0 < rate < 1.0 and variance > 0:
                 effective.append(float(np.clip(rate * (1.0 - rate) / variance, 1.0, mask.sum())))
             else:
                 effective.append(float(entities_here))
         between = bool(pd.DataFrame({"entity": groups, "label": codes}).groupby("entity")["label"].nunique().max() == 1)
-        lower, upper = gap.interval(level)
+
+        def gap(top: int, bottom: int, level: float) -> Optional[tuple]:
+            result = model.test(group_difference(count, top, bottom, absorbed))
+            if result is None:
+                return None
+            lower, upper = result.interval(level)
+            return max(-1.0, lower), min(1.0, upper)
+
         extra = {
             "entity_column": self.entity_design["entity_column"],
             "entity_count": entity_count,
             "segment_fixed_within_entity": between,
             "clustered_degrees_of_freedom": round(omnibus.df_denominator, 3),
         }
-        return test, (max(-1.0, lower), min(1.0, upper)), effective, extra
+        if absorbed:
+            extra["period_grain"] = self.panel_design["grain"]
+        return {"test": test, "rates": rates, "effective": effective, "extra": extra, "gap": gap}
+
+    def _shared_assignment(self, column: Any) -> Optional[str]:
+        """The coarser column that sets ``column`` for whole groups of entities at once.
+
+        Home/away, for example, changes from match to match but is the same
+        for every player of a team on a given date.  Players of one team then
+        share it together with whatever else happened to that team on that
+        date, so they are not independent evidence about it, and with only a
+        few teams the comparison has too few independent units.  Such columns
+        are not tested.
+        """
+        if self._periods is None or self._entities is None:
+            return None
+        if column in self._shared_cache:
+            return self._shared_cache[column]
+        found = None
+        entity = self.entity_design["entity_column"]
+        frame = pd.DataFrame({
+            "value": self.df[column],
+            "entity": self._entities,
+            "period": self._periods,
+        }).dropna(subset=["value"])
+        varies_within_entity = bool(frame.groupby("entity")["value"].nunique().max() > 1)
+        if varies_within_entity:
+            for other in self.df.columns:
+                if other in (column, self.entity_design["column"]):
+                    continue
+                if (self.column_profiles.get(other) or {}).get("role") not in {"category", "identifier"}:
+                    continue
+                groups = self.df[other]
+                levels = int(groups.nunique(dropna=True))
+                if levels < 2 or levels >= MIN_ENTITIES:
+                    continue
+                cells = frame.assign(group=groups.loc[frame.index]).dropna(subset=["group"])
+                nested = bool(cells.groupby("entity")["group"].nunique().max() == 1)
+                if not nested:
+                    continue
+                if bool(cells.groupby(["group", "period"])["value"].nunique().max() == 1):
+                    found = str(other)
+                    self._shared_notes[str(column)] = (
+                        f"{column} was not tested: it is set for a whole {other} at a time (every {entity} of one "
+                        f"{other} shares it in a period), and with {levels} {other} values there are too few "
+                        "independent units to compare it."
+                    )
+                    break
+        self._shared_cache[column] = found
+        return found
+
+    def _period_codes(self, index: pd.Index) -> Optional[np.ndarray]:
+        return None if self._periods is None else self._periods.loc[index].to_numpy()
+
+    def _period_limitation(self, subject: str) -> str:
+        grain = _GRAIN_WORDS[self.panel_design["grain"]]
+        return (
+            f"{subject} compared within the same {grain}: a rise or fall that every "
+            f"{self.entity_design['entity_column']} shares in a {grain} is removed first, so "
+            "seasons, trends and one-off days cannot create the difference."
+        )
+
+    def _time_column(self, temporal_columns: List[str]) -> Any:
+        """The same time axis the trend engine uses: confirmed, then requested, then profiler order."""
+        requested = set(self.analysis_context.get("time_columns") or [])
+        columns = [
+            column for column in self.df.columns
+            if str(column) in temporal_columns and self.df[column].nunique(dropna=True) > 1
+        ] or [column for column in self.df.columns if str(column) in temporal_columns]
+        columns.sort(key=lambda column: (
+            (self.column_profiles.get(column) or {}).get("is_time") is not True,
+            str(column) not in requested,
+        ))
+        return columns[0]
+
+    def _temporal_withheld_report(
+        self,
+        temporal_columns: List[str],
+        entity_design: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        notes = [
+            "A temporal field does not itself prove autocorrelation; this is a conservative eligibility rule.",
+            "Neither a low lag-1 autocorrelation nor shuffling rows establishes independence.",
+            "Review the sampling unit, repeated entities, serial dependence and seasonality before choosing an inferential method.",
+            "FDR correction cannot repair invalid individual p-values.",
+        ]
+        if entity_design is None:
+            notes.append(
+                "Data that follow several entities over time (players, stores, patients) are tested with "
+                "entity-clustered methods; no column here repeats an entity."
+            )
+        else:
+            notes.append(
+                f"Rows repeat the same {entity_design['entity_column']}, but different "
+                f"{entity_design['entity_column']} values are rarely observed in the same period, so shared "
+                "swings over time cannot be separated from the relationships being tested."
+            )
+        return {
+            "status": "inference_withheld",
+            "inference_status": "withheld",
+            "reason": "temporal_design_unverified",
+            "temporal_columns": temporal_columns,
+            "alpha": self.alpha,
+            "correction": None,
+            "candidate_test_count": 0,
+            "displayed_test_count": 0,
+            "significant_test_count": None,
+            "summary": (
+                "Inferential validation withheld: temporal fields are present, "
+                "but independence of observations and the time-series design "
+                "have not been established. Ordinary Pearson/Welch p-values "
+                "and confidence intervals are not reported. Descriptive "
+                "calculations remain available; significance is not assessed."
+            ),
+            "tests": [],
+            "methodology_notes": notes,
+        }
 
     def _design_notes(self, design: Optional[Mapping[str, Any]]) -> List[str]:
         if design is None:
@@ -1125,6 +1310,15 @@ class StatisticalValidationEngine:
                 f"{MIN_ENTITIES_PER_GROUP} in every compared group."
             ),
         ]
+        if self.panel_design is not None:
+            panel = self.panel_design
+            notes.append(
+                f"Rows run over time ({panel['time_column']}). Each test also removes one effect per "
+                f"{_GRAIN_WORDS[panel['grain']]} ({panel['periods']} periods, median "
+                f"{panel['median_entities_per_period']:g} {entity} values each), so shocks shared by every {entity} "
+                "at the same time cannot create a relationship; clustering by entity allows any dependence "
+                "between one entity's rows over time."
+            )
         if design.get("nested_from"):
             notes.append(
                 f"{design['nested_from']} values sit inside {entity} values, so clustering by the coarser {entity} covers both."
@@ -1226,11 +1420,30 @@ _REASON_TEXT = {
 }
 
 
-def _design_summary(design: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+_GRAIN_WORDS = {
+    "exact": "time stamp",
+    "day": "day",
+    "week": "week",
+    "month": "month",
+    "quarter": "quarter",
+    "year": "year",
+}
+
+
+def _period_demean(values: np.ndarray, periods: np.ndarray) -> np.ndarray:
+    sizes = np.bincount(periods).astype(float)
+    sizes[sizes == 0] = 1.0
+    return values - (np.bincount(periods, weights=values) / sizes)[periods]
+
+
+def _design_summary(
+    design: Optional[Mapping[str, Any]],
+    panel: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
     if design is None:
         return {"unit": "row", "clustered": False}
-    return {
-        "unit": "entity",
+    summary = {
+        "unit": "entity_time" if panel else "entity",
         "clustered": True,
         "entity_column": design["entity_column"],
         "entity_count": int(design["entity_count"]),
@@ -1245,6 +1458,16 @@ def _design_summary(design: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         "min_entities": MIN_ENTITIES,
         "min_entities_per_group": MIN_ENTITIES_PER_GROUP,
     }
+    if panel:
+        summary.update({
+            "time_column": panel["time_column"],
+            "period_grain": panel["grain"],
+            "periods": int(panel["periods"]),
+            "median_entities_per_period": float(panel["median_entities_per_period"]),
+            "rows_without_time": int(panel["rows_without_time"]),
+            "method": summary["method"] + "; one fixed effect per period",
+        })
+    return summary
 
 
 def _safe_correlation(left: pd.Series, right: pd.Series) -> Optional[float]:
