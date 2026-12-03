@@ -169,13 +169,13 @@ class AnalysisFocusTests(unittest.TestCase):
             general = generate_dashboard_data(data, spec, semantic_contract=contract)
         self.assertEqual(result["kpis"], general["kpis"])
         self.assertEqual(result["analysis_context"]["focus_columns"], ["cnt"])
-        self.assertEqual(result["statistical_validation"]["inference_status"], "withheld")
+        self.assertEqual(result["statistical_validation"]["design"]["unit"], "time_window")
         priorities = result["decision_brief"]["priorities"]
         # The focused measure's trend is now tested with an autocorrelation-robust
         # method, which replaces the descriptive early-vs-late comparison.
         self.assertEqual(priorities[0]["category"], "validated-trend")
         self.assertEqual(priorities[0]["columns"], ["cnt"])
-        self.assertEqual(priorities[1]["category"], "assumption-review")
+        self.assertNotIn("assumption-review", [item["category"] for item in priorities])
         self.assertFalse(any(item["category"] == "evidence-trend" for item in priorities))
 
 

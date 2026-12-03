@@ -135,12 +135,21 @@ class SegmentTimeEngine:
         alpha: float = DEFAULT_ALPHA,
         column_profiles: Optional[Mapping[Any, Mapping[str, Any]]] = None,
         analysis_context: Optional[Mapping[str, Any]] = None,
+        statistical_validation: Optional[Mapping[str, Any]] = None,
     ):
         if not isinstance(df, pd.DataFrame):
             raise TypeError("df must be a pandas DataFrame")
         if not 0 < alpha < 1:
             raise ValueError("alpha must be between 0 and 1")
         self.df = df
+        # Pairs that statistical validation already tested on this series
+        # (within time windows, with weekday and season adjustment) are not
+        # tested twice with a second method and a second p-value.
+        design = (statistical_validation or {}).get("design") or {}
+        self._covered = {
+            frozenset(str(column) for column in pair)
+            for pair in (design.get("tested_pairs") or [])
+        } if design.get("unit") == "time_window" else set()
         self.temporal = dict(temporal_analysis or {})
         self.alpha = float(alpha)
         self.column_profiles = dict(column_profiles) if column_profiles is not None else profile_dataframe_columns(df)
@@ -276,9 +285,13 @@ class SegmentTimeEngine:
 
         tests: list[dict[str, Any]] = []
         skipped: list[dict[str, str]] = []
+        covered = 0
         for target in targets:
             for dimension in dimensions:
                 if dimension == target["column"]:
+                    continue
+                if frozenset((str(target["column"]), str(dimension))) in self._covered:
+                    covered += 1
                     continue
                 result, reason = self._compare(times, target, dimension)
                 if result is None:
@@ -286,6 +299,17 @@ class SegmentTimeEngine:
                 else:
                     tests.append(result)
 
+        covered_note = (
+            f"{covered} measure-by-segment pairs were tested in statistical validation instead, within time "
+            "windows and with the weekday rhythm and yearly season removed."
+        ) if covered else None
+        if not tests and covered and not skipped:
+            return self._status(
+                "not_applicable",
+                "Segment differences in this series are tested in statistical validation.",
+                time_column=str(time_column),
+                methodology_notes=[covered_note],
+            )
         if not tests:
             return self._status(
                 "insufficient_data",
@@ -319,7 +343,7 @@ class SegmentTimeEngine:
             skipped=skipped,
             correction="Benjamini-Hochberg false discovery rate (FDR)",
             significant_test_count=significant,
-            methodology_notes=self._notes() + ([entity_note] if entity_note else []),
+            methodology_notes=self._notes() + [note for note in (entity_note, covered_note) if note],
         )
 
     def _notes(self) -> list[str]:

@@ -342,9 +342,10 @@ def adjusted_level_means(
     absorbed: bool = False,
 ) -> np.ndarray:
     """Level means whose differences are the model's (period-adjusted) differences."""
+    # Columns after the group coding are nuisance terms and are not level effects.
     if not absorbed:
-        return np.asarray(model.beta, dtype=float)
-    effects = np.r_[0.0, model.beta]
+        return np.asarray(model.beta[:level_count], dtype=float)
+    effects = np.r_[0.0, model.beta[: level_count - 1]]
     shares = np.bincount(levels, minlength=level_count) / len(levels)
     return overall_mean + effects - float(shares @ effects)
 

@@ -147,12 +147,21 @@ class MultiGroupEngineTests(unittest.TestCase):
         self.assertEqual(_family(report, "multi-group-comparison"), [])
         self.assertTrue(_family(report, "group-comparison")[0]["test_id"].startswith("welch-"))
 
-    def test_dated_rows_still_withhold_inference(self):
+    def test_dated_rows_are_compared_within_time_windows(self):
         frame = _plans(np.random.default_rng(10))
         frame["Date"] = pd.date_range("2026-01-01", periods=len(frame), freq="D").strftime("%Y-%m-%d")
+        # Each plan occupies its own run of 60 days, so plan and time cannot be told apart.
+        blocked = StatisticalValidationEngine(frame).analyze()
+        self.assertEqual(blocked["tests"], [])
+        self.assertTrue(any(note.startswith("Plan was not tested") for note in blocked["methodology_notes"]))
+        frame["Plan"] = np.random.default_rng(11).permutation(frame["Plan"].to_numpy())
         report = StatisticalValidationEngine(frame).analyze()
-        self.assertEqual(report["inference_status"], "withheld")
-        self.assertEqual(report["tests"], [])
+        self.assertEqual(report["design"]["unit"], "time_window")
+        self.assertTrue(report["tests"])
+        self.assertTrue(all("within" in test["method"] for test in report["tests"]))
+        short = StatisticalValidationEngine(frame.iloc[:40]).analyze()
+        self.assertEqual(short["inference_status"], "withheld")
+        self.assertEqual(short["tests"], [])
 
     def test_large_practical_effects_lead_over_negligible_significant_ones(self):
         rng = np.random.default_rng(11)

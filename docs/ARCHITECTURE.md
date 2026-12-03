@@ -323,11 +323,12 @@ relationship/trend support is labelled exploratory. The decision brief promotes
 sampling-design review, not a validated statistical signal. Both report templates
 and standalone HTML exports display the withholding reason.
 
-The exception is data that follow several entities over time (players by
-match, stores by day, patients by visit); see "Entities followed over time".
-This does not implement single-series time-series inference, establish
-independence for datasets without dates, or change the separate
-two-period/drift/predictive engines. Those inference designs need their own review. Methodological basis:
+Two designs are exceptions: data that follow several entities over time
+(players by match, stores by day, patients by visit; see "Entities followed
+over time") and one dated series with a long enough history (see "One dated
+series"). A series too short for the window design stays withheld with
+`series_too_short=true`. This does not establish independence for datasets
+without dates, or change the separate two-period/drift/predictive engines. Those inference designs need their own review. Methodological basis:
 [NIST consequences of non-randomness](https://itl.nist.gov/div898/handbook/eda/section2/eda251.htm)
 and [SciPy Pearson assumptions](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.pearsonr.html).
 
@@ -392,6 +393,46 @@ engine tests them instead of withholding inference:
 match, stores by day and patients on irregular visit dates, and detection of a
 team gap and a within-store promotion lift. Shocks shared by a whole team on
 one date (beyond the date effect) are not modelled.
+
+### One dated series
+
+Most business files are one series: daily revenue, visitors and promotion
+days, weekly sign-ups, monthly sales. Neighbouring rows depend on each other
+and trends, the yearly season and the weekday rhythm move many columns
+together, so row-level tests flag two unrelated growing series as strongly
+related. When dated rows repeat no entity, `src/serial_windows.py` prepares a
+window design and the statistical engine tests within it:
+
+- the time axis is cut into contiguous windows. The window is the longest of
+  week, month, quarter and year (day for timestamped records) that still gives
+  at least 12 windows with four or more time points, and at least 8 are
+  required; shorter histories are withheld;
+- one fixed effect per window is absorbed, and a cubic trend, the yearly
+  season (month-of-year terms for monthly data, three yearly harmonics
+  otherwise) and day-of-week terms enter as nuisance columns, reduced to full
+  rank after window demeaning. Comparisons therefore hold between rows of the
+  same window that are comparable on these patterns;
+- errors are CR2 clustered by window with Bell-McCaffrey degrees of freedom.
+  With a fixed number of long contiguous windows this is valid for weakly
+  dependent series (Bester, Conley and Hansen 2011); the nuisance columns sit
+  in the regression, so leverage and degrees of freedom account for them;
+- correlations report the within-window partial r (the tested quantity) and
+  the pooled r in a limitation; group means and rates are adjusted, and effect
+  sizes use adjusted values so a season that coincides with a segment does not
+  inflate them;
+- a category that rarely changes inside a window cannot be separated from time
+  and is not tested (a methodology note says so); groups that appear side by
+  side on the same dates (several plans per day) are left to the
+  segments-over-time engine, which differences them date by date, and that
+  engine skips the pairs listed in `design.tested_pairs`, so no pair is
+  reported twice.
+
+`group_quality.evaluate_single_series` checks false alarms on daily series
+with AR 0.8 noise, independent random walks, promotions placed on weekends or
+in high-season campaigns, weekly and monthly series, and daily stock-out
+rates, and detection of a visitor-to-revenue link and a promotion lift.
+Hour-of-day patterns in timestamped records and dependence lasting longer
+than a window are not modelled.
 
 ## Drift-monitoring flow
 

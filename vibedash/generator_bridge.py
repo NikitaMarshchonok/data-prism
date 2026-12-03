@@ -275,6 +275,7 @@ def generate_dashboard_data(
         temporal_analysis,
         column_profiles=column_profiles,
         analysis_context=analysis_context,
+        statistical_validation=statistical_validation,
     ).analyze()
     pattern_analysis = AnomalySegmentationEngine(
         filtered_df,

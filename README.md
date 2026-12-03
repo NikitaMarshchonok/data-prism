@@ -31,7 +31,7 @@ for the agreed target, current boundaries and acceptance milestones.
 | Evidence engine | Ranked findings with supporting metrics, confidence levels, sample sizes, and recommended next steps |
 | Decision brief | Up to three ranked priorities that connect a finding to evidence, decision risk, and the next verification action |
 | Decision workflow | Evidence snapshots, accountable owners, success metrics, targets, review dates, and measured outcomes |
-| Statistical validation | Welch group comparisons, Pearson correlation, effect sizes, 95% confidence intervals, and Benjamini–Hochberg FDR correction; rows that repeat a player, patient or store are tested with entity-clustered (CR2) methods, also when they run over time (period effects removed) |
+| Statistical validation | Welch group comparisons, Pearson correlation, effect sizes, 95% confidence intervals, and Benjamini–Hochberg FDR correction; rows that repeat a player, patient or store are tested with entity-clustered (CR2) methods, also when they run over time (period effects removed); one dated series is tested within weeks, months or quarters with trend, season and weekday removed and errors clustered by window |
 | Exploratory ML | Fixed-budget anomaly review ranking and gap-statistic-gated, subsample-stability-tested segmentation |
 | Predictive ML | Leakage-safe preprocessing, cross-validated model selection, untouched-holdout evaluation, naive-baseline comparison, and a holdout permutation support gate |
 | Daily forecasting (opt-in pilot, Python/CLI) | Confirmed single-series task, explicit issue date with available history or retrospective mode, fixed target reporting delay, isolated temporal evaluation and simple baselines; no production-readiness or automatic monitoring claim |
