@@ -35,6 +35,7 @@ from src.serial_windows import (
     contrast_levels,
     full_rank,
     residualize,
+    series_shortfall,
     series_windows,
     window_inputs,
 )
@@ -158,7 +159,11 @@ class StatisticalValidationEngine:
             if design is None:
                 series = series_windows(self.df, self._time_column(temporal_columns))
                 if series is None:
-                    return self._temporal_withheld_report(temporal_columns, series_too_short=True)
+                    return self._temporal_withheld_report(
+                        temporal_columns,
+                        series_too_short=True,
+                        shortfall=series_shortfall(self.df, self._time_column(temporal_columns)),
+                    )
                 self.series_design = series
                 self._windows = series["codes"]
             elif design["entity_count"] < MIN_ENTITIES:
@@ -197,12 +202,11 @@ class StatisticalValidationEngine:
                 additive_pair_dependency(result.columns, self.structural_dependencies)
                 if result.family == "correlation" else None
             )
+            if not dependency and result.family == "correlation":
+                dependency = _near_identical(result)
             if dependency:
                 result.structural_dependency = dict(dependency)
-                result.limitations.insert(0, (
-                    f"Observed arithmetic relationship: {dependency['equation']}. "
-                    "The total/component correlation is not an independent discovery."
-                ))
+                result.limitations.insert(0, _dependency_text(dependency))
             if not result.significant and "pairwise" in result.estimates:
                 result.estimates["pairwise"] = []
             result.interpretation = self._interpret(result)
@@ -745,6 +749,9 @@ class StatisticalValidationEngine:
                     f"Each {self.entity_design['entity_column']} belongs to one {segment}, so this compares "
                     f"{extra['entity_count']} {self.entity_design['entity_column']} values, not {sum(totals)} rows."
                 ))
+        overall_note = extra.pop("overall_test_note", None)
+        if overall_note:
+            limitations.append(overall_note)
         if excluded_rows:
             limitations.append(
                 f"{excluded_rows} {'entities' if per_entity_count is not None else 'rows'} in segments with fewer "
@@ -866,10 +873,8 @@ class StatisticalValidationEngine:
     def _interpret(self, result: StatisticalTestResult) -> str:
         if result.structural_dependency:
             return (
-                f"Observed arithmetic relationship: {result.structural_dependency['equation']}. "
-                "This total/component correlation is not an independent discovery or evidence "
-                "of an external driver. Test statistics are retained for audit, not promoted "
-                "as a separate explanatory finding."
+                _dependency_text(result.structural_dependency)
+                + " Test statistics are retained for audit, not promoted as a separate explanatory finding."
             )
         adjusted = _format_probability(result.adjusted_p_value or 0.0)
         effect = result.effect_size
@@ -1107,9 +1112,13 @@ class StatisticalValidationEngine:
         if self._shared_assignment(category) or self._side_by_side(category):
             return None
         data = self._clustered_groups(numeric, category, levels)
-        if data is None or (len(levels) == 2) != (len(data["levels"]) == 2):
+        if data is None:
             return None
         values, codes, kept = data["values"], data["codes"], data["levels"]
+        # Rare groups seen in too few windows or entities are left out; the
+        # common groups are still compared (a few snow days must not hide a
+        # clear rain-versus-sun difference).
+        left_out = [str(level) for level in levels if level not in kept]
         count = len(kept)
         periods = data["periods"]
         nuisance = data["nuisance"]
@@ -1128,6 +1137,14 @@ class StatisticalValidationEngine:
             # be told apart from the period itself.
             return None
         means = adjusted_level_means(model, codes, count, float(values.mean()), absorbed)
+        # A rare group seen in a few unusual windows can get an adjusted mean
+        # outside every observed value (negative rainfall). Such a mean is an
+        # extrapolation; it is shown at the observed boundary and flagged.
+        outside = [
+            str(kept[index]) for index in range(count)
+            if not float(values.min()) <= float(means[index]) <= float(values.max())
+        ]
+        means = np.clip(means, float(values.min()), float(values.max()))
         if series:
             limitations = [self._period_limitation("Group means are")] + self._clustered_limitations(
                 data["entity_count"], int(len(values))
@@ -1158,6 +1175,16 @@ class StatisticalValidationEngine:
             "Means are sensitive to outliers; a few very large values can drive a group difference.",
             "Association with a segment does not establish that the segment causes the difference.",
         ]
+        if left_out:
+            shown = ", ".join(left_out[:5]) + ("…" if len(left_out) > 5 else "")
+            limitations.append(
+                f"Groups seen in too few {'windows' if series else 'entities'} or rows were left out of the comparison: {shown}."
+            )
+        if outside:
+            limitations.append(
+                f"The adjusted mean of {', '.join(outside)} fell outside the observed values and is shown at the "
+                "nearest observed value; that group is rare or concentrated in a few periods, so its estimate is unstable."
+            )
         unit = "windows" if series else "entities"
         if count == 2:
             test = model.test(_padded(group_difference(2, 0, 1, absorbed), extra_columns))
@@ -1191,7 +1218,7 @@ class StatisticalValidationEngine:
             )
         omnibus = model.test(_padded(group_equality(count, absorbed), extra_columns))
         plain = welch_anova(arrays)
-        if omnibus is None or plain is None:
+        if plain is None:
             return None
         index_pairs = [(left, right) for left in range(count) for right in range(left + 1, count)]
         level = 1.0 - (1.0 - 0.95) / len(index_pairs)
@@ -1202,6 +1229,14 @@ class StatisticalValidationEngine:
         if any(test is None for test in tests):
             return None
         adjusted_p = holm([test.p_value for test in tests])
+        omnibus_p, joint_note = _omnibus_p_value(omnibus, [test.p_value for test in tests])
+        if joint_note:
+            if omnibus is not None:
+                extra["joint_test_degrees_of_freedom"] = round(omnibus.df_denominator, 3)
+            extra["overall_test"] = "bonferroni_pairs"
+            limitations.append(joint_note)
+            if omnibus is None:
+                omnibus = _as_f_test(min(tests, key=lambda item: item.p_value))
         pairs = [
             PairwiseDifference(
                 left=left,
@@ -1215,17 +1250,20 @@ class StatisticalValidationEngine:
         ]
         anova = WelchAnovaResult(
             statistic=omnibus.statistic,
-            p_value=omnibus.p_value,
+            p_value=omnibus_p,
             df_between=float(count - 1),
             df_within=omnibus.df_denominator,
             omega_squared=plain.omega_squared,
             sizes=tuple(len(array) for array in arrays),
             means=tuple(float(mean) for mean in means),
         )
+        method = self._group_method("many", absorbed)
+        if joint_note:
+            method += "; overall test: Bonferroni over pairs"
         comparison = GroupMeansComparison(
             anova=anova,
-            p_value=omnibus.p_value,
-            method=self._group_method("many", absorbed),
+            p_value=omnibus_p,
+            method=method,
             pairs=pairs,
         )
         if absorbed and not series:
@@ -1305,8 +1343,22 @@ class StatisticalValidationEngine:
         except np.linalg.LinAlgError:
             return None
         omnibus = model.test(_padded(group_equality(count, absorbed), extra_columns))
+        joint = omnibus
+        joint_note = None
+        if count > 2 and (omnibus is None or omnibus.df_denominator < MIN_JOINT_DF):
+            pair_tests = [
+                model.test(_padded(group_difference(count, left, right, absorbed), extra_columns))
+                for left in range(count) for right in range(left + 1, count)
+            ]
+            if any(item is None for item in pair_tests):
+                return None
+            omnibus_p, joint_note = _omnibus_p_value(omnibus, [item.p_value for item in pair_tests])
+            if omnibus is None:
+                omnibus = _as_f_test(min(pair_tests, key=lambda item: item.p_value))
         if omnibus is None:
             return None
+        if joint_note is None:
+            omnibus_p = omnibus.p_value
         plain = rate_difference_test(
             [int(events[codes == index].sum()) for index in range(count)],
             [int((codes == index).sum()) for index in range(count)],
@@ -1315,8 +1367,8 @@ class StatisticalValidationEngine:
             return None
         test = RateTestResult(
             statistic=omnibus.statistic if count > 2 else omnibus.statistic ** 2,
-            p_value=omnibus.p_value,
-            method=self._group_method("rate", absorbed),
+            p_value=omnibus_p,
+            method=self._group_method("rate", absorbed) + ("; overall test: Bonferroni over pairs" if joint_note else ""),
             cramers_v=plain.cramers_v,
             min_expected_count=plain.min_expected_count,
         )
@@ -1355,6 +1407,11 @@ class StatisticalValidationEngine:
             }
             if absorbed:
                 extra["period_grain"] = self.panel_design["grain"]
+        if joint_note:
+            if joint is not None:
+                extra["joint_test_degrees_of_freedom"] = round(joint.df_denominator, 3)
+            extra["overall_test"] = "bonferroni_pairs"
+            extra["overall_test_note"] = joint_note
         return {"test": test, "rates": rates, "effective": effective, "extra": extra, "gap": gap}
 
     def _shared_assignment(self, column: Any) -> Optional[str]:
@@ -1470,6 +1527,7 @@ class StatisticalValidationEngine:
         entity_design: Optional[Mapping[str, Any]] = None,
         *,
         series_too_short: bool = False,
+        shortfall: Optional[str] = None,
     ) -> Dict[str, Any]:
         notes = [
             "A temporal field does not itself prove autocorrelation; this is a conservative eligibility rule.",
@@ -1485,7 +1543,12 @@ class StatisticalValidationEngine:
             notes.append(
                 f"A single dated series is tested within contiguous time windows, which needs at least "
                 f"{MIN_WINDOWS} windows (weeks, months, quarters or years) of four or more time points each; "
-                "this history is shorter or too irregular."
+                + (
+                    "here every time point is a year or longer, so a window never holds several points. "
+                    f"Yearly data can be tested across at least {MIN_ENTITIES} independent units (countries, "
+                    "stores, people) each observed over the years."
+                    if shortfall == "coarse" else "this history is shorter or too irregular."
+                )
             )
         else:
             notes.append(
@@ -1498,6 +1561,7 @@ class StatisticalValidationEngine:
             "inference_status": "withheld",
             "reason": "temporal_design_unverified",
             "series_too_short": bool(series_too_short),
+            "series_shortfall": shortfall if series_too_short else None,
             "temporal_columns": temporal_columns,
             "alpha": self.alpha,
             "correction": None,
@@ -1505,6 +1569,11 @@ class StatisticalValidationEngine:
             "displayed_test_count": 0,
             "significant_test_count": None,
             "summary": (
+                "Inferential validation withheld: the rows form one series over time with one point per year "
+                "or coarser, so no time window holds several points to compare. Ordinary Pearson/Welch "
+                "p-values and confidence intervals are not reported, because neighbouring rows are not "
+                "independent. Descriptive calculations remain available; significance is not assessed."
+            ) if series_too_short and shortfall == "coarse" else (
                 "Inferential validation withheld: the rows form one series over time, and the history is too "
                 f"short to compare rows within at least {MIN_WINDOWS} time windows. Ordinary Pearson/Welch "
                 "p-values and confidence intervals are not reported, because neighbouring rows are not "
@@ -1677,11 +1746,81 @@ class StatisticalValidationEngine:
         }
 
 
+MIN_JOINT_DF = 4.0
+NEAR_IDENTICAL_R = 0.995
+
+
+def _near_identical(result: Any) -> Optional[Dict[str, Any]]:
+    """Two columns that move in lockstep are one quantity recorded twice (or derived from each other).
+
+    Real measurements of different things almost never correlate at 0.995
+    or more; columns that do are a unit conversion, a copy, a share of the
+    other or a total built from it.  Reporting that as a discovery would put
+    bookkeeping first.
+    """
+    value = abs(float((result.effect_size or {}).get("value") or 0.0))
+    if value < NEAR_IDENTICAL_R:
+        return None
+    first, second = result.columns[:2]
+    return {
+        "kind": "near_identical",
+        "columns": [str(first), str(second)],
+        "equation": f"{first} ≈ a + b × {second} (r = {float(result.effect_size['value']):.4f})",
+    }
+
+
+def _dependency_text(dependency: Mapping[str, Any]) -> str:
+    if dependency.get("kind") == "near_identical":
+        return (
+            f"The two columns move in lockstep: {dependency['equation']}. One is very likely a copy, unit "
+            "conversion or arithmetic derivative of the other, so this is not an independent discovery."
+        )
+    return (
+        f"Observed arithmetic relationship: {dependency['equation']}. "
+        "The total/component correlation is not an independent discovery or evidence of an external driver."
+    )
+
+
+def _as_f_test(test: Any) -> Any:
+    """A one-contrast test with its signed t statistic shown as F = t squared."""
+    from dataclasses import replace
+
+    return replace(test, statistic=float(test.statistic) ** 2)
+
+
+def _omnibus_p_value(omnibus: Any, pair_p_values: List[float]) -> tuple:
+    """The overall p-value: the joint Wald F test, or Bonferroni over pairs when F has too few df.
+
+    A rare group observed in only a few windows or entities leaves the joint
+    CR2 test with one or two denominator degrees of freedom, and it then
+    misses even a large, clear difference between two common groups.  The
+    smallest pairwise p-value times the number of pairs is a valid test of
+    "all groups equal" at any degrees of freedom.  The switch depends only on
+    the design (the degrees of freedom do not use the outcome), so choosing
+    between the two keeps the error rate.
+    """
+    if omnibus is not None and (omnibus.df_denominator >= MIN_JOINT_DF or not pair_p_values):
+        return float(omnibus.p_value), None
+    if not pair_p_values:
+        return 1.0, None
+    p_value = float(min(1.0, min(pair_p_values) * len(pair_p_values)))
+    df_text = (
+        f"had only {omnibus.df_denominator:.1f} degrees of freedom" if omnibus is not None
+        else "could not be estimated"
+    )
+    note = (
+        f"The joint test of all groups {df_text} (a rare group sits in few clusters), so the overall p-value "
+        f"is the smallest pairwise p-value times {len(pair_p_values)} (Bonferroni)."
+    )
+    return p_value, note
+
+
 _REASON_TEXT = {
     "requested": "chosen in the analysis request",
     "identifier": "the column is an identifier",
     "named": "the column name describes an entity",
     "repeated_labels": "the column has many repeating labels",
+    "panel_unit": "each value appears once per time point, next to the other values",
 }
 
 

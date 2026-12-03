@@ -620,6 +620,26 @@ def _stockouts(rng: np.random.Generator) -> pd.DataFrame:
     })
 
 
+def _weather_days(rng: np.random.Generator, effect: float = 0.0, days: int = 730) -> pd.DataFrame:
+    """Two years of days: rain and sun follow the season; snow and fog come in a few short spells.
+
+    Rainy days are more common in winter, when the measure is higher anyway.
+    The rare kinds sit in two or three windows each, which leaves the joint
+    test of all four kinds with almost no degrees of freedom.
+    """
+    dates = pd.date_range("2023-01-01", periods=days)
+    season = np.cos(2.0 * np.pi * dates.day_of_year.to_numpy() / 365.25)
+    pressure = -0.4 + 1.2 * season + 0.8 * _series_noise(rng, days, 0.6)
+    kind = np.where(rng.random(days) < 1.0 / (1.0 + np.exp(-pressure)), "rain", "sun").astype(object)
+    winter = np.flatnonzero(season > 0.8)
+    winter = winter[winter < days - 6]
+    for label in ("snow", "snow", "fog", "fog"):
+        start = int(rng.choice(winter)) if label == "snow" else int(rng.integers(0, days - 6))
+        kind[start:start + int(rng.integers(3, 6))] = label
+    value = 5.0 + 3.0 * season + _series_noise(rng, days, 0.7) + effect * (kind == "rain")
+    return pd.DataFrame({"Date": dates, "Rainfall": value, "Weather": kind})
+
+
 SERIES_SCENARIOS = (
     ("daily_correlation_null", "false_alarm", 0.07, ["Revenue", "Visitors"], _daily_series, "Date",
      "One year of days: shared growth, yearly season and weekend lift, AR 0.8 noise; visitors do not drive revenue."),
@@ -638,12 +658,18 @@ SERIES_SCENARIOS = (
      "Ten years of months with growth and a monthly season; prices do not drive sales."),
     ("daily_stockout_rate_null", "false_alarm", 0.07, ["Stockout", "Promo"], _stockouts, "Date",
      "Stock-outs grow more likely with demand and season, campaigns cluster in the high season; campaigns cause none."),
+    ("daily_rare_weather_kinds_null", "false_alarm", 0.07, ["Rainfall", "Weather"], _weather_days, "Date",
+     "Rain follows the wet season and a few short snow and fog spells leave the joint test almost no degrees of "
+     "freedom; the weather kind adds nothing."),
     ("daily_visitors_drive_revenue", "detection", 0.80, ["Revenue", "Visitors"],
      lambda rng: _daily_series(rng, link=0.5), "Date",
      "Day-to-day swings in visitors carry into revenue (partial r about 0.45)."),
     ("daily_promo_lift", "detection", 0.80, ["Revenue", "Promo"],
      lambda rng: _daily_series(rng, lift=0.5), "Date",
      "Promotion days earn half a noise standard deviation more."),
+    ("daily_rain_effect_with_rare_kinds", "detection", 0.80, ["Rainfall", "Weather"],
+     lambda rng: _weather_days(rng, effect=0.5), "Date",
+     "Rainy days measure half a noise standard deviation more; rare snow and fog spells must not hide it."),
 )
 
 

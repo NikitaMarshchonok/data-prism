@@ -443,6 +443,16 @@ def explain_statistics(
         return None
     status = validation.get("status")
     if status == "inference_withheld" and validation.get("reason") == "temporal_design_unverified":
+        if validation.get("series_too_short") and validation.get("series_shortfall") == "coarse":
+            trends = " Trends over time were checked separately; see “Trends over time”." if temporal_checked else ""
+            return _explanation(
+                "Links between columns were not tested, because the data has one point per year.",
+                "Values of neighbouring years depend on each other, so links have to be tested by comparing points "
+                "inside the same period, and a year holds only one. Any ordinary test here would report "
+                f"“discoveries” that are not real.{trends}",
+                "To test links, add monthly or weekly data, or compare at least 8 independent units such as "
+                "countries or stores over the same years.",
+            )
         if validation.get("series_too_short"):
             trends = " Trends over time were checked separately; see “Trends over time”." if temporal_checked else ""
             return _explanation(

@@ -108,6 +108,10 @@ def read_table(
     if max_columns is not None and frame.shape[1] > max_columns:
         raise TableReadError("The table exceeds the column limit.")
     frame.columns = [str(column).strip() for column in frame.columns]
+    frame, derived = derive_calendar_date(frame)
+    result.frame = frame
+    if derived:
+        result.report["derived_date"] = derived
     result.report["rows"] = int(len(frame))
     result.report["columns"] = int(frame.shape[1])
     result.report["warnings"] = result.report.get("warnings", []) + _suspicious_read_warnings(frame)
@@ -242,6 +246,10 @@ def _read_delimited(
     }
     if nrows is not None:
         options["nrows"] = nrows
+    headerless = numeric_header(header)
+    if headerless:
+        options["header"] = None
+        options["names"] = [f"Column {index + 1}" for index in range(len(header))]
     try:
         frame = pd.read_csv(io.BytesIO(data), **options)
     except (pd.errors.ParserError, csv.Error, UnicodeError) as error:
@@ -252,6 +260,8 @@ def _read_delimited(
         frame.columns = header
     frame, converted = convert_text_numbers(frame, comma_delimited=delimiter == ",")
     warnings: List[str] = []
+    if headerless:
+        warnings.append(_HEADERLESS_WARNING)
     if "\ufffd" in sample:
         warnings.append(
             f"Some characters could not be decoded as {encoding}; text values may be damaged."
@@ -264,9 +274,40 @@ def _read_delimited(
             "encoding_detection": encoding_reason,
             "delimiter": _delimiter_name(delimiter),
             "number_formats": converted,
+            "header_row": None if headerless else 1,
             "warnings": warnings,
         },
     )
+
+
+_HEADERLESS_WARNING = (
+    "The first row holds only numbers, so it was read as data, not as column names; "
+    "columns were named Column 1, Column 2, …"
+)
+
+
+def numeric_header(header: List[Any]) -> bool:
+    """A first row of numbers only is data: real headers name at least one column.
+
+    A row of consecutive years (2019, 2020, 2021) is a typical wide-table
+    header and is kept.
+    """
+    cells = [str(value).strip() for value in header]
+    if len(cells) < 2 or any(not cell for cell in cells):
+        return False
+    numbers = []
+    for cell in cells:
+        text = cell.replace(",", ".", 1) if cell.count(",") == 1 and "." not in cell else cell
+        try:
+            number = float(text)
+        except ValueError:
+            return False
+        if not math.isfinite(number):
+            return False
+        numbers.append(number)
+    years = all(float(n).is_integer() and 1800 <= n <= 2100 for n in numbers)
+    increasing = all(b > a for a, b in zip(numbers, numbers[1:]))
+    return not (years and increasing)
 
 
 def _delimiter_name(delimiter: str) -> str:
@@ -336,11 +377,17 @@ def _read_workbook(data: bytes, *, nrows: Optional[int]) -> TableRead:
     raw = filled[sheet_name]
     header_row = _header_row(raw)
     sheet_header_row = int(raw.index[header_row]) + 1
-    header = [
-        value if not (isinstance(value, float) and math.isnan(value)) else f"column_{index + 1}"
-        for index, value in enumerate(raw.iloc[header_row].tolist())
-    ]
-    frame = raw.iloc[header_row + 1:].reset_index(drop=True)
+    first = raw.iloc[header_row].tolist()
+    headerless = numeric_header(["" if isinstance(value, float) and math.isnan(value) else value for value in first])
+    if headerless:
+        header = [f"Column {index + 1}" for index in range(len(first))]
+        frame = raw.iloc[header_row:].reset_index(drop=True)
+    else:
+        header = [
+            value if not (isinstance(value, float) and math.isnan(value)) else f"column_{index + 1}"
+            for index, value in enumerate(first)
+        ]
+        frame = raw.iloc[header_row + 1:].reset_index(drop=True)
     frame.columns = header
     if nrows is not None:
         frame = frame.head(nrows)
@@ -353,7 +400,9 @@ def _read_workbook(data: bytes, *, nrows: Optional[int]) -> TableRead:
             f"The workbook has {len(sheets)} sheets; the largest one, “{sheet_name}”, was analysed. "
             f"Other sheets: {', '.join(map(str, others[:5]))}{'…' if len(others) > 5 else ''}."
         )
-    if sheet_header_row > 1:
+    if headerless:
+        warnings.append(_HEADERLESS_WARNING)
+    elif sheet_header_row > 1:
         warnings.append(
             f"Column names were taken from row {sheet_header_row}; "
             f"the {sheet_header_row - 1} row(s) above it were treated as titles."
@@ -364,7 +413,7 @@ def _read_workbook(data: bytes, *, nrows: Optional[int]) -> TableRead:
             "format": "Excel workbook",
             "sheet": str(sheet_name),
             "sheet_count": len(sheets),
-            "header_row": sheet_header_row,
+            "header_row": None if headerless else sheet_header_row,
             "number_formats": converted,
             "warnings": warnings,
         },
@@ -392,6 +441,121 @@ def _read_parquet(data: bytes, *, nrows: Optional[int]) -> TableRead:
     if nrows is not None:
         frame = frame.head(nrows)
     return TableRead(frame, {"format": "Parquet", "warnings": []})
+
+
+# -------------------------------------------------------- calendar columns
+
+_MONTH_PREFIXES = {
+    **{name: number for number, name in enumerate(
+        ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), start=1)},
+    **{name: number for number, name in enumerate(
+        ("янв", "фев", "мар", "апр", "ма", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"), start=1)},
+}
+_DATE_PART_TERMS = {
+    "year": {"year", "yr", "год"},
+    "month": {"month", "mnth", "месяц"},
+    "day": {"day", "dayofmonth", "день", "число"},
+}
+
+
+def _name_terms(column: Any) -> set:
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(column))
+    return {token for token in re.split(r"[^a-zA-Z0-9а-яА-ЯёЁ]+", name.lower()) if token}
+
+
+def _month_numbers(series: pd.Series) -> Optional[pd.Series]:
+    """Months 1-12 or English/Russian month names (full or short) as numbers."""
+    values = series.dropna()
+    if values.empty:
+        return None
+    numeric = pd.to_numeric(values, errors="coerce")
+    if numeric.notna().all():
+        if ((numeric % 1) == 0).all() and numeric.between(1, 12).all():
+            return pd.to_numeric(series, errors="coerce")
+        return None
+    text = series.astype("string").str.strip().str.lower()
+
+    def month(value: Any) -> Any:
+        if value is pd.NA or not value:
+            return np.nan
+        if value.startswith(("май", "мая")):
+            return 5
+        key = value[:3] if not value.startswith("ма") or value.startswith("мар") else value[:2]
+        return _MONTH_PREFIXES.get(key, np.nan)
+
+    numbers = text.map(month).astype("float64")
+    if numbers[series.notna()].notna().mean() < NUMERIC_SHARE:
+        return None
+    return numbers
+
+
+def _holds_dates(series: pd.Series) -> bool:
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return True
+    if not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
+        return False
+    sample = series.dropna().astype(str).head(50)
+    if sample.empty or not sample.str.contains(r"\d", regex=True).all():
+        return False
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        parsed = pd.to_datetime(sample, errors="coerce")
+    return bool(parsed.notna().mean() >= 0.9 and parsed.dropna().dt.year.between(1800, 2100).all())
+
+
+def derive_calendar_date(frame: pd.DataFrame) -> Tuple[pd.DataFrame, Optional[Dict[str, Any]]]:
+    """Build one date column when the date is split into year, month (and day) columns.
+
+    Statistics offices and trackers often store ``year`` and ``month``
+    separately.  Without a joined date the year is the only time axis, the
+    history looks twelve times shorter than it is, and the monthly season is
+    invisible.  The source columns are kept; the new column is reported.
+    """
+    if frame.empty or frame.shape[1] < 2:
+        return frame, None
+    for column in frame.columns:
+        if _holds_dates(frame[column]):
+            return frame, None
+    parts: Dict[str, Any] = {}
+    for column in frame.columns:
+        terms = _name_terms(column)
+        for part, words in _DATE_PART_TERMS.items():
+            if part not in parts and terms & words and len(terms) <= 2:
+                parts[part] = column
+                break
+    if "year" not in parts or "month" not in parts:
+        return frame, None
+    years = pd.to_numeric(frame[parts["year"]], errors="coerce")
+    filled = years.dropna()
+    if filled.empty or not ((filled % 1) == 0).all() or not filled.between(1800, 2100).all():
+        return frame, None
+    months = _month_numbers(frame[parts["month"]])
+    if months is None:
+        return frame, None
+    days = pd.Series(1.0, index=frame.index)
+    used = ["year", "month"]
+    if "day" in parts:
+        candidate = pd.to_numeric(frame[parts["day"]], errors="coerce")
+        present = candidate.dropna()
+        if not present.empty and ((present % 1) == 0).all() and present.between(1, 31).all():
+            days = candidate
+            used.append("day")
+    pieces = pd.DataFrame({"year": years, "month": months, "day": days})
+    complete = pieces.notna().all(axis=1)
+    dates = pd.Series(pd.NaT, index=frame.index, dtype="datetime64[ns]")
+    if complete.any():
+        dates[complete] = pd.to_datetime(pieces[complete].astype("int64"), errors="coerce")
+    if dates.notna().mean() < 0.95 or dates.nunique() < 3:
+        return frame, None
+    name = "Date"
+    while name in frame.columns:
+        name = f"{name} (built)"
+    position = list(frame.columns).index(parts["year"])
+    frame = frame.copy()
+    frame.insert(position, name, dates)
+    return frame, {"column": name, "from": [str(parts[part]) for part in used]}
 
 
 # ------------------------------------------------------------------ checks
@@ -423,7 +587,11 @@ def describe_read(report: Dict[str, Any]) -> str:
     """One plain sentence on how the file was interpreted."""
     kind = report.get("format")
     if kind == "Excel workbook":
-        text = f"Read as an Excel workbook, sheet “{report.get('sheet')}”, column names from row {report.get('header_row')}."
+        names = (
+            "without a header row" if report.get("header_row") is None
+            else f"column names from row {report.get('header_row')}"
+        )
+        text = f"Read as an Excel workbook, sheet “{report.get('sheet')}”, {names}."
     elif kind == "Parquet":
         text = "Read as a Parquet file."
     else:
@@ -431,10 +599,15 @@ def describe_read(report: Dict[str, Any]) -> str:
             f"Read as {report.get('delimiter')}-separated text in {report.get('encoding')} "
             f"({report.get('encoding_detection')})."
         )
+        if "header_row" in report and report.get("header_row") is None:
+            text += " The first row holds data, so columns were named Column 1, Column 2, …"
     formats = report.get("number_formats") or {}
     for style in ("decimal comma", "thousands comma"):
         columns = [name for name, value in formats.items() if value == style]
         if columns:
             noun = "decimal commas" if style == "decimal comma" else "thousands separators"
             text += f" Numbers with {noun} were converted in {len(columns)} column(s): {', '.join(columns[:5])}."
+    derived = report.get("derived_date")
+    if derived:
+        text += f" A “{derived['column']}” column was built from {' + '.join(derived['from'])}."
     return text

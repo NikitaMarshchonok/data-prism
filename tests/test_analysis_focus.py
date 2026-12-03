@@ -24,7 +24,7 @@ def _frame(dated=False):
     cnt = 100 + np.linspace(0, 100, n) + rng.normal(0, 5, n)
     frame = pd.DataFrame({
         "temp": temp,
-        "atemp": 2 * temp + rng.normal(0, .001, n),
+        "atemp": 2 * temp + rng.normal(0, .3, n),
         "registered": .6 * cnt + rng.normal(0, 9, n),
         "cnt": cnt,
         "season": [1, 2] * (n // 2),

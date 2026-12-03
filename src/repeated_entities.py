@@ -10,7 +10,14 @@ on average) and it is
 * marked as an identifier, or named like an entity (player, patient, store,
   customer, ...), or
 * a text-like category with more distinct values than the engine would ever
-  compare as segments.
+  compare as segments, or
+* a category with enough values that holds exactly one row per value and
+  time point (countries or stores in a yearly or daily panel).
+
+Columns named after the calendar (day, month, week, ...) are never
+entities: twelve month names repeat, but they label time, not units.
+Candidates with too few values to estimate between-entity variation give way
+to one that has enough (a two-league column does not hide the team column).
 
 Candidates that are nested in a coarser candidate (players inside teams)
 give way to the coarser one when it still has enough entities, because
@@ -24,7 +31,7 @@ from typing import Any, Dict, List, Mapping, Optional
 import numpy as np
 import pandas as pd
 
-from src.column_semantics import column_terms
+from src.column_semantics import column_terms, is_temporal_name
 
 
 MIN_ROWS_PER_ENTITY = 1.5
@@ -59,6 +66,15 @@ def detect_entity_column(
         candidate = _candidate(dataframe, column, profile, requested=str(column) == str(requested))
         if candidate is not None:
             candidates.append(candidate)
+    known = {item["column"] for item in candidates}
+    time_column = _time_column(dataframe, column_profiles)
+    if time_column is not None:
+        for column in dataframe.columns:
+            if column in known or column == time_column:
+                continue
+            candidate = _panel_unit(dataframe, column, column_profiles.get(column) or {}, time_column)
+            if candidate is not None and candidate["entity_count"] >= min_entities:
+                candidates.append(candidate)
     if not candidates:
         return None
     if requested is not None:
@@ -66,8 +82,10 @@ def detect_entity_column(
         if chosen is not None:
             return _design(dataframe, chosen, candidates)
 
-    candidates.sort(key=lambda item: (_REASON_RANK[item["reason"]], item["entity_count"], str(item["column"])))
-    chosen = candidates[0]
+    enough = [item for item in candidates if item["entity_count"] >= min_entities]
+    pool = enough or candidates
+    pool.sort(key=lambda item: (_REASON_RANK[item["reason"]], item["entity_count"], str(item["column"])))
+    chosen = pool[0]
     # Prefer a coarser entity that every chosen entity belongs to, as long as
     # there are still enough of them to estimate between-entity variation.
     for other in sorted(candidates, key=lambda item: item["entity_count"]):
@@ -79,7 +97,60 @@ def detect_entity_column(
     return _design(dataframe, chosen, candidates)
 
 
-_REASON_RANK = {"requested": 0, "identifier": 1, "named": 2, "repeated_labels": 3}
+_REASON_RANK = {"requested": 0, "identifier": 1, "named": 2, "repeated_labels": 3, "panel_unit": 4}
+PANEL_SINGLE_ROW_SHARE = 0.95
+
+
+def _time_column(dataframe: pd.DataFrame, column_profiles: Mapping[Any, Mapping[str, Any]]) -> Any:
+    """The confirmed time axis, else the first column holding dates, else the first temporal column."""
+    temporal = [
+        column for column in dataframe.columns
+        if (column_profiles.get(column) or {}).get("role") == "temporal"
+    ]
+    if not temporal:
+        return None
+    return min(
+        temporal,
+        key=lambda column: (
+            (column_profiles.get(column) or {}).get("is_time") is not True,
+            not (column_profiles.get(column) or {}).get("is_temporal"),
+            list(dataframe.columns).index(column),
+        ),
+    )
+
+
+def _panel_unit(
+    dataframe: pd.DataFrame,
+    column: Any,
+    profile: Mapping[str, Any],
+    time_column: Any,
+) -> Optional[Dict[str, Any]]:
+    """A category observed once per time point next to its other values: the unit of a panel."""
+    if profile.get("role") not in {"category", "identifier"} or is_temporal_name(column):
+        return None
+    series = dataframe[column]
+    if pd.api.types.is_float_dtype(series) and not _integer_like(series):
+        return None
+    pairs = pd.DataFrame({"unit": series, "time": dataframe[time_column]}).dropna()
+    if len(pairs) < max(2, 0.5 * len(dataframe)):
+        return None
+    entity_count = int(pairs["unit"].nunique())
+    time_count = int(pairs["time"].nunique())
+    if entity_count < 2 or time_count < 3 or len(pairs) / entity_count < MIN_ROWS_PER_ENTITY:
+        return None
+    cell = pairs.groupby(["unit", "time"], sort=False)["unit"].transform("size")
+    if float((cell == 1).mean()) < PANEL_SINGLE_ROW_SHARE:
+        return None
+    units_per_time = pairs.groupby("time", sort=False)["unit"].nunique()
+    times_per_unit = pairs.groupby("unit", sort=False)["time"].nunique()
+    if float(units_per_time.mean()) < 2 or float(times_per_unit.median()) < 0.5 * time_count:
+        return None
+    return {
+        "column": column,
+        "reason": "panel_unit",
+        "entity_count": entity_count,
+        "rows_with_entity": int(len(pairs)),
+    }
 
 
 def _candidate(
@@ -90,7 +161,7 @@ def _candidate(
     requested: bool,
 ) -> Optional[Dict[str, Any]]:
     role = profile.get("role")
-    if role == "temporal":
+    if role == "temporal" or (is_temporal_name(column) and role != "identifier" and not requested):
         return None
     series = dataframe[column]
     present = int(series.notna().sum())
