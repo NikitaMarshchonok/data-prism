@@ -1016,6 +1016,215 @@ def explain_segments(analysis: Mapping[str, Any]) -> Optional[Explanation]:
 
 
 # --------------------------------------------------------------------------
+# Did a change work?
+# --------------------------------------------------------------------------
+
+_CHANGE_GRAIN_WORDS = {**_GRAIN_WORDS, "year": ("year", "years")}
+
+
+def _periods(count: Any, grain: Any) -> Optional[str]:
+    number, words = _count(count), _CHANGE_GRAIN_WORDS.get(grain)
+    if number is None or words is None:
+        return None
+    return f"{number} {words[0] if number == 1 else words[1]}"
+
+
+def _change_day(parts: tuple[int, int, int], grain: Any) -> str:
+    if grain == "year" and parts[1:] == (1, 1):
+        return str(parts[0])
+    if grain == "month" and parts[2] == 1:
+        return f"{_SHORT_MONTHS[parts[1] - 1]} {parts[0]}"
+    return _day_label(parts)
+
+
+def _change_when(request: Mapping[str, Any], grain: Any = None) -> str:
+    first, last = _date_parts(request.get("date")), _date_parts(request.get("last_date"))
+    if first is None:
+        return ""
+    if last is not None and last != first:
+        return f" (introduced between {_change_day(first, grain)} and {_change_day(last, grain)})"
+    return f" in {_change_day(first, grain)}" if grain in {"year", "month"} and first[2] == 1 else f" on {_day_label(first)}"
+
+
+def _change_units(item: Mapping[str, Any]) -> str:
+    names = [name for name in (_name(unit) for unit in item.get("changed_units") or []) if name]
+    if not names:
+        return ""
+    if len(names) <= 3:
+        return ", ".join(names)
+    return f"{', '.join(names[:3])} and {len(names) - 3} more"
+
+
+def _change_per(item: Mapping[str, Any], request: Mapping[str, Any], grain: Any) -> str:
+    """What one unit of the effect refers to: a store-day, a yearly total, ..."""
+    period = _CHANGE_GRAIN_WORDS.get(grain, ("period",))[0]
+    if item.get("design") == "comparison_units":
+        label = " ".join(str(request.get("unit_column") or "").split()).lower()
+        if not label or len(label) > 30:
+            label = "unit"
+        return f"per {label} per {period}"
+    return f"per {period} in total" if item.get("aggregation") == "sum" else f"per {period} on average"
+
+
+def _change_size(item: Mapping[str, Any]) -> Optional[str]:
+    effect = _number(item.get("effect"))
+    if effect is None:
+        return None
+    unit = item.get("unit")
+    if unit in {"ratio", "percent"}:
+        return _format_change(effect, unit)
+    size = _format_value(abs(effect), unit)
+    relative = _signed_percent(item.get("relative_effect"))
+    if size is None:
+        return None
+    return f"{size} ({relative})" if relative else size
+
+
+def explain_change_effect_result(
+    item: Mapping[str, Any], request: Optional[Mapping[str, Any]] = None, grain: Any = None
+) -> Optional[Explanation]:
+    """Explain the effect of the change on one measure, or ``None`` if a needed value is missing."""
+    if not isinstance(item, Mapping):
+        return None
+    request = request if isinstance(request, Mapping) else {}
+    measure = _name(item.get("measure"))
+    verdict = item.get("verdict")
+    if not measure or verdict not in {
+        "increase", "decrease", "no_detectable_effect", "pretrend_violation", "too_few_units", "too_short"
+    }:
+        return None
+    when, units = _change_when(request, grain), _change_units(item)
+    who = f" in {units}" if units else ""
+    panel = item.get("design") == "comparison_units"
+    controls = _count(item.get("control_units"))
+    after = _periods(item.get("periods_after"), grain)
+    per = _change_per(item, request, grain)
+    period = _CHANGE_GRAIN_WORDS.get(grain, ("period",))[0]
+    if panel:
+        comparison = (
+            f"We compared {units or 'the units with the change'} with {controls} others that kept the old way, "
+            f"{period} by {period}" + (f", over the {after} after the change" if after else "")
+            + ". Trends, seasons and shocks shared by all units cancel out."
+        )
+    else:
+        width = _periods(item.get("periods_after"), grain)
+        season = " after removing the yearly season" if item.get("seasonal_adjustment") else ""
+        comparison = (
+            f"No unit kept the old way, so we compared the {width or 'periods'} after the change with the same stretch "
+            f"before it{season}, and checked how often a jump this large happens at other dates. Anything else that "
+            "happened on the same date is mixed into this number."
+        )
+
+    if verdict in {"increase", "decrease"}:
+        size = _change_size(item)
+        if size is None:
+            return None
+        verb = "rose" if verdict == "increase" else "fell"
+        checked = isinstance(item.get("pretrend"), Mapping)
+        reliable = (
+            " A gap this large almost never appeared when we pretended the change had happened in other units"
+            + (", and before the change both groups moved together." if checked else ".")
+            if panel else " Jumps this large are rare at other dates."
+        )
+        action = (
+            "Keep the change and consider rolling it out further; check on the next periods that the effect holds."
+            if verdict == "increase"
+            else "Review the change: it is followed by a reliable drop. Consider rolling it back or testing a variant."
+        )
+        return _explanation(
+            f"After the change{when}, {measure} {verb} by {size} {per}{who}.",
+            comparison + reliable,
+            action,
+        )
+    if verdict == "no_detectable_effect":
+        detectable = _format_value(item.get("detectable_effect"), item.get("unit"))
+        interval = item.get("interval") if isinstance(item.get("interval"), Sequence) else ()
+        low = _format_value(interval[0], item.get("unit")) if len(interval) == 2 else None
+        high = _format_value(interval[1], item.get("unit")) if len(interval) == 2 else None
+        spread = (
+            f" The likely effect lies between {low} and {high}, a range that includes no effect at all."
+            if low and high else ""
+        )
+        size = (
+            f"Effects smaller than about ±{detectable} cannot be told apart from normal swings with this much data."
+            if detectable else ""
+        )
+        estimate = _change_size(item)
+        sign = "" if item.get("unit") in {"ratio", "percent"} else "−" if (_number(item.get("effect")) or 0) < 0 else "+"
+        best = f" Our best estimate is {sign}{estimate}, but it is not reliable." if estimate else ""
+        return _explanation(
+            f"The change{when} had no effect on {measure} that we can detect.",
+            f"{comparison}{best}{spread} {size}".strip(),
+            "Do not count on an effect from this change. To detect a smaller one, run it longer or on more units, "
+            "ideally with the units picked at random.",
+        )
+    if verdict == "pretrend_violation":
+        pretrend = item.get("pretrend") if isinstance(item.get("pretrend"), Mapping) else {}
+        leads = _periods(pretrend.get("leads"), grain)
+        return _explanation(
+            f"We cannot tell whether the change{when} worked for {measure}.",
+            "Before the change, the units that got it were already moving away from the others"
+            + (f" (we checked the {leads} before it)" if leads else "")
+            + ", so part of any later gap would have appeared anyway.",
+            "Compare with units that moved like the changed ones before the change, or test the change on units "
+            "picked at random.",
+        )
+    if verdict == "too_few_units":
+        changed = len(item.get("changed_units") or []) or None
+        smallest = _percent(item.get("smallest_possible_p"))
+        return _explanation(
+            f"There are too few units to tell whether the change{when} worked for {measure}.",
+            (f"With {changed} changed and {controls} comparison units, " if changed and controls is not None else "With this few units, ")
+            + (f"even the largest gap would appear by chance at least {smallest} of the time." if smallest
+               else "no gap could be told apart from chance."),
+            "Add more comparison units, such as stores or regions without the change, or apply it to more units.",
+        )
+    return _explanation(
+        f"There is too little history to tell whether the change{when} worked for {measure}.",
+        "Judging a change needs enough periods before it to know the usual ups and downs, and at least one "
+        "complete period after it.",
+        "Collect more periods before and after the change, then run the check again.",
+    )
+
+
+def explain_change_effect(analysis: Mapping[str, Any]) -> Optional[Explanation]:
+    """Answer "did the change work?", or ``None`` when no change was asked about."""
+    if not isinstance(analysis, Mapping):
+        return None
+    status = analysis.get("status")
+    if status == "insufficient_data":
+        reason = " ".join(str(analysis.get("summary") or "").split())
+        return _explanation(
+            "We could not check whether the change worked.",
+            reason or "The table does not cover the change well enough.",
+            "Make sure the table has a date column and enough periods both before and after the change.",
+        )
+    if status != "ok":
+        return None
+    results = [item for item in analysis.get("results") or [] if isinstance(item, Mapping)]
+    if not results:
+        return None
+    first = explain_change_effect_result(
+        results[0], analysis.get("request") if isinstance(analysis.get("request"), Mapping) else {}, analysis.get("grain")
+    )
+    if first is None:
+        return None
+    if len(results) == 1:
+        return first
+    moved = sum(1 for item in results if item.get("significant") is True)
+    others = (
+        "none of the measures moved reliably" if moved == 0
+        else "1 of them moved reliably" if moved == 1
+        else f"{moved} of them moved reliably"
+    )
+    return _explanation(
+        first["headline"],
+        f"We checked {len(results)} measures with the same method; {others}. {first['meaning']}",
+        first["action"],
+    )
+
+
+# --------------------------------------------------------------------------
 # Decision-brief priorities
 # --------------------------------------------------------------------------
 
@@ -1100,6 +1309,7 @@ def _insight_priority(priority: Mapping[str, Any], dashboard: Mapping[str, Any])
 KNOWN_PRIORITY_CATEGORIES = frozenset(
     {
         "assumption-review",
+        "change-effect",
         "validated-signal",
         "validated-trend",
         "level-shift",
@@ -1136,6 +1346,15 @@ def explain_priority(priority: Mapping[str, Any], dashboard: Mapping[str, Any]) 
             temporal_checked=temporal_checked(dashboard),
             segments_checked=segments_checked(dashboard),
         ) if isinstance(validation, Mapping) else None
+    if category == "change-effect":
+        change = dashboard.get("change_effect")
+        if not isinstance(change, Mapping):
+            return None
+        columns = priority.get("columns")
+        for item in change.get("results") or []:
+            if isinstance(item, Mapping) and isinstance(columns, Sequence) and [item.get("measure")] == list(columns):
+                return explain_change_effect_result(item, change.get("request"), change.get("grain"))
+        return None
     if category == "validated-signal":
         return _signal_priority(priority, dashboard)
     if category == "validated-trend":

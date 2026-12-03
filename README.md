@@ -32,6 +32,7 @@ for the agreed target, current boundaries and acceptance milestones.
 | Decision brief | Up to three ranked priorities that connect a finding to evidence, decision risk, and the next verification action |
 | Decision workflow | Evidence snapshots, accountable owners, success metrics, targets, review dates, and measured outcomes |
 | Statistical validation | Welch group comparisons, Pearson correlation, effect sizes, 95% confidence intervals, and Benjamini–Hochberg FDR correction; rows that repeat a player, patient or store are tested with entity-clustered (CR2) methods, also when they run over time (period effects removed); one dated series is tested within weeks, months or quarters with trend, season and weekday removed and errors clustered by window |
+| Change evaluation | "Did it work?" for a dated change named in the question or switched on by a yes/no column: imputation difference-in-differences with randomization inference and a parallel-trends check when some units kept the old way, a seasonally adjusted before/after jump test when everything changed together |
 | Exploratory ML | Fixed-budget anomaly review ranking and gap-statistic-gated, subsample-stability-tested segmentation |
 | Predictive ML | Leakage-safe preprocessing, cross-validated model selection, untouched-holdout evaluation, naive-baseline comparison, and a holdout permutation support gate |
 | Daily forecasting (opt-in pilot, Python/CLI) | Confirmed single-series task, explicit issue date with available history or retrospective mode, fixed target reporting delay, isolated temporal evaluation and simple baselines; no production-readiness or automatic monitoring claim |
@@ -441,7 +442,7 @@ This is an actively developed portfolio system, not a managed enterprise platfor
 - Temporary-artifact cleanup is request-triggered, so it is not a wall-clock deletion SLA; strict retention guarantees require a scheduler or storage-provider lifecycle policy.
 - Account deletion is scoped to account-owned state and identifiable server artifacts; it does not erase user-held copies or historical offline backups, and it does not promise cross-store atomicity or complete removal of unidentifiable orphan files.
 - Predictive models are diagnostic baselines. Holdout support means the fitted pipeline beat its naive baseline under the documented permutation gate; it is not proof of temporal validity, causality, fairness, or production readiness.
-- Statistical findings are observational and must not be interpreted as causal conclusions.
+- Statistical findings are observational and must not be interpreted as causal conclusions. The change evaluation is the exception only under its stated assumptions (comparison units would have moved in parallel; nothing else changed on the same date for a single series); synthetic-control weighting and covariates are not implemented.
 - External alert delivery, managed scheduling, access-control roles, and production telemetry are not yet implemented.
 
 ## Roadmap
