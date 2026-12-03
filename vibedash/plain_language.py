@@ -1225,6 +1225,155 @@ def explain_change_effect(analysis: Mapping[str, Any]) -> Optional[Explanation]:
 
 
 # --------------------------------------------------------------------------
+# A/B tests
+# --------------------------------------------------------------------------
+
+def _ab_value(value: Any, kind: Any) -> Optional[str]:
+    number = _number(value)
+    if number is None:
+        return None
+    if kind == "rate":
+        return f"{number * 100:.1f}%" if number * 100 >= 10 or number == 0 else f"{number * 100:.2f}%"
+    return _format_value(number, None)
+
+
+def _ab_lift(item: Mapping[str, Any]) -> Optional[str]:
+    if item.get("kind") == "rate":
+        difference = _number(item.get("difference"))
+        if difference is None:
+            return None
+        relative = _signed_percent(item.get("relative"))
+        points = f"{'+' if difference >= 0 else '−'}{abs(difference) * 100:.2f} points"
+        return f"{points}, {relative}" if relative else points
+    relative = _signed_percent(item.get("relative"))
+    return relative or _format_change(item.get("difference"), None)
+
+
+def explain_ab_result(item: Mapping[str, Any], design: Optional[Mapping[str, Any]] = None) -> Optional[Explanation]:
+    """Explain one variant against the control on one metric, or ``None``."""
+    if not isinstance(item, Mapping):
+        return None
+    design = design if isinstance(design, Mapping) else {}
+    metric, variant, control = _name(item.get("metric")), _name(item.get("variant")), _name(design.get("control"))
+    verdict = item.get("verdict")
+    kind = item.get("kind")
+    before, after = _ab_value(item.get("control_value"), kind), _ab_value(item.get("variant_value"), kind)
+    if not all((metric, variant, control, before, after)) or verdict not in {
+        "increase", "decrease", "no_detectable_effect", "too_small", "invalid_split"
+    }:
+        return None
+    users = f"{_count(item.get('n_control')) or 0:,} users on {control} with {_count(item.get('n_variant')) or 0:,} on {variant}"
+    cuped = item.get("cuped") if isinstance(item.get("cuped"), Mapping) else None
+    noise = (
+        f" Each user's {_name(cuped.get('covariate'))} from before the test removed about "
+        f"{_percent(cuped.get('variance_reduction'))} of the noise, so the comparison is sharper."
+        if cuped and cuped.get("covariate") and _percent(cuped.get("variance_reduction")) else ""
+    )
+    if verdict == "invalid_split":
+        return _explanation(
+            f"{metric} cannot be compared: the split of users is broken.",
+            "The groups no longer have the planned sizes, so they differ in more than the variant.",
+            "Fix the split and rerun the test.",
+        )
+    if verdict == "too_small":
+        return _explanation(
+            f"There are too few users or conversions to compare {metric} between {variant} and {control}.",
+            f"We have {users}; a difference here would mostly be chance.",
+            "Run the test longer or on more users.",
+        )
+    lift = _ab_lift(item)
+    if verdict in {"increase", "decrease"} and lift:
+        better = item.get("good") is True
+        return _explanation(
+            f"{metric} is {'higher' if verdict == 'increase' else 'lower'} with {variant}: {after} vs {before} for {control} ({lift}).",
+            f"We compared {users}, who were assigned at random, so the difference comes from the variant and not from "
+            f"who happened to be in each group.{noise} A gap this large would rarely appear by chance.",
+            (f"This is a gain: it supports {variant}." if better else f"This is a loss: it counts against {variant}.")
+            if item.get("good") is not None else "Decide whether this change is good for the business.",
+        )
+    detectable = _percent(item.get("detectable_relative")) if item.get("detectable_relative") is not None else None
+    interval = item.get("relative_interval") if isinstance(item.get("relative_interval"), Sequence) else ()
+    low = _signed_percent(interval[0]) if len(interval) == 2 else None
+    high = _signed_percent(interval[1]) if len(interval) == 2 else None
+    spread = f" The true change in {metric} is likely between {low} and {high}." if low and high else ""
+    size = f" The test could only detect changes of about ±{detectable}; a smaller real effect can still exist." if detectable else ""
+    return _explanation(
+        f"{metric} does not differ reliably between {variant} and {control} ({after} vs {before}).",
+        f"We compared {users}.{noise}{spread}{size}",
+        f"Do not decide on {metric} from this test alone; a smaller effect needs more users.",
+    )
+
+
+def explain_ab_test(analysis: Mapping[str, Any]) -> Optional[Explanation]:
+    """Answer "which variant won?", or ``None`` when the table is not an experiment."""
+    if not isinstance(analysis, Mapping):
+        return None
+    status = analysis.get("status")
+    if status == "insufficient_data":
+        reason = " ".join(str(analysis.get("summary") or "").split())
+        return _explanation(
+            "We could not read the experiment.",
+            reason or "The table does not describe the experiment well enough.",
+            "Make sure the table has one column with the variant of each user and at least one result column.",
+        )
+    if status != "ok":
+        return None
+    design = analysis.get("design") if isinstance(analysis.get("design"), Mapping) else {}
+    recommendation = analysis.get("recommendation") if isinstance(analysis.get("recommendation"), Mapping) else {}
+    results = [item for item in analysis.get("results") or [] if isinstance(item, Mapping)]
+    primary = [item for item in results if item.get("primary")]
+    if not primary:
+        return None
+    decision = recommendation.get("decision")
+    metric, control = _name(primary[0].get("metric")), _name(design.get("control"))
+    winner = _name(recommendation.get("variant"))
+    harmed = ", ".join(name for name in (_name(value) for value in recommendation.get("harmed_metrics") or []) if name)
+    srm = analysis.get("srm") if isinstance(analysis.get("srm"), Mapping) else {}
+    shares = srm.get("observed_share") if isinstance(srm.get("observed_share"), Mapping) else {}
+    if decision == "fix_the_split":
+        observed = ", ".join(f"{_name(name)} {_percent(share)}" for name, share in shares.items() if _percent(share))
+        return _explanation(
+            "Do not trust this test: the users were not split as planned.",
+            f"The groups came out as {observed}. A gap this large does not happen by chance, so users were lost or "
+            "moved unevenly (tracking, redirects, bots, or the assignment itself), and the groups now differ in more "
+            "than the variant.",
+            "Find where users went missing, fix it, and rerun the test before comparing results.",
+        )
+    if not metric or not control:
+        return None
+    chosen = next((item for item in primary if _name(item.get("variant")) == winner), primary[0])
+    detail = explain_ab_result(chosen, design)
+    meaning = detail["meaning"] if detail else ""
+    if decision == "ship" and winner:
+        headline = f"{winner} wins: {detail['headline'] if detail else metric + ' improved.'}"
+        action = f"Roll out {winner}, then keep an eye on {metric} for a few weeks to confirm the lift holds."
+    elif decision == "trade_off" and winner:
+        headline = f"{winner} improves {metric} but makes {harmed} worse."
+        action = f"Weigh the gain in {metric} against the loss in {harmed} before rolling out {winner}."
+    elif decision == "keep_control":
+        headline = f"Keep {control}: no variant improves {metric}" + (f", and {harmed} got worse." if harmed else ".")
+        action = f"Keep {control} and find out what hurt users before testing a new version."
+    elif decision == "too_small":
+        headline = "The test is too small to name a winner."
+        action = "Run it longer or on more users."
+    else:
+        headline = f"No variant reliably beats {control} on {metric}."
+        action = "Do not roll out on this evidence; a smaller real effect needs a bigger or longer test."
+    checks = (
+        " The other metrics are checks: they cannot make a variant win, but a reliable loss on one of them turns a win "
+        "into a trade-off." if len({item.get("metric") for item in results}) > 1 else ""
+    )
+    if decision in {"keep_control", "trade_off"} and harmed:
+        losses = [
+            explain_ab_result(item, design) for item in results
+            if not item.get("primary") and item.get("good") is False
+            and (decision == "keep_control" or _name(item.get("variant")) == winner)
+        ]
+        meaning = " ".join([loss["headline"] for loss in losses if loss] + [meaning])
+    return _explanation(headline, (meaning + checks).strip(), action)
+
+
+# --------------------------------------------------------------------------
 # Decision-brief priorities
 # --------------------------------------------------------------------------
 
@@ -1309,6 +1458,7 @@ def _insight_priority(priority: Mapping[str, Any], dashboard: Mapping[str, Any])
 KNOWN_PRIORITY_CATEGORIES = frozenset(
     {
         "assumption-review",
+        "ab-test",
         "change-effect",
         "validated-signal",
         "validated-trend",
@@ -1346,6 +1496,8 @@ def explain_priority(priority: Mapping[str, Any], dashboard: Mapping[str, Any]) 
             temporal_checked=temporal_checked(dashboard),
             segments_checked=segments_checked(dashboard),
         ) if isinstance(validation, Mapping) else None
+    if category == "ab-test":
+        return explain_ab_test(dashboard.get("ab_test")) if isinstance(dashboard.get("ab_test"), Mapping) else None
     if category == "change-effect":
         change = dashboard.get("change_effect")
         if not isinstance(change, Mapping):

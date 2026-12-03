@@ -1,0 +1,238 @@
+import json
+import unittest
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from flask import Flask, render_template
+
+from src.ab_test import compare_counts, compare_means, compare_means_cuped, compare_ratios, holm, srm_check
+from vibedash.ab_test_engine import ABTestEngine, parse_expected_split, wants_ab_test
+from vibedash.ab_test_quality import _events, _users, _with_history, evaluate_ab_tests
+from vibedash.audit_report import build_audit_report_context
+from vibedash.generator_bridge import generate_dashboard_data
+from vibedash.plain_language import KNOWN_PRIORITY_CATEGORIES, explain_ab_result, explain_ab_test, explain_priority
+from vibedash.spec import parse_prompt_to_viz_spec
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PrimitiveTests(unittest.TestCase):
+    def test_counts_match_rows_of_zeros_and_ones(self):
+        control = np.r_[np.ones(120), np.zeros(880)]
+        variant = np.r_[np.ones(150), np.zeros(850)]
+        rows, counts = compare_means(control, variant), compare_counts(120, 1000, 150, 1000)
+        self.assertAlmostEqual(rows.p_value, counts.p_value, places=10)
+        self.assertAlmostEqual(rows.difference, 0.03)
+        self.assertAlmostEqual(counts.relative, 0.25)
+
+    def test_relative_interval_agrees_with_the_test(self):
+        rng = np.random.default_rng(0)
+        for _ in range(200):
+            control, variant = rng.lognormal(3, 1, 400), rng.lognormal(3.05, 1, 400)
+            result = compare_means(control, variant)
+            low, high = result.relative_interval
+            self.assertEqual(result.p_value <= 0.05, not (low <= 0 <= high))
+
+    def test_cuped_sharpens_and_steps_aside_when_it_should(self):
+        rng = np.random.default_rng(1)
+        before = rng.normal(100, 30, 4000)
+        after = 0.8 * before + rng.normal(0, 15, 4000)
+        plain = compare_means(after[:2000], after[2000:])
+        adjusted = compare_means_cuped(after[:2000], after[2000:], before[:2000], before[2000:])
+        self.assertLess(adjusted.standard_error, 0.7 * plain.standard_error)
+        self.assertGreater(adjusted.adjustment["variance_reduction"], 0.5)
+        self.assertAlmostEqual(adjusted.mean_control, plain.mean_control)
+        shifted = before.copy()
+        shifted[2000:] += 30  # "before" values that differ by variant were measured too late
+        self.assertIsNone(compare_means_cuped(after[:2000], after[2000:], shifted[:2000], shifted[2000:]))
+        self.assertIsNone(compare_means_cuped(after[:2000], after[2000:], rng.normal(0, 1, 2000), rng.normal(0, 1, 2000)))
+
+    def test_ratio_uses_users_not_orders(self):
+        rng = np.random.default_rng(2)
+        orders = rng.poisson(3, 2000) + 1
+        revenue = orders * rng.lognormal(3, 1, 2000)
+        result = compare_ratios(revenue[:1000], orders[:1000], revenue[1000:], orders[1000:])
+        self.assertAlmostEqual(result.mean_control, revenue[:1000].sum() / orders[:1000].sum())
+        self.assertGreater(result.p_value, 0.0)
+
+    def test_split_check_and_holm(self):
+        self.assertFalse(srm_check({"A": 5000, "B": 5050})["flagged"])
+        self.assertTrue(srm_check({"A": 5000, "B": 5600})["flagged"])
+        self.assertFalse(srm_check({"A": 9000, "B": 1000}, {"A": 0.9, "B": 0.1})["flagged"])
+        self.assertEqual(holm([0.01, 0.04, 0.03]), [0.03, 0.06, 0.06])
+
+
+class ReadingTheQuestionTests(unittest.TestCase):
+    def test_intent_and_planned_split(self):
+        self.assertTrue(wants_ab_test("Which variant won the A/B test?"))
+        self.assertTrue(wants_ab_test("Какой вариант победил в эксперименте?"))
+        self.assertFalse(wants_ab_test("Show revenue by region"))
+        self.assertEqual(parse_expected_split("The test was split 90/10", 2), [0.9, 0.1])
+        self.assertEqual(parse_expected_split("33/33/34 traffic", 3), [0.33, 0.33, 0.34])
+        self.assertIsNone(parse_expected_split("90/10", 3))
+
+
+class EngineTests(unittest.TestCase):
+    def setUp(self):
+        warnings.simplefilter("ignore")
+
+    def test_user_level_test_with_a_lift(self):
+        frame = _users(np.random.default_rng(3), users=80_000, lift=0.15)
+        report = ABTestEngine(frame, prompt="Analyze the A/B test").analyze()
+        self.assertEqual(report["status"], "ok")
+        self.assertEqual(report["design"]["variant_column"], "group")
+        self.assertEqual(report["design"]["control"], "control")
+        self.assertEqual(report["primary_metric"], "converted")
+        self.assertEqual(report["recommendation"]["decision"], "ship")
+        self.assertNotIn("user_id", {item["metric"] for item in report["results"]})
+        json.dumps(report, allow_nan=False)
+
+    def test_runs_without_a_question_only_for_an_unmistakable_split(self):
+        frame = _users(np.random.default_rng(4), users=2000)
+        self.assertEqual(ABTestEngine(frame).analyze()["status"], "ok")
+        cookie = pd.DataFrame({"version": ["gate_30", "gate_40"] * 500, "retained": [0, 1, 1, 0] * 250})
+        self.assertEqual(ABTestEngine(cookie, prompt="Analyze the data").analyze()["status"], "not_requested")
+        asked = ABTestEngine(cookie, prompt="Which version won the A/B test?").analyze()
+        self.assertEqual(asked["design"]["control"], "gate_30")
+        self.assertIn("first label", asked["design"]["control_reason"])
+
+    def test_plain_groups_and_variants_run_one_after_another_are_not_experiments(self):
+        days = pd.date_range("2025-01-01", periods=400, freq="D")
+        frame = pd.DataFrame({"Date": days, "group": ["A"] * 200 + ["B"] * 200, "sales": np.arange(400.0)})
+        self.assertEqual(ABTestEngine(frame).analyze()["status"], "not_requested")
+        sequential = ABTestEngine(frame, prompt="Which variant won the A/B test?").analyze()
+        self.assertEqual(sequential["status"], "insufficient_data")
+        self.assertIn("ran at different times", sequential["summary"])
+
+    def test_a_yes_no_outcome_is_not_the_split(self):
+        frame = pd.DataFrame({"converted": [0, 1] * 500, "revenue": np.arange(1000.0)})
+        self.assertEqual(ABTestEngine(frame, prompt="Did the experiment work?").analyze()["status"], "insufficient_data")
+
+    def test_events_are_rolled_up_per_user(self):
+        frame = _events(np.random.default_rng(5))
+        mixed = frame.iloc[:3].copy()
+        mixed["variant"] = np.where(frame.iloc[:3]["variant"] == "control", "treatment", "control")
+        report = ABTestEngine(pd.concat([frame, mixed]), prompt="Did the experiment work?").analyze()
+        self.assertTrue(report["design"]["event_level"])
+        self.assertEqual(report["design"]["unit_column"], "customer_id")
+        self.assertGreaterEqual(report["design"]["mixed_users"], 1)
+        self.assertEqual(sum(report["counts"].values()) + report["design"]["mixed_users"], frame["customer_id"].nunique())
+        self.assertIn("rows per customer_id", {item["metric"] for item in report["results"]})
+
+    def test_summary_table_of_visitors_and_purchases(self):
+        frame = pd.DataFrame({"variant": ["A", "B"], "visitors": [10_000, 10_000], "purchases": [400, 480]})
+        report = ABTestEngine(frame, prompt="Did B beat A?").analyze()
+        self.assertEqual(report["design"]["kind"], "summary_table")
+        item = report["results"][0]
+        self.assertAlmostEqual(item["control_value"], 0.04)
+        self.assertAlmostEqual(item["relative"], 0.2)
+        self.assertEqual(report["recommendation"]["decision"], "ship")
+
+    def test_broken_split_stops_the_readout(self):
+        frame = pd.DataFrame({"group": ["control"] * 5000 + ["treatment"] * 4500, "converted": ([1] + [0] * 9) * 950})
+        report = ABTestEngine(frame).analyze()
+        self.assertTrue(report["srm"]["flagged"])
+        self.assertEqual(report["recommendation"]["decision"], "fix_the_split")
+        self.assertTrue(all(item["verdict"] == "invalid_split" for item in report["results"]))
+        planned = ABTestEngine(frame.iloc[:9450], prompt="Analyze the A/B test, split 53/47").analyze()
+        self.assertFalse(planned["srm"]["flagged"])
+        self.assertEqual(planned["srm"]["planned"], "from the question")
+
+    def test_lower_is_better_and_trade_offs(self):
+        rng = np.random.default_rng(6)
+        users = 40_000
+        group = rng.choice(["control", "treatment"], users)
+        treated = group == "treatment"
+        frame = pd.DataFrame({
+            "group": group,
+            "purchased": (rng.random(users) < np.where(treated, 0.12, 0.10)).astype(int),
+            "refund_requested": (rng.random(users) < np.where(treated, 0.05, 0.03)).astype(int),
+        })
+        report = ABTestEngine(frame, prompt="Analyze the A/B test").analyze()
+        refund = next(item for item in report["results"] if item["metric"] == "refund_requested")
+        self.assertTrue(refund["lower_is_better"])
+        self.assertFalse(refund["good"])
+        self.assertEqual(report["recommendation"]["decision"], "trade_off")
+        self.assertEqual(report["recommendation"]["harmed_metrics"], ["refund_requested"])
+
+    def test_cuped_is_used_when_a_before_value_exists(self):
+        report = ABTestEngine(_with_history(np.random.default_rng(7), lift=0.05), prompt="Analyze the experiment").analyze()
+        item = report["results"][0]
+        self.assertEqual(item["cuped"]["covariate"], "spend_before")
+        self.assertNotIn("spend_before", {entry["metric"] for entry in report["results"]})
+
+    def test_too_small_and_statuses(self):
+        tiny = pd.DataFrame({"group": ["control", "treatment"] * 20, "converted": [0, 1, 0, 0] * 10})
+        self.assertEqual(ABTestEngine(tiny).analyze()["recommendation"]["decision"], "too_small")
+        self.assertEqual(ABTestEngine(pd.DataFrame({"x": [1.0, 2.0]}), prompt="Show x").analyze()["status"], "not_requested")
+        self.assertEqual(ABTestEngine(pd.DataFrame(), prompt="A/B test").analyze()["status"], "not_requested")
+
+    def test_a_second_column_that_disagrees_with_the_split_is_reported(self):
+        frame = _users(np.random.default_rng(8), users=4000)
+        frame["landing_page"] = np.where(frame["group"] == "control", "old_page", "new_page")
+        frame.loc[:39, "landing_page"] = "new_page"
+        report = ABTestEngine(frame).analyze()
+        self.assertTrue(any("landing_page does not match group" in note for note in report["notes"]))
+
+
+class IntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        warnings.simplefilter("ignore")
+        frame = _users(np.random.default_rng(9), users=60_000, lift=0.15)
+        cls.prompt = "Which variant won the A/B test?"
+        spec = parse_prompt_to_viz_spec(cls.prompt, list(frame.columns), dataframe=frame)
+        cls.dashboard = generate_dashboard_data(frame, spec, prompt=cls.prompt)
+        cls.app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
+            cls.app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
+
+    def test_brief_answers_with_the_winner_first(self):
+        experiment = self.dashboard["ab_test"]
+        self.assertEqual(experiment["status"], "ok")
+        json.dumps(experiment, allow_nan=False)
+        first = self.dashboard["decision_brief"]["priorities"][0]
+        self.assertEqual(first["category"], "ab-test")
+        self.assertIn("beats control", first["title"])
+        self.assertIn("ab-test", KNOWN_PRIORITY_CATEGORIES)
+        self.assertTrue(explain_priority(first, self.dashboard)["headline"].startswith("“treatment” wins"))
+
+    def test_every_verdict_has_plain_wording(self):
+        experiment = json.loads(json.dumps(self.dashboard["ab_test"]))
+        item = experiment["results"][0]
+        for verdict, good in (("increase", True), ("decrease", False), ("no_detectable_effect", None),
+                              ("too_small", None), ("invalid_split", None)):
+            item.update(verdict=verdict, good=good)
+            explanation = explain_ab_result(item, experiment["design"])
+            self.assertTrue(explanation and all(explanation.values()), verdict)
+        for decision in ("ship", "trade_off", "keep_control", "no_winner", "too_small", "fix_the_split"):
+            experiment["recommendation"] = {"decision": decision, "variant": "treatment", "harmed_metrics": ["revenue"]}
+            self.assertTrue(explain_ab_test(experiment)["headline"], decision)
+        self.assertIsNone(explain_ab_test({"status": "not_requested"}))
+
+    def test_report_has_a_variant_section(self):
+        report = build_audit_report_context({"dashboard_data": self.dashboard, "prompt": self.prompt})
+        with self.app.test_request_context("/"):
+            html = render_template("vibedash_audit_report.html", report=report, report_css="")
+        self.assertTrue(report["ab_test"]["shown"])
+        self.assertIn("4. Which variant won?", html)
+        self.assertIn("Fieller 95% CI", html)
+        self.assertIn("Apart from the experiment comparison", html)
+
+
+class QualityGateTests(unittest.TestCase):
+    def test_quality_gate(self):
+        warnings.simplefilter("ignore")
+        report = evaluate_ab_tests(seeds=60)
+        failed = [item for item in report["scenarios"] if not item["passed"]]
+        self.assertEqual(failed, [], json.dumps(failed, indent=1))
+        rows = {item["name"]: item for item in report["scenarios"]}
+        self.assertGreater(rows["aa_orders_of_repeat_customers"]["naive_rate"], 2 * rows["aa_orders_of_repeat_customers"]["rate"])
+        self.assertGreater(rows["cuped_small_lift"]["rate"], rows["cuped_small_lift"]["naive_rate"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -225,13 +225,18 @@ def build_decision_brief(
         # The person asked whether a change worked: that answer comes first,
         # whatever it is (an effect, no effect, or why it cannot be told).
         priorities.insert(0, change_priority)
+    experiment_priority = _ab_test_priority(dashboard_data.get("ab_test") or {})
+    if experiment_priority is not None:
+        # The table is an experiment: which variant won (or why no one can
+        # tell) is the answer the person came for.
+        priorities.insert(0, experiment_priority)
 
     if focused:
         # Global safety warnings remain visible. Task findings precede the
         # dataset-wide anomaly ranking, which has no task-specific fit.
         # Time-series findings have already passed the task-relevance filter.
         priorities.sort(key=lambda item: (
-            -2 if item["category"] == "change-effect"
+            -2 if item["category"] in {"change-effect", "ab-test"}
             else -1 if item["category"] in TEMPORAL_CATEGORIES or item["category"] == "segment-gap"
             else 0 if item["category"] in {"assumption-review", "data-readiness", "evidence-limitation", "evidence-structural-dependency"}
             else 2 if item["category"] == "anomaly-review" else 1
@@ -337,6 +342,81 @@ def _change_effect_priority(change: Mapping[str, Any]) -> Dict[str, Any] | None:
         "confidence": "high" if verdict in {"increase", "decrease"} and item.get("design") == "comparison_units" else "medium" if verdict in {"increase", "decrease"} else "exploratory",
         "source": "change_effect",
         "columns": [measure],
+    }
+
+
+def _ab_value(value: Any, kind: str) -> str:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return "unavailable"
+    return f"{number:.2%}" if kind == "rate" else f"{number:,.4g}"
+
+
+def _ab_test_priority(experiment: Mapping[str, Any]) -> Dict[str, Any] | None:
+    """Which variant won the experiment, or why the test cannot name one."""
+    if experiment.get("status") != "ok" or not experiment.get("results"):
+        return None
+    design = experiment.get("design") or {}
+    recommendation = experiment.get("recommendation") or {}
+    decision = str(recommendation.get("decision"))
+    primary = [item for item in experiment["results"] if item.get("primary")]
+    metric = str(experiment.get("primary_metric") or primary[0]["metric"])
+    control = str(design.get("control"))
+    winner = recommendation.get("variant")
+    shown = next((item for item in primary if item.get("variant") == winner), primary[0])
+    relative = shown.get("relative")
+    lift = f" ({float(relative):+.1%})" if isinstance(relative, (int, float)) else ""
+    harmed = ", ".join(recommendation.get("harmed_metrics") or [])
+    titles = {
+        "ship": f"Variant {winner} beats {control} on {metric}{lift}",
+        "trade_off": f"Variant {winner} wins on {metric}{lift} but is worse on {harmed}",
+        "keep_control": f"Keep {control}: no variant improves {metric}" + (f" and {harmed} got worse" if harmed else ""),
+        "no_winner": f"No variant reliably beats {control} on {metric}",
+        "too_small": f"The experiment is too small to compare variants on {metric}",
+        "fix_the_split": "The experiment's split is broken: do not read a winner from it",
+    }
+    srm = experiment.get("srm") or {}
+    counts = experiment.get("counts") or {}
+    evidence = [
+        "Users per variant: " + ", ".join(f"{name} {int(value):,}" for name, value in counts.items())
+        + f" (split check p={_probability(srm.get('p_value'))})",
+    ]
+    for item in primary[:3]:
+        interval = item.get("relative_interval") or [None, None]
+        evidence.append(
+            f"{metric}: {control} {_ab_value(item.get('control_value'), item.get('kind'))} vs {item.get('variant')} "
+            f"{_ab_value(item.get('variant_value'), item.get('kind'))}; relative lift 95% CI "
+            f"[{_ab_value(interval[0], 'rate')}, {_ab_value(interval[1], 'rate')}]; adjusted p={_probability(item.get('adjusted_p_value'))}"
+        )
+    detectable = shown.get("detectable_relative")
+    actions = {
+        "ship": f"Roll out {winner}, and keep watching {metric} for a few weeks to confirm the lift holds.",
+        "trade_off": f"Decide whether the gain in {metric} is worth the loss in {harmed} before rolling out {winner}.",
+        "keep_control": f"Keep {control}; look into why the variant hurt before testing a new version.",
+        "no_winner": (
+            "Do not roll out on this evidence. "
+            + (f"The test could only detect changes of about ±{float(detectable):.1%}; " if isinstance(detectable, (int, float)) else "")
+            + "a smaller real effect needs more users or a longer run."
+        ),
+        "too_small": "Run the test longer or on more users before deciding.",
+        "fix_the_split": "Find where users were lost or moved (assignment, tracking, bots, redirects) and rerun the test.",
+    }
+    risk = (
+        "A broken split means the groups differ for reasons other than the variant."
+        if decision == "fix_the_split" else
+        "The result holds for the users and the period tested; novelty effects and seasons can change it later."
+    )
+    return {
+        "category": "ab-test",
+        "title": titles.get(decision, f"Experiment result on {metric}"),
+        "finding": str(experiment.get("summary") or ""),
+        "evidence": evidence,
+        "risk": risk,
+        "action": actions.get(decision, "Review the experiment with its owner."),
+        "confidence": "high" if decision in {"ship", "trade_off", "keep_control"} else "medium" if decision == "no_winner" else "exploratory",
+        "source": "ab_test",
+        "columns": [str(primary[0].get("column") or metric)],
     }
 
 

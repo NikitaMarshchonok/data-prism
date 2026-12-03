@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .plain_language import (
+    explain_ab_result,
+    explain_ab_test,
     explain_change_effect,
     explain_change_effect_result,
     explain_check,
@@ -336,6 +338,62 @@ def _temporal_section(temporal: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _ab_value_text(value: Any, kind: Any) -> str:
+    if not _finite(value):
+        return "n/a"
+    return f"{value * 100:.2f}%" if kind == "rate" else _number_text(value)
+
+
+def _ab_test_section(experiment: Mapping[str, Any]) -> dict[str, Any]:
+    """Which variant won, with the split check and one card per comparison."""
+    status = clean_text(experiment.get("status"), maximum=40)
+    design = _mapping(experiment.get("design"))
+    srm = _mapping(experiment.get("srm"))
+    results = []
+    for item in _sequence(experiment.get("results")):
+        item = _mapping(item)
+        interval = _sequence(item.get("interval"))
+        relative = _sequence(item.get("relative_interval"))
+        cuped = _mapping(item.get("cuped"))
+        kind = item.get("kind")
+        details = [clean_text(
+            f"{item.get('variant')} vs {design.get('control')} on {item.get('metric')}: "
+            f"{_ab_value_text(item.get('control_value'), kind)} → {_ab_value_text(item.get('variant_value'), kind)} "
+            f"(n = {item.get('n_control')} / {item.get('n_variant')}); difference {_number_text(item.get('difference'), signed=True)}, "
+            f"95% CI [{_number_text(interval[0] if len(interval) == 2 else None)}, {_number_text(interval[1] if len(interval) == 2 else None)}]; "
+            f"relative {_signed_rate(item.get('relative'))}, Fieller 95% CI "
+            f"[{_signed_rate(relative[0]) if len(relative) == 2 else 'n/a'}, {_signed_rate(relative[1]) if len(relative) == 2 else 'n/a'}]; "
+            f"p {_format_p_value(item.get('p_value'))}, adjusted p {_format_p_value(item.get('adjusted_p_value'))}; "
+            f"detectable effect ±{_number_text(item.get('detectable_effect'))}."
+        )]
+        if cuped:
+            details.append(clean_text(
+                f"CUPED with {cuped.get('covariate')}: variance reduced by {_signed_rate(cuped.get('variance_reduction')).lstrip('+')}."
+            ))
+        results.append({
+            "plain": explain_ab_result(item, design),
+            "metric": clean_text(item.get("metric"), maximum=MAX_LABEL_LENGTH),
+            "variant": clean_text(item.get("variant"), maximum=MAX_LABEL_LENGTH),
+            "primary": item.get("primary") is True,
+            "significant": item.get("significant") is True,
+            "details": details,
+        })
+    counts = _mapping(experiment.get("counts"))
+    split = clean_text(
+        "Users per variant: " + ", ".join(f"{name} {value}" for name, value in counts.items())
+        + f"; split check ({clean_text(srm.get('planned'), maximum=40)}) p {_format_p_value(srm.get('p_value'))}"
+        + (" — broken split." if srm.get("flagged") else ".")
+    ) if counts else ""
+    return {
+        "shown": status in {"ok", "insufficient_data"},
+        "plain": explain_ab_test(experiment),
+        "summary": clean_text(experiment.get("summary")),
+        "split": split,
+        "results": results,
+        "methodology_notes": _text_list(experiment.get("notes"), MAX_NOTES),
+    }
+
+
 def _change_effect_section(change: Mapping[str, Any]) -> dict[str, Any]:
     """The answer to "did the change work?" when the question asked it."""
     status = clean_text(change.get("status"), maximum=40)
@@ -573,6 +631,7 @@ def build_audit_report_context(
         "priorities": _priorities_section(brief, dashboard),
         "readiness": _readiness_section(readiness),
         "findings": _findings_section(dashboard.get("insights")),
+        "ab_test": _ab_test_section(_mapping(dashboard.get("ab_test"))),
         "change_effect": _change_effect_section(_mapping(dashboard.get("change_effect"))),
         "temporal": _temporal_section(_mapping(dashboard.get("temporal_analysis"))),
         "drivers": _driver_section(_mapping(dashboard.get("driver_analysis"))),

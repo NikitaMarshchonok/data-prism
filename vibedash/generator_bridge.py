@@ -31,6 +31,7 @@ from .insight_engine import EvidenceBasedInsightEngine
 from .statistical_engine import StatisticalValidationEngine
 from .temporal_engine import TemporalAnalysisEngine
 from .change_effect_engine import ChangeEffectEngine
+from .ab_test_engine import ABTestEngine
 from .driver_analysis import DriverAnalysisEngine
 from .segment_time_engine import SegmentTimeEngine
 from .anomaly_segmentation_engine import AnomalySegmentationEngine
@@ -194,6 +195,7 @@ def generate_dashboard_data(
             "driver_analysis": DriverAnalysisEngine(empty_df, {}).analyze(),
             "segment_analysis": SegmentTimeEngine(empty_df, {}).analyze(),
             "change_effect": ChangeEffectEngine(empty_df, prompt=prompt).analyze(),
+            "ab_test": ABTestEngine(empty_df, prompt=prompt).analyze(),
             "pattern_analysis": AnomalySegmentationEngine(empty_df).analyze(),
             "readiness": readiness,
             "df_shape": (0, 0) if df is None else df.shape,
@@ -285,6 +287,12 @@ def generate_dashboard_data(
         column_profiles=column_profiles,
         analysis_context=analysis_context,
     ).analyze()
+    ab_test = ABTestEngine(
+        filtered_df,
+        prompt=prompt,
+        column_profiles=column_profiles,
+        analysis_context=analysis_context,
+    ).analyze()
     pattern_analysis = AnomalySegmentationEngine(
         filtered_df,
         column_profiles=column_profiles,
@@ -302,6 +310,7 @@ def generate_dashboard_data(
         "driver_analysis": driver_analysis,
         "segment_analysis": segment_analysis,
         "change_effect": change_effect,
+        "ab_test": ab_test,
         "pattern_analysis": pattern_analysis,
         "readiness": readiness,
         "df_shape": filtered_df.shape,

@@ -1,0 +1,689 @@
+"""Read an A/B test: did a variant beat the control, and can the test be trusted?
+
+The engine runs when a table holds a randomized split (a column such as
+``group`` = control / treatment, or ``variant`` = A / B / C) and either the
+question is about the experiment or the split is unmistakable (a variant-like
+column name *and* control/treatment-like labels).  It answers in the order a
+careful analyst would:
+
+1. Is the split what the test was set up to give?  A sample-ratio mismatch
+   (SRM) means users were lost or moved unevenly, the groups are no longer
+   comparable, and no effect is reported.
+2. What is the user?  When rows are events (orders, sessions) of repeated
+   users, every metric is first rolled up per user, because the user was
+   randomized; testing events as if they were independent gives false wins.
+   Users seen in more than one variant are excluded and counted.
+3. For each metric (a rate such as conversion, or a mean such as revenue per
+   user): the lift with a confidence interval, the p-value, and the smallest
+   effect the test could have detected.  A value measured before the test
+   (``revenue_before``) is used to remove noise (CUPED).
+4. A recommendation from the primary metric, checked against the others
+   (a win that costs a guardrail metric is a trade-off, not a win).
+
+Aggregated tables (one row per variant, or per variant and day, with
+visitors and conversions) are read as counts.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+import numpy as np
+import pandas as pd
+
+from src.ab_test import (
+    SRM_ALPHA,
+    Comparison,
+    compare_counts,
+    compare_means,
+    compare_means_cuped,
+    holm,
+    srm_check,
+)
+from src.column_semantics import column_terms, columns_for_role, is_identifier_name, profile_dataframe_columns
+from src.semantic_contract import ALLOWED_UNITS, infer_column_unit
+from src.statistical_primitives import benjamini_hochberg
+
+
+AB_TEST_CONTRACT = "ab-test-v1"
+DEFAULT_ALPHA = 0.05
+MAX_VARIANTS = 6
+MAX_METRICS = 5
+MIN_USERS_PER_VARIANT = 100
+MIN_SUCCESSES = 5
+MIN_SHARE = 0.01
+FULL_WEEK_DAYS = 7
+
+_INTENT = re.compile(
+    r"(a\s*/\s*b|\bab[\s_-]?test|split[\s-]?test|experiment|variant|control\s+group|treatment|test\s+group|"
+    r"which\s+(?:version|variant|page|design)|\bwinner\b|\bbeat\b|outperform|"
+    r"а\s*/\s*б|сплит|аб[\s-]?тест|эксперимент|вариант|контрольн|тестов\w*\s+групп|какая\s+версия|победил)",
+    re.IGNORECASE,
+)
+VARIANT_TERMS = frozenset({
+    "variant", "variation", "group", "arm", "bucket", "treatment", "experiment", "version", "ab", "test",
+    "condition", "split", "вариант", "группа", "версия", "эксперимент", "тест",
+})
+CONTROL_LABELS = ("control", "ctrl", "a", "old", "baseline", "default", "original", "current", "base",
+                  "контроль", "контрольная", "старый", "старая", "a-control", "0")
+TREATMENT_LABELS = ("treatment", "test", "variant", "b", "c", "d", "new", "experiment", "exposed",
+                    "тест", "тестовая", "новый", "новая", "1")
+EXPLICIT_LABELS = frozenset({"control", "ctrl", "контроль", "контрольная", "treatment", "test", "variant", "experiment",
+                             "exposed", "тест", "тестовая", "baseline"})
+#: Variants must run side by side: if one ran mostly outside the control's
+#: dates, the comparison is before/after, not a randomized test.
+MIN_TIME_OVERLAP = 0.5
+UNIT_TERMS = frozenset({
+    "user", "customer", "visitor", "client", "account", "device", "member", "player", "cookie", "session",
+    "id", "userid", "uid", "пользователь", "клиент", "посетитель", "игрок",
+})
+TOTAL_TERMS = frozenset({
+    "users", "visitors", "visits", "sessions", "impressions", "views", "participants", "sample", "n", "size",
+    "exposures", "recipients", "sent", "trials", "traffic", "посетители", "пользователи", "показы", "визиты",
+    "сессии", "участники", "трафик",
+})
+SUCCESS_HINTS = re.compile(
+    r"(conver|purchas|order|signup|sign_up|registr|click|buy|subscri|success|retain|retention|paid|lead|"
+    r"конверс|покуп|заказ|регистр|клик|подпис|оплат)", re.IGNORECASE,
+)
+LOWER_IS_BETTER = re.compile(
+    r"(churn|bounce|cancel|refund|cost|latency|error|complaint|unsubscri|abandon|crash|"
+    r"отток|отказ|отпис|жалоб|ошибк|возврат|отмен)", re.IGNORECASE,
+)
+_BINARY_WORDS = {
+    frozenset({"0", "1"}), frozenset({"false", "true"}), frozenset({"no", "yes"}), frozenset({"n", "y"}),
+    frozenset({"нет", "да"}),
+}
+_POSITIVE = {"1", "true", "yes", "y", "да"}
+_PRE_WORDS = frozenset({"pre", "before", "baseline", "prev", "previous", "prior", "past", "historical",
+                        "history", "до", "прошлый", "предыдущий", "lag"})
+
+
+def wants_ab_test(prompt: str) -> bool:
+    return bool(_INTENT.search(str(prompt or "")))
+
+
+def _label(value: Any) -> str:
+    return " ".join(str(value).strip().lower().split())
+
+
+def _binary_levels(series: pd.Series) -> Optional[Any]:
+    """The 'success' level of a two-level yes/no column, or ``None``."""
+    present = series.dropna()
+    if pd.api.types.is_bool_dtype(series):
+        return True if present.nunique() == 2 else None
+    levels = list(present.unique())
+    if len(levels) != 2:
+        return None
+    labels = {_label(level) for level in levels}
+    if pd.api.types.is_numeric_dtype(series):
+        labels = {str(int(level)) if float(level).is_integer() else str(level) for level in levels}
+    if frozenset(labels) not in _BINARY_WORDS:
+        return None
+    for level in levels:
+        text = _label(level)
+        if pd.api.types.is_numeric_dtype(series):
+            text = str(int(level)) if float(level).is_integer() else text
+        if text in _POSITIVE:
+            return level
+    return None
+
+
+def parse_expected_split(prompt: str, levels: int) -> Optional[List[float]]:
+    """Planned shares written in the question ("90/10", "50:50", "33/33/34"), in the order given."""
+    for match in re.finditer(r"(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*%?\s*(?:/|:)\s*(\d{1,2}(?:\.\d+)?)(?:\s*%?\s*(?:/|:)\s*(\d{1,2}(?:\.\d+)?))?", str(prompt or "")):
+        parts = [float(part) for part in match.groups() if part is not None]
+        if len(parts) == levels and abs(sum(parts) - 100.0) <= 1.0 and all(part > 0 for part in parts):
+            return [part / sum(parts) for part in parts]
+    return None
+
+
+class ABTestEngine:
+    """Read a randomized experiment stored as rows of users, events or variant totals."""
+
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        *,
+        prompt: str = "",
+        alpha: float = DEFAULT_ALPHA,
+        column_profiles: Optional[Mapping[Any, Mapping[str, Any]]] = None,
+        analysis_context: Optional[Mapping[str, Any]] = None,
+        units: Optional[Mapping[str, str]] = None,
+    ):
+        if not isinstance(df, pd.DataFrame):
+            raise TypeError("df must be a pandas DataFrame")
+        self.df = df
+        self.prompt = str(prompt or "")
+        self.alpha = float(alpha)
+        self.column_profiles = dict(column_profiles) if column_profiles is not None else profile_dataframe_columns(df)
+        self.analysis_context = dict(analysis_context or {})
+        self.units = {str(key): str(value) for key, value in (units or {}).items()}
+        self._rows_per_user = 1.0
+
+    # ---------------------------------------------------------------- helpers
+
+    def _status(self, status: str, summary: str, **extra: Any) -> Dict[str, Any]:
+        return {"contract": AB_TEST_CONTRACT, "status": status, "summary": summary, "alpha": self.alpha,
+                "results": [], **extra}
+
+    def _excluded(self) -> set:
+        return set(self.analysis_context.get("excluded_columns") or [])
+
+    def _usable(self) -> List[Any]:
+        return [column for column in self.df.columns if str(column) not in self._excluded()]
+
+    def _unit(self, column: Any) -> str:
+        explicit = self.units.get(str(column))
+        if explicit in ALLOWED_UNITS and explicit != "none":
+            return explicit
+        profile = self.column_profiles.get(column) or {}
+        confirmed = profile.get("unit")
+        if confirmed in ALLOWED_UNITS and confirmed != "none":
+            return confirmed
+        inferred = infer_column_unit(self.df, column, profile)
+        return inferred if inferred != "none" else "number"
+
+    def _named(self, column: Any) -> bool:
+        name = _label(column)
+        return bool(name) and bool(re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", self.prompt, re.IGNORECASE))
+
+    # ---------------------------------------------------------------- design
+
+    def find_variant(self) -> Optional[Dict[str, Any]]:
+        """The column that holds the randomized split, with its control level."""
+        asked = wants_ab_test(self.prompt)
+        best = None
+        rows = len(self.df)
+        for column in self._usable():
+            series = self.df[column]
+            profile = self.column_profiles.get(column) or {}
+            if profile.get("role") == "temporal" or pd.api.types.is_float_dtype(series) and not profile.get("is_integer_like"):
+                continue
+            counts = series.dropna().value_counts()
+            # A summary table can hold one row per variant.
+            minimum = 1 if rows <= 50 else max(2, MIN_SHARE * rows)
+            if not 2 <= len(counts) <= MAX_VARIANTS or counts.min() < minimum:
+                continue
+            labels = [_label(level) for level in counts.index]
+            named = bool(column_terms(column) & VARIANT_TERMS)
+            control_like = sum(label in CONTROL_LABELS for label in labels)
+            treatment_like = sum(label in TREATMENT_LABELS or re.fullmatch(r"(variant|group|version|test)[\s_-]?\w{1,2}", label) is not None for label in labels)
+            pattern = control_like >= 1 and control_like + treatment_like >= len(labels) and not set(labels) <= {"0", "1"}
+            # Bare A/B or old/new labels also name ordinary groups; without a
+            # question about an experiment, a label must say control or treatment.
+            explicit = any(label in EXPLICIT_LABELS for label in labels)
+            binary = _binary_levels(series) is not None
+            if binary and not named:
+                continue  # a yes/no outcome is a metric, not a split
+            mentioned = self._named(column)
+            if not (pattern and named and explicit or (asked and (named or pattern or mentioned))):
+                continue
+            score = (int(mentioned), int(named) + int(pattern), -len(counts))
+            if best is None or score > best[0]:
+                best = (score, column, counts)
+        if best is None:
+            return None
+        _, column, counts = best
+        levels = list(counts.index)
+        control = next((level for level in levels if _label(level) in CONTROL_LABELS[:7]), None)
+        if control is None:
+            control = next((level for level in levels if _label(level) in CONTROL_LABELS), None)
+        reason = "control-like label"
+        if control is None:
+            control = sorted(levels, key=lambda level: _label(level))[0]
+            reason = "first label in order (no level is called control)"
+        ordered = [control] + sorted((level for level in levels if level != control), key=lambda level: _label(level))
+        return {"column": column, "levels": ordered, "control": control, "control_reason": reason}
+
+    def _id_like(self, column: Any) -> bool:
+        """Identifiers, including whole-number codes that are (almost) unique per row (``userid``)."""
+        profile = self.column_profiles.get(column) or {}
+        if profile.get("role") == "identifier" or is_identifier_name(column):
+            return True
+        series = self.df[column]
+        if not pd.api.types.is_numeric_dtype(series) or pd.api.types.is_bool_dtype(series):
+            return False
+        present = series.dropna()
+        whole = bool(present.size) and bool(((present - present.round()).abs() <= 1e-9).all())
+        named = bool(column_terms(column) & UNIT_TERMS) or bool(re.search(r"id$", str(column).lower()))
+        return whole and (present.nunique() >= 0.95 * present.size or (named and present.nunique() >= 0.05 * present.size))
+
+    def _unit_column(self, variant: Any) -> Optional[Any]:
+        candidates = []
+        for column in self._usable():
+            if column == variant:
+                continue
+            profile = self.column_profiles.get(column) or {}
+            terms = column_terms(column)
+            if self._id_like(column) or (terms & UNIT_TERMS and profile.get("role") != "measure"):
+                if profile.get("role") == "temporal":
+                    continue
+                unique = int(self.df[column].nunique(dropna=True))
+                if unique >= 0.05 * len(self.df) and unique >= 20:
+                    candidates.append((unique, column))
+        return max(candidates, key=lambda item: item[0])[1] if candidates else None
+
+    def _time_column(self) -> Optional[Any]:
+        columns = columns_for_role(self.df, "temporal", profiles=self.column_profiles, require_variation=True)
+        columns = [column for column in columns if str(column) not in self._excluded()]
+        return columns[0] if columns else None
+
+    def _covariate_for(self, metric: Any, candidates: Sequence[Any]) -> Optional[Any]:
+        stem = column_terms(metric) - _PRE_WORDS
+        for column in candidates:
+            terms = column_terms(column)
+            if terms & _PRE_WORDS and (terms - _PRE_WORDS) == stem and stem:
+                return column
+        return None
+
+    # ---------------------------------------------------------------- analysis
+
+    def analyze(self) -> Dict[str, Any]:
+        if self.df.empty:
+            return self._status("not_requested", "No data.")
+        design = self.find_variant()
+        if design is None:
+            if wants_ab_test(self.prompt):
+                return self._status(
+                    "insufficient_data",
+                    "The question is about an experiment, but no column holds the variants (2 to 6 groups such as "
+                    "control / treatment or A / B, each with at least 1% of rows).",
+                )
+            return self._status("not_requested", "No experiment split was found and none was asked about.")
+        sequential = self._ran_at_different_times(design)
+        if sequential is not None:
+            return self._status(
+                "insufficient_data",
+                f"The variants ran at different times ({sequential}), so this is a before/after comparison, not a "
+                "randomized test: anything else that changed between the periods is mixed into the difference.",
+                design=self._public_design(design, None, False, 0),
+            )
+        totals = self._summary_table(design)
+        if totals is not None:
+            return self._finish(design, totals["comparisons"], totals["counts"], totals["notes"], kind="summary_table",
+                                unit_column=None, extra={"rows_per_variant": totals["rows_per_variant"]})
+        return self._user_level(design)
+
+    def _ran_at_different_times(self, design: Mapping[str, Any]) -> Optional[str]:
+        time_column = self._time_column()
+        if time_column is None:
+            return None
+        stamps = pd.to_datetime(self.df[time_column], errors="coerce")
+        variant = self.df[design["column"]]
+        spans = {}
+        for level in design["levels"]:
+            chosen = stamps[variant == level].dropna()
+            if chosen.empty:
+                return None
+            spans[level] = (chosen.min(), chosen.max())
+        start, end = spans[design["control"]]
+        for level in design["levels"][1:]:
+            low, high = spans[level]
+            overlap = (min(end, high) - max(start, low)).total_seconds()
+            shorter = min((end - start).total_seconds(), (high - low).total_seconds())
+            if shorter <= 0:
+                continue
+            if overlap / shorter < MIN_TIME_OVERLAP:
+                return (f"{design['control']}: {start.date()} to {end.date()}; {level}: {low.date()} to {high.date()}")
+        return None
+
+    # .................................................. aggregated variant totals
+
+    def _summary_table(self, design: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+        variant = design["column"]
+        frame = self.df[self.df[variant].notna()]
+        numeric = [
+            column for column in self._usable()
+            if column != variant and pd.api.types.is_numeric_dtype(frame[column]) and not pd.api.types.is_bool_dtype(frame[column])
+            and (self.column_profiles.get(column) or {}).get("is_integer_like") and (frame[column].dropna() >= 0).all()
+        ]
+        totals = [column for column in numeric if column_terms(column) & TOTAL_TERMS]
+        if not totals or len(frame) > 1000:
+            return None
+        total = max(totals, key=lambda column: frame[column].sum())
+        if frame[total].mean() < 30:
+            return None
+        successes = [
+            column for column in numeric
+            if column != total and column not in totals and (frame[column] <= frame[total]).all() and frame[column].sum() > 0
+        ]
+        successes.sort(key=lambda column: (SUCCESS_HINTS.search(str(column)) is None, -frame[column].sum()))
+        if not successes:
+            return None
+        grouped = frame.groupby(variant)[[total] + successes].sum()
+        rows = frame[variant].value_counts()
+        counts = {level: int(grouped.loc[level, total]) for level in design["levels"]}
+        comparisons = []
+        control = design["control"]
+        for metric in successes[:MAX_METRICS]:
+            for level in design["levels"][1:]:
+                result = compare_counts(
+                    int(grouped.loc[control, metric]), counts[control], int(grouped.loc[level, metric]), counts[level],
+                    alpha=self.alpha,
+                )
+                comparisons.append({
+                    "metric": f"{metric} per {total}", "column": str(metric), "kind": "rate", "variant": level,
+                    "result": result, "successes": (int(grouped.loc[control, metric]), int(grouped.loc[level, metric])),
+                    "lower_is_better": bool(LOWER_IS_BETTER.search(str(metric))),
+                })
+        notes = [f"Read as a summary table: {metric_list(successes[:MAX_METRICS])} out of {total}, summed per variant."]
+        if int(rows.max()) > 1:
+            notes.append(
+                f"Several rows per variant (for example days) were added up; a {total[:-1] if str(total).endswith('s') else total} "
+                "counted on several rows is counted more than once, which this test treats as separate people."
+            )
+        return {"comparisons": comparisons, "counts": counts, "notes": notes,
+                "rows_per_variant": {str(level): int(rows.get(level, 0)) for level in design["levels"]}}
+
+    # .................................................. one row per user or event
+
+    def _user_level(self, design: Mapping[str, Any]) -> Dict[str, Any]:
+        variant = design["column"]
+        frame = self.df[self.df[variant].notna()]
+        unit = self._unit_column(variant)
+        time_column = self._time_column()
+        skip = {variant, unit, time_column}
+        binary, numeric, covariates = [], [], []
+        for column in self._usable():
+            if column in skip:
+                continue
+            profile = self.column_profiles.get(column) or {}
+            if profile.get("role") == "temporal" or self._id_like(column):
+                continue
+            series = frame[column]
+            if _binary_levels(series) is not None:
+                binary.append(column)
+            elif pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series) and series.nunique() > 2:
+                (covariates if column_terms(column) & _PRE_WORDS else numeric).append(column)
+        notes: List[str] = []
+        users = frame
+        mixed = 0
+        event_level = unit is not None and frame[unit].duplicated().any()
+        if event_level:
+            per_user = frame.groupby(unit, sort=False)
+            arms = per_user[variant].nunique()
+            mixed = int((arms > 1).sum())
+            kept = arms.index[arms == 1]
+            frame = frame[frame[unit].isin(kept)]
+            per_user = frame.groupby(unit, sort=False)
+            pieces = {variant: per_user[variant].first(), "__rows": per_user.size()}
+            flags = pd.DataFrame({
+                column: np.where(frame[column].isna(), np.nan, (frame[column] == _binary_levels(self.df[column])).astype(float))
+                for column in binary
+            }, index=frame.index)
+            flags[unit] = frame[unit]
+            rolled = flags.groupby(unit, sort=False).max() if binary else None
+            for column in binary:
+                pieces[column] = rolled[column]
+            for column in numeric:
+                summed = self._unit(column) in {"count", "currency"}
+                pieces[column] = per_user[column].sum(min_count=1) if summed else per_user[column].mean()
+            for column in covariates:
+                pieces[column] = per_user[column].mean()
+            users = pd.DataFrame(pieces).reset_index(drop=True)
+            self._rows_per_user = float(users["__rows"].mean())
+            notes.append(
+                f"Rows repeat {unit}: each metric was first rolled up per {unit} (yes/no metrics: at least once; amounts "
+                "and counts: summed; other numbers: averaged), because users, not rows, were randomized."
+            )
+            if mixed:
+                notes.append(f"{mixed} {unit} value(s) appear in more than one variant and were left out.")
+        else:
+            users = frame.copy()
+            for column in binary:
+                positive = _binary_levels(self.df[column])
+                users[column] = np.where(users[column].isna(), np.nan, (users[column] == positive).astype(float))
+        notes.extend(self._assignment_notes(frame, variant))
+        counts = {level: int((users[variant] == level).sum()) for level in design["levels"]}
+        metrics = self._metric_order(binary, numeric, event_level)
+        if not metrics:
+            return self._status("insufficient_data", "The experiment has no metric to compare (a yes/no outcome or a number per user).",
+                                design=self._public_design(design, unit, event_level, mixed))
+        comparisons = []
+        control = design["control"]
+        base = users[users[variant] == control]
+        for metric in metrics:
+            kind = "rate" if metric in binary else "mean"
+            covariate = self._covariate_for(metric, covariates) if kind == "mean" else None
+            for level in design["levels"][1:]:
+                other = users[users[variant] == level]
+                result = None
+                if covariate is not None:
+                    result = compare_means_cuped(base[metric], other[metric], base[covariate], other[covariate], alpha=self.alpha)
+                if result is None:
+                    result = compare_means(base[metric], other[metric], alpha=self.alpha)
+                entry = {
+                    "metric": str(metric) if metric != "__rows" else f"rows per {unit}",
+                    "column": str(metric), "kind": kind if metric != "__rows" else "mean", "variant": level, "result": result,
+                    "lower_is_better": bool(LOWER_IS_BETTER.search(str(metric))),
+                    "covariate": str(covariate) if covariate is not None and result is not None and result.adjustment else None,
+                }
+                if kind == "rate":
+                    entry["successes"] = (int(np.nansum(base[metric])), int(np.nansum(other[metric])))
+                comparisons.append(entry)
+        if time_column is not None:
+            stamps = pd.to_datetime(self.df[time_column], errors="coerce").dropna()
+            if not stamps.empty:
+                days = (stamps.max() - stamps.min()).total_seconds() / 86_400.0
+                if days < FULL_WEEK_DAYS - 1:
+                    notes.append(
+                        f"The test ran about {max(1, round(days))} day(s), less than a full week: weekday and weekend "
+                        "users can react differently, so a result may not hold for a whole week."
+                    )
+        return self._finish(design, comparisons, counts, notes, kind="event_level" if event_level else "user_level",
+                            unit_column=unit, extra={"mixed_users": mixed, "time_column": None if time_column is None else str(time_column)})
+
+    def _assignment_notes(self, frame: pd.DataFrame, variant: Any) -> List[str]:
+        """A second column that should match the split (``landing_page`` for ``group``) but sometimes does not."""
+        notes = []
+        levels = frame[variant].nunique()
+        for column in self._usable():
+            if column == variant or self._id_like(column):
+                continue
+            other = frame[column]
+            if other.nunique() != levels or _binary_levels(other) is not None:
+                continue
+            table = pd.crosstab(frame[variant], other)
+            agree = int(table.max(axis=1).sum())
+            disagree = int(table.values.sum()) - agree
+            if disagree and agree >= 0.95 * table.values.sum() and table.idxmax(axis=1).nunique() == levels:
+                notes.append(
+                    f"{column} does not match {variant} in {disagree:,} row(s) ({disagree / table.values.sum():.1%}): those users "
+                    "may not have seen their variant. They are kept in their assigned group (intention to treat), which "
+                    "keeps the comparison randomized but can dilute the effect."
+                )
+        return notes
+
+    def _metric_order(self, binary: List[Any], numeric: List[Any], event_level: bool) -> List[Any]:
+        focus = [str(name) for name in self.analysis_context.get("focus_columns") or []]
+        candidates = binary + numeric
+        named = [column for column in candidates if str(column) in focus or self._named(column)]
+        hinted = [column for column in binary if SUCCESS_HINTS.search(str(column))]
+        currency = [column for column in numeric if self._unit(column) == "currency"]
+        ordered: List[Any] = []
+        for column in named + hinted + binary + currency + numeric:
+            if column not in ordered:
+                ordered.append(column)
+        if event_level and self._rows_per_user >= 1.2:
+            ordered.append("__rows")
+        return ordered[:MAX_METRICS]
+
+    # ---------------------------------------------------------------- verdicts
+
+    def _finish(
+        self,
+        design: Mapping[str, Any],
+        comparisons: List[Dict[str, Any]],
+        counts: Mapping[Any, int],
+        notes: List[str],
+        *,
+        kind: str,
+        unit_column: Optional[Any],
+        extra: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        levels = design["levels"]
+        planned = parse_expected_split(self.prompt, len(levels))
+        expected = {str(level): share for level, share in zip(levels, planned)} if planned else None
+        srm = srm_check({str(level): int(counts.get(level, 0)) for level in levels}, expected)
+        srm["planned"] = "from the question" if planned else "equal split assumed"
+        if planned:
+            notes.append("The planned split was read from the question in the order " + ", ".join(str(level) for level in levels) + ".")
+        valid = [entry for entry in comparisons if entry["result"] is not None]
+        if not valid:
+            return self._status("insufficient_data", "Too few users per variant to compare.",
+                                design=self._public_design(design, unit_column, kind == "event_level", extra.get("mixed_users", 0)),
+                                srm=srm, counts={str(level): int(value) for level, value in counts.items()})
+        primary = valid[0]["metric"]
+        first = [entry for entry in valid if entry["metric"] == primary]
+        rest = [entry for entry in valid if entry["metric"] != primary]
+        for entry, value in zip(first, holm([entry["result"].p_value for entry in first])):
+            entry["adjusted_p_value"] = value
+        if rest:
+            for entry, value in zip(rest, benjamini_hochberg([entry["result"].p_value for entry in rest])):
+                entry["adjusted_p_value"] = float(value)
+        results = [self._public(entry, entry["metric"] == primary, srm["flagged"]) for entry in valid]
+        recommendation = self._recommend(results, srm, design)
+        report = self._status(
+            "ok",
+            self._summary(results, recommendation, srm, design),
+            design={**self._public_design(design, unit_column, kind == "event_level", extra.get("mixed_users", 0)), "kind": kind},
+            counts={str(level): int(value) for level, value in counts.items()},
+            srm=srm,
+            primary_metric=primary,
+            recommendation=recommendation,
+            results=results,
+            notes=notes + self._method_notes(kind),
+        )
+        report["design"].update({key: value for key, value in extra.items() if key != "mixed_users"})
+        return report
+
+    def _public(self, entry: Mapping[str, Any], primary: bool, broken: bool) -> Dict[str, Any]:
+        result: Comparison = entry["result"]
+        adjusted = float(entry.get("adjusted_p_value", result.p_value))
+        lower = entry.get("lower_is_better", False)
+        too_small = min(result.n_control, result.n_variant) < MIN_USERS_PER_VARIANT or (
+            entry["kind"] == "rate" and min(entry.get("successes", (MIN_SUCCESSES, MIN_SUCCESSES))) < MIN_SUCCESSES
+        )
+        if broken:
+            verdict = "invalid_split"
+        elif too_small:
+            verdict = "too_small"
+        elif adjusted <= self.alpha:
+            verdict = "increase" if result.difference > 0 else "decrease"
+        else:
+            verdict = "no_detectable_effect"
+        good = None
+        if verdict in {"increase", "decrease"}:
+            good = (verdict == "increase") != lower
+        return {
+            "metric": entry["metric"],
+            "column": entry["column"],
+            "kind": entry["kind"],
+            "primary": primary,
+            "variant": str(entry["variant"]),
+            "n_control": result.n_control,
+            "n_variant": result.n_variant,
+            "control_value": result.mean_control,
+            "variant_value": result.mean_variant,
+            "difference": result.difference,
+            "interval": list(result.interval),
+            "relative": result.relative,
+            "relative_interval": list(result.relative_interval) if result.relative_interval else None,
+            "p_value": result.p_value,
+            "adjusted_p_value": adjusted,
+            "detectable_effect": result.detectable_effect,
+            "detectable_relative": result.detectable_relative,
+            "cuped": (
+                {"covariate": entry.get("covariate"), "variance_reduction": result.adjustment.get("variance_reduction")}
+                if result.adjustment else None
+            ),
+            "lower_is_better": bool(lower),
+            "verdict": verdict,
+            "good": good,
+            "significant": verdict in {"increase", "decrease"},
+        }
+
+    def _recommend(self, results: List[Mapping[str, Any]], srm: Mapping[str, Any], design: Mapping[str, Any]) -> Dict[str, Any]:
+        if srm.get("flagged"):
+            return {"decision": "fix_the_split", "variant": None}
+        primary = [item for item in results if item["primary"]]
+        if all(item["verdict"] == "too_small" for item in primary):
+            return {"decision": "too_small", "variant": None}
+        def harmed(variant: str) -> List[str]:
+            return [item["metric"] for item in results if not item["primary"] and item["variant"] == variant and item["good"] is False]
+
+        winners = [item for item in primary if item["good"] is True]
+        if winners:
+            best = max(winners, key=lambda item: abs(item["difference"]))
+            hurt = harmed(best["variant"])
+            return {"decision": "trade_off" if hurt else "ship", "variant": best["variant"], "harmed_metrics": hurt}
+        hurt = sorted({metric for item in primary for metric in harmed(item["variant"])})
+        if all(item["good"] is False or harmed(item["variant"]) for item in primary):
+            return {"decision": "keep_control", "variant": None, "harmed_metrics": hurt}
+        return {"decision": "no_winner", "variant": None, "harmed_metrics": hurt}
+
+    def _summary(self, results, recommendation, srm, design) -> str:
+        control = design["control"]
+        if recommendation["decision"] == "fix_the_split":
+            shares = ", ".join(f"{level} {share:.1%}" for level, share in srm["observed_share"].items())
+            return (f"The split is broken (sample-ratio mismatch, p={srm['p_value']:.2g}; observed {shares}), so the "
+                    "variants are not comparable and no winner is named.")
+        primary = [item for item in results if item["primary"]]
+        parts = []
+        for item in primary:
+            relative = f" ({item['relative']:+.1%})" if item.get("relative") is not None else ""
+            if item["verdict"] in {"increase", "decrease"}:
+                parts.append(f"{item['variant']} vs {control}: {item['metric']} {item['control_value']:.4g} → "
+                             f"{item['variant_value']:.4g}{relative}, adjusted p={item['adjusted_p_value']:.2g}")
+            elif item["verdict"] == "too_small":
+                parts.append(f"{item['variant']} vs {control}: too few users or conversions to compare {item['metric']}")
+            else:
+                detectable = item.get("detectable_relative")
+                size = f"{detectable:.1%}" if detectable is not None else f"{item['detectable_effect']:.4g}"
+                parts.append(f"{item['variant']} vs {control}: no reliable difference in {item['metric']}{relative}; "
+                             f"the test could detect about ±{size}")
+        lead = {
+            "ship": f"{recommendation.get('variant')} wins on {primary[0]['metric']}.",
+            "trade_off": f"{recommendation.get('variant')} wins on {primary[0]['metric']} but is worse on "
+                         f"{', '.join(recommendation.get('harmed_metrics') or [])}.",
+            "keep_control": (
+                f"Keep the control ({control}): no variant is better on {primary[0]['metric']}"
+                + (f", and the variant is worse on {', '.join(recommendation['harmed_metrics'])}." if recommendation.get("harmed_metrics") else ".")
+            ),
+            "no_winner": f"No variant reliably beats the control on {primary[0]['metric']}.",
+            "too_small": "The test is too small to compare the variants.",
+        }[recommendation["decision"]]
+        return lead + " " + "; ".join(parts) + "."
+
+    def _public_design(self, design, unit, event_level, mixed) -> Dict[str, Any]:
+        return {
+            "variant_column": str(design["column"]),
+            "control": str(design["control"]),
+            "control_reason": design["control_reason"],
+            "variants": [str(level) for level in design["levels"]],
+            "unit_column": None if unit is None else str(unit),
+            "event_level": bool(event_level),
+            "mixed_users": int(mixed),
+        }
+
+    def _method_notes(self, kind: str) -> List[str]:
+        notes = [
+            f"The split is checked first (sample-ratio mismatch test, flagged below p={SRM_ALPHA}); a broken split "
+            "means users were lost or moved unevenly and no effect is read from the groups.",
+            "Each variant is compared with the control by a Welch test on per-user values (a rate for yes/no metrics), "
+            "with a Fieller interval for the relative lift.",
+            "The first metric decides (Holm correction across variants); other metrics are checks, corrected with "
+            "Benjamini-Hochberg, and a significantly worse check turns a win into a trade-off.",
+            "'Could detect about ±X' is the effect the test would find 80% of the time; smaller effects may exist.",
+        ]
+        if kind != "summary_table":
+            notes.append("Where a value from before the test exists (same name with 'before', 'pre', 'baseline'), it is "
+                         "used to remove noise (CUPED); it is skipped when it differs between variants.")
+        return notes
+
+
+def metric_list(columns: Sequence[Any]) -> str:
+    names = [str(column) for column in columns]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
