@@ -98,7 +98,7 @@ class EntitiesOverTimeEngineTests(unittest.TestCase):
         self.assertTrue(all("Venue" not in test["columns"] for test in report["tests"]))
         self.assertTrue(any(note.startswith("Venue was not tested") for note in report["methodology_notes"]))
 
-    def test_dated_rows_without_an_entity_stay_withheld(self):
+    def test_dated_rows_without_an_entity_are_tested_as_one_series(self):
         rng = np.random.default_rng(6)
         frame = pd.DataFrame({
             "Date": pd.date_range("2025-01-01", periods=200),
@@ -106,8 +106,12 @@ class EntitiesOverTimeEngineTests(unittest.TestCase):
             "Visitors": rng.normal(50, 5, 200),
         })
         report = StatisticalValidationEngine(frame).analyze()
-        self.assertEqual(report["reason"], "temporal_design_unverified")
-        self.assertTrue(any("no column here repeats an entity" in note for note in report["methodology_notes"]))
+        self.assertEqual(report["status"], "ok")
+        self.assertEqual(report["design"]["unit"], "time_window")
+        short = StatisticalValidationEngine(frame.iloc[:40]).analyze()
+        self.assertEqual(short["reason"], "temporal_design_unverified")
+        self.assertTrue(short["series_too_short"])
+        self.assertTrue(any("no column here repeats an entity" in note for note in short["methodology_notes"]))
 
     def test_entities_never_observed_together_stay_withheld(self):
         rng = np.random.default_rng(7)

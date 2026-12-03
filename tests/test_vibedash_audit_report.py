@@ -31,6 +31,8 @@ class AuditReportContextTests(unittest.TestCase):
         frame = create_saas_growth_demo()
         spec = create_saas_demo_viz_spec()
         cls.temporal = generate_dashboard_data(frame, spec, prompt="Why does revenue differ?")
+        # Six weeks of days are too short for the time-window tests.
+        cls.short = generate_dashboard_data(frame.iloc[:42], spec, prompt="Why does revenue differ?")
         cls.cross_sectional = generate_dashboard_data(
             frame.drop(columns=["Date"]), spec, prompt="Why does revenue differ?"
         )
@@ -74,9 +76,15 @@ class AuditReportContextTests(unittest.TestCase):
         self.assertEqual(severities, sorted(severities, key=lambda s: {"warning": 1, "info": 2}.get(s, 3)))
 
     def test_withheld_inference_is_reported_without_tests(self):
-        report = build_audit_report_context(self.session(self.temporal), generated_at=FIXED_TIME)
+        report = build_audit_report_context(self.session(self.short), generated_at=FIXED_TIME)
         self.assertTrue(report["statistics"]["withheld"])
         self.assertEqual(report["statistics"]["tests"], [])
+
+    def test_a_dated_series_is_reported_with_time_window_tests(self):
+        report = build_audit_report_context(self.session(self.temporal), generated_at=FIXED_TIME)
+        self.assertFalse(report["statistics"]["withheld"])
+        self.assertTrue(report["statistics"]["tests"])
+        self.assertIn("same month", report["statistics"]["plain"]["meaning"])
 
     def test_valid_inference_exposes_corrected_p_values_and_intervals(self):
         report = build_audit_report_context(self.session(self.cross_sectional), generated_at=FIXED_TIME)

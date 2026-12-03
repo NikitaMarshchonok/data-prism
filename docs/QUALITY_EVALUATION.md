@@ -38,9 +38,12 @@ temporal checks. Analytical dashboard manifest contracts are unaffected.
 | `independent_predictive_signal` | Independent rows with a known numeric regression signal | Failure to beat a mean baseline with the unchanged 0.8 MAE-improvement and 0.05 permutation thresholds |
 | `daily_forecast_contract` | Daily trend and exact weekly repetition, plus a mutation of final holdout actuals | Temporal leakage, failure to retain an exact seasonal baseline, or IID significance claims about forecasting |
 
-The dated `saas_known_signals` scenario now checks `temporal-inference-withheld`
-instead of requiring a minimum number of IID statistical discoveries. This is
-an eligibility-policy correction, not a lower p-value/power threshold: the
+The dated `saas_known_signals` scenario checks `temporal-inference-time-aware`
+instead of requiring a minimum number of IID statistical discoveries: the
+sample is one daily series, so every test must compare rows within the same
+time window (trend, season and weekday removed, errors clustered by window);
+an earlier version required inference to be withheld on all dated rows. This
+is an eligibility-policy correction, not a lower p-value/power threshold: the
 independent-sample `known_group_effect` sensitivity check and the null-noise FDR
 check remain in place, together with frozen mathematical oracles. Descriptive
 correlation strength and incident/segmentation checks are unchanged. The dated

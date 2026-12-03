@@ -26,12 +26,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _frame():
-    x = np.linspace(10, 100, 120)
+    # Six weeks of days: too short to compare days within at least eight
+    # windows, so inference stays withheld (longer series are tested in
+    # tests/test_single_series.py).
+    x = np.linspace(10, 100, 42)
     return pd.DataFrame({
         "Date": pd.date_range("2020-01-01", periods=len(x)),
         "metric_x": x,
         "metric_y": 3 * x + np.sin(x),
-        "group": ["A"] * 60 + ["B"] * 60,
+        "group": ["A"] * 21 + ["B"] * 21,
     })
 
 
@@ -123,7 +126,7 @@ class TemporalInferenceGuardrailTests(unittest.TestCase):
     def test_statistical_chat_explains_withholding_without_significance_claims(self):
         result = DataScienceAI(_frame()).analyze_question("run statistical tests")
         self.assertEqual(result["statistical_validation"]["inference_status"], "withheld")
-        self.assertIn("independence", result["answer"])
+        self.assertIn("not independent", result["answer"])
         self.assertNotIn("FDR significant", result["answer"])
         self.assertFalse(any(item["category"] == "statistical-validation" for item in result["insights"]))
         self.assertTrue(all(
@@ -135,13 +138,14 @@ class TemporalInferenceGuardrailTests(unittest.TestCase):
         data = _frame()
         spec = VizSpec(title="Temporal safety", metrics=[Metric(title="Sum", expr="sum(metric_x)")])
         dashboard = generate_dashboard_data(data, spec)
-        self.assertEqual(dashboard["kpis"][0]["value"], "6,600.00")
+        self.assertEqual(dashboard["kpis"][0]["value"], "2,310.00")
         self.assertEqual(dashboard["df_shape"], data.shape)
         self.assertEqual(dashboard["statistical_validation"]["inference_status"], "withheld")
         categories = [item["category"] for item in dashboard["decision_brief"]["priorities"]]
         # The trend test is built for serially dependent data, so it may lead;
         # the IID caveat must still be shown and no IID signal promoted.
-        self.assertEqual(categories[:2], ["validated-trend", "assumption-review"])
+        self.assertEqual(categories[0], "validated-trend")
+        self.assertIn("assumption-review", categories)
         self.assertNotIn("validated-signal", categories)
         self.assertEqual(dashboard["temporal_analysis"]["status"], "ok")
 
@@ -151,7 +155,7 @@ class TemporalInferenceGuardrailTests(unittest.TestCase):
             app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
         report = StatisticalValidationEngine(_frame()).analyze()
         report["methodology_notes"].append("<script>untrusted</script>")
-        dashboard = {"df_shape": (120, 4), "statistical_validation": report}
+        dashboard = {"df_shape": (42, 4), "statistical_validation": report}
         for template in ["vibedash_evidence.html", "vibedash_preview.html"]:
             for export_mode in [False, True]:
                 with self.subTest(template=template, export=export_mode), app.test_request_context("/"):

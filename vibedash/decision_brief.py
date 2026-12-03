@@ -30,11 +30,14 @@ def build_decision_brief(
     inference_withheld = statistics.get("inference_status") == "withheld"
     if inference_withheld:
         few_entities = statistics.get("reason") == "too_few_entities"
+        short_series = bool(statistics.get("series_too_short"))
         priorities.append({
             "category": "assumption-review",
             "title": (
                 "Collect data on more entities before statistical inference"
                 if few_entities
+                else "Collect a longer history before testing links between columns"
+                if short_series
                 else "Review the temporal sampling design before statistical inference"
             ),
             "finding": str(statistics.get("summary") or "Statistical inference was withheld."),
@@ -43,6 +46,8 @@ def build_decision_brief(
             "action": (
                 "Add more independent entities, or pre-specify a within-entity comparison, before testing patterns."
                 if few_entities
+                else "Extend the series to at least 8 weeks, months, quarters or years with four or more time points each; links are then tested within those windows."
+                if short_series
                 else "Establish the sampling unit and temporal dependence, then choose and validate an appropriate inferential method."
             ),
             "confidence": "exploratory",

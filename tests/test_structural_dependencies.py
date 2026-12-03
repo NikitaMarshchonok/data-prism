@@ -201,8 +201,13 @@ class StructuralDependencyTests(unittest.TestCase):
         with patch("vibedash.generator_bridge.detect_additive_dependencies", wraps=detect_additive_dependencies) as scan:
             result = generate_dashboard_data(data, spec, prompt="Analyze cnt over dteday")
         self.assertEqual(scan.call_count, 1)
-        self.assertEqual(result["statistical_validation"]["inference_status"], "withheld")
-        self.assertEqual(result["statistical_validation"]["tests"], [])
+        # One daily series: tested within time windows, and the total/component
+        # pairs stay labelled as arithmetic rather than discoveries.
+        statistics = result["statistical_validation"]
+        self.assertEqual(statistics["design"]["unit"], "time_window")
+        for test in statistics["tests"]:
+            if "cnt" in test["columns"]:
+                self.assertTrue(test["structural_dependency"])
         self.assertEqual(len(result["structural_dependencies"]), 1)
         self.assertEqual(result["kpis"][0]["value"], f"{data['cnt'].sum():,}")
         categories = [item["category"] for item in result["decision_brief"]["priorities"]]

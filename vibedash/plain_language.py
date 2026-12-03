@@ -410,6 +410,14 @@ def _explain_rate_comparison(test: Mapping[str, Any], significant: bool) -> Opti
     return sentence + _small_effect_note(test)
 
 
+_POINT_WORDS = {
+    "sub-daily": "record",
+    "daily": "day",
+    "weekly": "week",
+    "monthly": "month",
+    "quarterly": "quarter",
+}
+
 _PERIOD_WORDS = {
     "exact": "date",
     "day": "day",
@@ -435,6 +443,15 @@ def explain_statistics(
         return None
     status = validation.get("status")
     if status == "inference_withheld" and validation.get("reason") == "temporal_design_unverified":
+        if validation.get("series_too_short"):
+            trends = " Trends over time were checked separately; see “Trends over time”." if temporal_checked else ""
+            return _explanation(
+                "Links between columns were not tested, because the history is too short.",
+                "Values on neighbouring days or weeks depend on each other, so we only test links by comparing "
+                "days of the same week or month across at least 8 such weeks or months. This file covers less "
+                f"than that, and any test would report “discoveries” that are not real.{trends}",
+                "Collect a longer history, for example 8 months of daily data or 3 years of weekly data, to test links.",
+            )
         if segments_checked:
             return _explanation(
                 "Segments were compared with a method built for data over time; other links were not tested.",
@@ -483,6 +500,16 @@ def explain_statistics(
             meaning += (
                 f" The rows repeat the same {entity}, so each test counts the {entities} {entity} values as the "
                 "evidence, not every row; a pattern carried by one or two of them does not pass."
+            )
+        window = _PERIOD_WORDS.get(design.get("window_grain"))
+        windows = _count(design.get("usable_windows"))
+        if design.get("unit") == "time_window" and window and windows is not None:
+            point = _POINT_WORDS.get(design.get("resolution"), "row")
+            meaning += (
+                f" Because the data are one series over time, each {point} is compared only with other {point}s "
+                f"of the same {window}, after removing growth, the yearly season and the weekday rhythm, and the "
+                f"{windows} {window}s, not the rows, count as the evidence. Patterns that lift every column at "
+                "once cannot create a result."
             )
         grain = _PERIOD_WORDS.get(design.get("period_grain"))
         if design.get("unit") == "entity_time" and grain:

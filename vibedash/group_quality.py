@@ -529,6 +529,162 @@ def evaluate_entities_over_time(seeds: int = 300, *, alpha: float = DEFAULT_ALPH
     return report
 
 
+# --------------------------------------------------------------------------
+# One dated series (daily sales, weekly sign-ups, monthly revenue)
+# --------------------------------------------------------------------------
+#
+# Columns share a trend, the yearly season and the weekday rhythm, and their
+# own noise is strongly autocorrelated (or a random walk).  Ordinary tests
+# were withheld on such data before; the ``naive_rate`` is what a row-level
+# scan reports once the date column is dropped.
+
+
+def _series_noise(rng: np.random.Generator, length: int, rho: float) -> np.ndarray:
+    return _autoregressive(rng, 1, length, rho)[0]
+
+
+def _daily_series(
+    rng: np.random.Generator,
+    *,
+    days: int = 365,
+    rho: float = 0.8,
+    random_walk: bool = False,
+    promo: str = "random",
+    link: float = 0.0,
+    lift: float = 0.0,
+) -> pd.DataFrame:
+    dates = pd.date_range("2025-01-01", periods=days)
+    season = np.sin(2.0 * np.pi * dates.day_of_year.to_numpy() / 365.25)
+    weekend = (dates.day_of_week.to_numpy() >= 5).astype(float)
+    shared = np.linspace(0.0, 3.0, days) + 1.5 * season + weekend
+    if random_walk:
+        visitors_noise = np.cumsum(rng.normal(0.0, 0.3, days))
+        revenue_noise = np.cumsum(rng.normal(0.0, 0.3, days))
+    else:
+        visitors_noise = _series_noise(rng, days, rho)
+        revenue_noise = _series_noise(rng, days, rho)
+    if promo == "weekend":
+        on = rng.random(days) < np.where(weekend > 0, 0.6, 0.15)
+    elif promo == "campaigns":
+        weeks = days // 7 + 1
+        high = np.sin(2.0 * np.pi * np.arange(weeks) * 7.0 / 365.25) > 0
+        on = np.repeat(rng.random(weeks) < np.where(high, 0.5, 0.15), 7)[:days]
+    else:
+        on = rng.random(days) < 0.3
+    visitors = 500.0 + 60.0 * (shared + visitors_noise)
+    revenue = 9000.0 + 900.0 * (shared + revenue_noise + link * visitors_noise + lift * on)
+    return pd.DataFrame({
+        "Date": dates,
+        "Revenue": revenue,
+        "Visitors": visitors,
+        "Promo": np.where(on, "Yes", "No"),
+    })
+
+
+def _weekly_series(rng: np.random.Generator) -> pd.DataFrame:
+    weeks = 156
+    dates = pd.date_range("2023-01-01", periods=weeks, freq="7D")
+    season = np.cos(2.0 * np.pi * dates.day_of_year.to_numpy() / 365.25)
+    shared = np.linspace(0.0, 2.0, weeks) + 1.2 * season
+    return pd.DataFrame({
+        "Date": dates,
+        "Signups": 200.0 + 30.0 * (shared + _series_noise(rng, weeks, 0.7)),
+        "Ad spend": 5000.0 + 800.0 * (shared + _series_noise(rng, weeks, 0.7)),
+    })
+
+
+def _monthly_series(rng: np.random.Generator) -> pd.DataFrame:
+    months = 120
+    dates = pd.date_range("2015-01-01", periods=months, freq="MS")
+    season = np.array([0.0, -0.3, 0.2, 0.4, 0.6, 1.0, 1.2, 1.1, 0.5, 0.2, 0.8, 1.6])[dates.month.to_numpy() - 1]
+    shared = np.linspace(0.0, 2.5, months) + season
+    return pd.DataFrame({
+        "Month": dates,
+        "Sales": 1e5 + 1.5e4 * (shared + _series_noise(rng, months, 0.6)),
+        "Price index": 100.0 + 4.0 * (shared + _series_noise(rng, months, 0.6)),
+    })
+
+
+def _stockouts(rng: np.random.Generator) -> pd.DataFrame:
+    """Daily stock-outs that grow more likely with demand; campaigns cluster in the high season."""
+    frame = _daily_series(rng, promo="campaigns")
+    dates = frame["Date"]
+    season = np.sin(2.0 * np.pi * dates.dt.day_of_year.to_numpy() / 365.25)
+    pressure = -2.2 + np.linspace(0.0, 1.0, len(frame)) + 1.6 * season + 0.8 * _series_noise(rng, len(frame), 0.7)
+    stockout = rng.random(len(frame)) < 1.0 / (1.0 + np.exp(-pressure))
+    return pd.DataFrame({
+        "Date": dates,
+        "Revenue": frame["Revenue"],
+        "Promo": frame["Promo"],
+        "Stockout": np.where(stockout, "Yes", "No"),
+    })
+
+
+SERIES_SCENARIOS = (
+    ("daily_correlation_null", "false_alarm", 0.07, ["Revenue", "Visitors"], _daily_series, "Date",
+     "One year of days: shared growth, yearly season and weekend lift, AR 0.8 noise; visitors do not drive revenue."),
+    ("daily_random_walk_null", "false_alarm", 0.07, ["Revenue", "Visitors"],
+     lambda rng: _daily_series(rng, random_walk=True), "Date",
+     "Both measures wander as independent random walks on top of the shared patterns."),
+    ("daily_promo_on_weekends_null", "false_alarm", 0.07, ["Revenue", "Promo"],
+     lambda rng: _daily_series(rng, promo="weekend"), "Date",
+     "Promotions fall mostly on weekends, when revenue is higher anyway; promotions add nothing."),
+    ("daily_promo_campaigns_null", "false_alarm", 0.07, ["Revenue", "Promo"],
+     lambda rng: _daily_series(rng, promo="campaigns"), "Date",
+     "Week-long campaigns, more of them in the high season; campaigns add nothing."),
+    ("weekly_correlation_null", "false_alarm", 0.07, ["Signups", "Ad spend"], _weekly_series, "Date",
+     "Three years of weeks with growth and a yearly season; ad spend does not drive sign-ups."),
+    ("monthly_correlation_null", "false_alarm", 0.07, ["Sales", "Price index"], _monthly_series, "Month",
+     "Ten years of months with growth and a monthly season; prices do not drive sales."),
+    ("daily_stockout_rate_null", "false_alarm", 0.07, ["Stockout", "Promo"], _stockouts, "Date",
+     "Stock-outs grow more likely with demand and season, campaigns cluster in the high season; campaigns cause none."),
+    ("daily_visitors_drive_revenue", "detection", 0.80, ["Revenue", "Visitors"],
+     lambda rng: _daily_series(rng, link=0.5), "Date",
+     "Day-to-day swings in visitors carry into revenue (partial r about 0.45)."),
+    ("daily_promo_lift", "detection", 0.80, ["Revenue", "Promo"],
+     lambda rng: _daily_series(rng, lift=0.5), "Date",
+     "Promotion days earn half a noise standard deviation more."),
+)
+
+
+def evaluate_single_series(seeds: int = 300, *, alpha: float = DEFAULT_ALPHA, base_seed: int = 20261202) -> dict:
+    """False alarms and detection on one dated series."""
+    if seeds < 1:
+        raise ValueError("seeds must be positive")
+    report = {"seeds": seeds, "alpha": alpha, "scenarios": []}
+    for offset, (name, metric, threshold, columns, generate, time_column, description) in enumerate(SERIES_SCENARIOS):
+        rng = np.random.default_rng(base_seed + offset)
+        hits = naive = 0
+        for _ in range(seeds):
+            frame = generate(rng)
+            for target, data in (("series", frame), ("naive", frame.drop(columns=time_column))):
+                result = StatisticalValidationEngine(data, alpha=alpha).analyze(max_results=20)
+                test = next(
+                    (item for item in result.get("tests") or [] if set(item.get("columns") or []) == set(columns)),
+                    None,
+                )
+                flagged = bool(test and test.get("significant"))
+                if target == "series":
+                    hits += flagged
+                else:
+                    naive += flagged
+        rate = hits / seeds
+        allowance = 2.0 * float(np.sqrt(threshold * (1.0 - threshold) / seeds))
+        passed = rate <= threshold + allowance if metric == "false_alarm" else rate >= threshold - allowance
+        report["scenarios"].append({
+            "name": name,
+            "description": description,
+            "metric": metric,
+            "threshold": threshold,
+            "rate": rate,
+            "naive_rate": naive / seeds,
+            "allowance": round(allowance, 4),
+            "passed": bool(passed),
+        })
+    report["passed"] = all(item["passed"] for item in report["scenarios"])
+    return report
+
+
 if __name__ == "__main__":  # pragma: no cover - manual reporting helper
     import json
 
@@ -537,4 +693,5 @@ if __name__ == "__main__":  # pragma: no cover - manual reporting helper
         "segments_over_time": evaluate_segments_over_time(1000),
         "repeated_entities": evaluate_repeated_entities(1000),
         "entities_over_time": evaluate_entities_over_time(1000),
+        "single_series": evaluate_single_series(1000),
     }, indent=2))

@@ -78,14 +78,15 @@ class AnalyticalRoleContractTests(unittest.TestCase):
         }
 
         engine = StatisticalValidationEngine(data)
-        # Eligibility now withholds IID inference for this dated fixture.
-        # Verify measure selection independently of the inference decision.
         self.assertTrue(engine._numeric_columns())
         self.assertFalse(set(engine._numeric_columns()) & forbidden)
         self.assertIn("cnt", engine._numeric_columns())
+        # The dated fixture is one daily series, tested within time windows.
         statistics = engine.analyze(max_results=100)
-        self.assertEqual(statistics["inference_status"], "withheld")
-        self.assertEqual(statistics["tests"], [])
+        self.assertEqual(statistics["design"]["unit"], "time_window")
+        for test in statistics["tests"]:
+            measures = test["columns"] if test["family"] == "correlation" else [test["estimates"].get("value_column")]
+            self.assertFalse(set(measures) & forbidden, test["test_id"])
 
         patterns = AnomalySegmentationEngine(data).analyze()
         self.assertEqual(patterns["status"], "ok")

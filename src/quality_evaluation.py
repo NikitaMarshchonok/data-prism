@@ -178,16 +178,20 @@ def _evaluate_saas_known_signals(thresholds: Mapping[str, Any]) -> Dict[str, Any
             "The designed revenue/customer relationship retains practical strength.",
         ),
         _check(
-            "temporal-inference-withheld",
-            statistics.get("status") == "inference_withheld"
-            and statistics.get("inference_status") == "withheld"
-            and statistics["tests"] == []
-            and statistics["significant_test_count"] is None
+            "temporal-inference-time-aware",
+            statistics.get("status") == "ok"
+            and (statistics.get("design") or {}).get("unit") == "time_window"
+            and bool(statistics["tests"])
+            and all("within" in str(test.get("method", "")).lower() for test in statistics["tests"])
             and correlation is not None
             and correlation["confidence"] == "exploratory",
-            {"status": statistics["status"], "significant_test_count": statistics["significant_test_count"]},
-            {"status": "inference_withheld", "significant_test_count": None},
-            "The dated SaaS sample retains descriptive signals without manufacturing IID significance; independent-sample sensitivity is checked by the known-group-effect scenario.",
+            {
+                "status": statistics["status"],
+                "design_unit": (statistics.get("design") or {}).get("unit"),
+                "tests": len(statistics["tests"]),
+            },
+            {"status": "ok", "design_unit": "time_window"},
+            "The dated SaaS sample is one daily series: every test compares rows within the same time window with trend, season and weekday removed and errors clustered by window, never as independent rows; descriptive signals stay exploratory.",
         ),
         _check(
             "designed-incidents-ranked",

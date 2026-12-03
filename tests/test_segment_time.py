@@ -19,7 +19,7 @@ from vibedash.segment_time_engine import (
     joint_batch_test,
     pair_batch_test,
 )
-from vibedash.spec import create_saas_demo_viz_spec
+from vibedash.spec import Metric, VizSpec, create_saas_demo_viz_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPORAL = {"time_column": "Date"}
@@ -100,30 +100,48 @@ class SegmentTimeEngineTests(unittest.TestCase):
 
 
 class SegmentTimeIntegrationTests(unittest.TestCase):
+    """Plans that appear side by side on the same days are compared date by date."""
+
     @classmethod
     def setUpClass(cls):
-        cls.dashboard = generate_dashboard_data(create_saas_growth_demo(), create_saas_demo_viz_spec())
+        frame = _dated_segments(np.random.default_rng(2), enterprise_shift=12.0)
+        spec = VizSpec(title="Plans", metrics=[Metric(title="Revenue", expr="sum(Revenue)")])
+        cls.frame = frame
+        cls.dashboard = generate_dashboard_data(frame, spec)
         cls.app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             cls.app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
 
-    def test_demo_compares_plans_over_time_while_iid_tests_stay_withheld(self):
+    def test_side_by_side_plans_are_compared_over_time_and_not_twice(self):
         segments = self.dashboard["segment_analysis"]
-        self.assertEqual(self.dashboard["statistical_validation"]["inference_status"], "withheld")
         self.assertEqual(segments["status"], "ok")
-        conversion = _test(segments, "ConversionRate")
-        self.assertTrue(conversion["significant"])
-        self.assertEqual(conversion["highest_segment"], "Enterprise")
+        revenue = _test(segments, "Revenue")
+        self.assertTrue(revenue["significant"])
+        self.assertEqual(revenue["highest_segment"], "Enterprise")
+        validation = self.dashboard["statistical_validation"]
+        self.assertEqual(validation["design"]["unit"], "time_window")
+        self.assertFalse(any("Plan" in test["columns"] for test in validation["tests"]))
+        self.assertTrue(any(note.startswith("Plan was compared in the segment comparison over time") for note in validation["methodology_notes"]))
 
-    def test_brief_puts_the_gap_before_the_withheld_caveat_and_explains_it(self):
+    def test_demo_plans_are_tested_once_within_months(self):
+        dashboard = generate_dashboard_data(create_saas_growth_demo(), create_saas_demo_viz_spec())
+        validation = dashboard["statistical_validation"]
+        self.assertEqual(validation["status"], "ok")
+        self.assertEqual(validation["design"]["window_grain"], "month")
+        plan = next(test for test in validation["tests"] if test["columns"] == ["ConversionRate", "Plan"])
+        self.assertTrue(plan["significant"])
+        self.assertIn("within months", plan["method"])
+        # One plan per day: the series test owns the comparison, so the
+        # segment engine does not report it a second time.
+        self.assertEqual(dashboard["segment_analysis"]["status"], "not_applicable")
+        self.assertIn("statistical validation", dashboard["segment_analysis"]["summary"])
+
+    def test_brief_shows_the_gap_and_explains_it(self):
         categories = [item["category"] for item in self.dashboard["decision_brief"]["priorities"]]
         self.assertIn("segment-gap", categories)
-        self.assertLess(categories.index("segment-gap"), categories.index("assumption-review"))
         priority = next(item for item in self.dashboard["decision_brief"]["priorities"] if item["category"] == "segment-gap")
         plain = explain_priority(priority, self.dashboard)
         self.assertIn("reliably higher", plain["headline"])
-        caveat = next(item for item in self.dashboard["decision_brief"]["priorities"] if item["category"] == "assumption-review")
-        self.assertIn("Segments were compared", explain_priority(caveat, self.dashboard)["headline"])
 
     def test_focus_on_another_measure_hides_the_gap(self):
         dashboard = dict(self.dashboard)
@@ -134,7 +152,6 @@ class SegmentTimeIntegrationTests(unittest.TestCase):
     def test_report_and_evidence_page_show_the_comparison(self):
         report = build_audit_report_context({"dashboard_data": self.dashboard})
         self.assertTrue(report["segments"]["shown"])
-        self.assertIn("Segments were compared", report["statistics"]["plain"]["headline"])
         with self.app.test_request_context("/"):
             html = render_template("vibedash_audit_report.html", report=report, report_css="")
         self.assertIn("Segments compared over time", html)
@@ -145,7 +162,7 @@ class SegmentTimeIntegrationTests(unittest.TestCase):
 
         from vibedash.audit_manifest import build_audit_manifest
 
-        frame = create_saas_growth_demo()
+        frame = self.frame
         with TemporaryDirectory() as directory:
             source = Path(directory) / "data.csv"
             frame.to_csv(source, index=False)

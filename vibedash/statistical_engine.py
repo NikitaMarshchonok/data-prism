@@ -30,6 +30,14 @@ from src.group_statistics import (
     wilson_interval,
 )
 from src.repeated_entities import detect_entity_column, entity_labels, panel_periods
+from src.serial_windows import (
+    MIN_WINDOWS,
+    contrast_levels,
+    full_rank,
+    residualize,
+    series_windows,
+    window_inputs,
+)
 from src.statistical_primitives import (
     WelchResult,
     benjamini_hochberg as _benjamini_hochberg,
@@ -121,7 +129,11 @@ class StatisticalValidationEngine:
         self._entities: Optional[pd.Series] = None
         self.panel_design: Optional[Dict[str, Any]] = None
         self._periods: Optional[pd.Series] = None
+        self.series_design: Optional[Dict[str, Any]] = None
+        self._windows: Optional[pd.Series] = None
+        self._tested_pairs: List[List[str]] = []
         self._shared_cache: Dict[Any, Optional[str]] = {}
+        self._side_cache: Dict[Any, bool] = {}
         self._shared_notes: Dict[str, str] = {}
 
     def analyze(self, max_results: int = 6) -> Dict[str, Any]:
@@ -139,18 +151,24 @@ class StatisticalValidationEngine:
         if temporal_columns and not self.df.empty:
             # A date is a risk indicator, not proof of serial dependence (or
             # independence). Ordinary IID tests are never run on dated rows.
-            # Entities observed over time are the exception: clustering by
-            # entity allows any dependence between one entity's rows, and
-            # period effects remove shocks shared by every entity at a time.
+            # Entities observed over time are tested with entity clustering
+            # and period effects. A single series is tested within contiguous
+            # time windows, clustered by window, after removing the trend,
+            # the yearly season and the weekday rhythm.
             if design is None:
-                return self._temporal_withheld_report(temporal_columns)
-            if design["entity_count"] < MIN_ENTITIES:
+                series = series_windows(self.df, self._time_column(temporal_columns))
+                if series is None:
+                    return self._temporal_withheld_report(temporal_columns, series_too_short=True)
+                self.series_design = series
+                self._windows = series["codes"]
+            elif design["entity_count"] < MIN_ENTITIES:
                 return self._few_entities_report(design)
-            panel = panel_periods(self.df, self._time_column(temporal_columns), entity_labels(self.df, design))
-            if panel is None:
-                return self._temporal_withheld_report(temporal_columns, entity_design=design)
-            self.panel_design = panel
-            self._periods = panel["codes"]
+            else:
+                panel = panel_periods(self.df, self._time_column(temporal_columns), entity_labels(self.df, design))
+                if panel is None:
+                    return self._temporal_withheld_report(temporal_columns, entity_design=design)
+                self.panel_design = panel
+                self._periods = panel["codes"]
         elif design is not None and design["entity_count"] < MIN_ENTITIES:
             return self._few_entities_report(design)
         self.entity_design = design
@@ -165,8 +183,10 @@ class StatisticalValidationEngine:
             report = self._empty_report(
                 "No eligible hypotheses: more numeric variation or adequately sized groups are required."
             )
-            if design is not None:
-                report["design"] = _design_summary(design, self.panel_design)
+            if design is not None or self.series_design is not None:
+                report["design"] = _design_summary(design, self.panel_design, self.series_design)
+            if self._shared_notes:
+                report["methodology_notes"] = list(self._shared_notes.values()) + report["methodology_notes"]
             return report
 
         adjusted = _benjamini_hochberg([item.raw_p_value for item in candidates])
@@ -221,6 +241,17 @@ class StatisticalValidationEngine:
                 f"{design['entity_column']} in the same {_GRAIN_WORDS[self.panel_design['grain']]} are removed "
                 "before testing."
             )
+        if self.series_design is not None:
+            series = self.series_design
+            grain = _GRAIN_WORDS[series["grain"]]
+            summary += (
+                f" Rows run over time ({series['time_column']}) as one series, so each test compares rows of the "
+                f"same {grain} after removing {_pattern_words(series['patterns'])}, and treats the "
+                f"{series['usable_windows']} {grain}s, not the rows, as the evidence."
+            )
+        design_summary = _design_summary(design, self.panel_design, self.series_design)
+        if self.series_design is not None:
+            design_summary["tested_pairs"] = list(self._tested_pairs)
         return {
             "status": "ok",
             "alpha": self.alpha,
@@ -229,7 +260,7 @@ class StatisticalValidationEngine:
             "displayed_test_count": len(displayed),
             "significant_test_count": significant_count,
             "summary": summary,
-            "design": _design_summary(design, self.panel_design),
+            "design": design_summary,
             "tests": [item.to_dict() for item in displayed],
             "methodology_notes": self._design_notes(design) + list(self._shared_notes.values()) + [
                 "P-values are adjusted across every eligible hypothesis, not only displayed results.",
@@ -337,7 +368,22 @@ class StatisticalValidationEngine:
                     "Pearson correlation measures linear association and can be sensitive to outliers.",
                     "Association does not establish causality; confounding may explain the pattern.",
                 ]
-                if self._entities is not None:
+                if self.series_design is not None:
+                    clustered = self._clustered_correlation(paired)
+                    if clustered is None:
+                        continue
+                    p_value, (lower, upper), extra = clustered
+                    estimates.update(extra)
+                    correlation = extra["within_window_r"]
+                    grain = _GRAIN_WORDS[self.series_design["grain"]]
+                    method = (
+                        f"Within-{grain} correlation, {grain}-clustered test "
+                        f"(CR2; {_pattern_words(self.series_design['patterns'], short=True)} removed)"
+                    )
+                    limitations = [
+                        self._period_limitation("Values are", pooled=estimates["pearson_r"]),
+                    ] + self._clustered_limitations(extra["window_count"], extra["rows_tested"]) + limitations
+                elif self._entities is not None:
                     clustered = self._clustered_correlation(paired)
                     if clustered is None:
                         continue
@@ -360,6 +406,7 @@ class StatisticalValidationEngine:
                             f"(r={within:.2f}) than between {self.entity_design['entity_column']} values (r={between:.2f}); "
                             "the pooled correlation hides this."
                         ))
+                self._tested_pairs.append([str(left), str(right)])
                 results.append(
                     StatisticalTestResult(
                         test_id=f"pearson-{left}-{right}",
@@ -397,7 +444,7 @@ class StatisticalValidationEngine:
         for category in categorical_columns:
             counts = self.df[category].dropna().value_counts()
             levels = list(counts.index)
-            if self._entities is not None:
+            if self._entities is not None or self.series_design is not None:
                 for numeric in numeric_columns:
                     result = self._clustered_group_result(numeric, category, levels)
                     if result is not None:
@@ -590,7 +637,7 @@ class StatisticalValidationEngine:
         return results
 
     def _rate_result(self, outcome: Any, outcome_counts: pd.Series, segment: Any) -> Optional[StatisticalTestResult]:
-        if self._shared_assignment(outcome) or self._shared_assignment(segment):
+        if self._shared_assignment(outcome) or self._shared_assignment(segment) or self._side_by_side(segment):
             return None
         frame = self.df[[outcome, segment]].dropna()
         per_entity_count = None
@@ -603,10 +650,23 @@ class StatisticalValidationEngine:
                 # chi-square table test instead of an approximate clustered one.
                 frame = frame.groupby(owners, sort=False).first()
                 per_entity_count = int(len(frame))
+        series = self.series_design is not None
+        if series:
+            mask, windows, _ = window_inputs(self.series_design, frame.index)
+            frame = frame[mask]
         segment_counts = frame[segment].value_counts()
         sized = [level for level in segment_counts.index if int(segment_counts[level]) >= MIN_GROUP_SAMPLE]
         entities = None
-        if self._entities is not None and per_entity_count is None:
+        if series:
+            entities = pd.Series(windows, index=frame.index)
+            kept = contrast_levels(frame[segment].to_numpy(dtype=object), windows, sized, MIN_ENTITIES_PER_GROUP)
+            if len(sized) >= 2 and len(kept) < 2:
+                self._shared_notes.setdefault(str(segment), (
+                    f"{segment} was not tested: it rarely changes within a {_GRAIN_WORDS[self.series_design['grain']]}, "
+                    "so its effect cannot be separated from everything else that changed over time."
+                ))
+            sized = kept
+        elif self._entities is not None and per_entity_count is None:
             entities = self._entities.loc[frame.index]
             per_level = entities.groupby(frame[segment].to_numpy()).nunique()
             sized = [level for level in sized if int(per_level.get(level, 0)) >= MIN_ENTITIES_PER_GROUP]
@@ -672,7 +732,11 @@ class StatisticalValidationEngine:
                 "segment_fixed_within_entity": True,
                 "compared_per_entity": True,
             }
-        if entities is not None:
+        if series:
+            limitations = [self._period_limitation("Rates are")] + self._clustered_limitations(
+                extra["window_count"], int(sum(totals))
+            ) + limitations[1:]
+        elif entities is not None:
             limitations = self._clustered_limitations(extra["entity_count"], int(sum(totals))) + limitations[1:]
             if self._periods is not None:
                 limitations.insert(0, self._period_limitation("Rates are"))
@@ -686,6 +750,7 @@ class StatisticalValidationEngine:
                 f"{excluded_rows} {'entities' if per_entity_count is not None else 'rows'} in segments with fewer "
                 f"than {MIN_GROUP_SAMPLE} observations were not compared."
             )
+        self._tested_pairs.append([str(outcome), str(segment)])
         return StatisticalTestResult(
             test_id=f"rate-{outcome}-{segment}",
             family="rate-comparison",
@@ -877,6 +942,18 @@ class StatisticalValidationEngine:
         return {self.entity_design["entity_column"]} if self.entity_design else set()
 
     def _clustered_limitations(self, entity_count: int, rows: int) -> List[str]:
+        if self.series_design is not None:
+            grain = _GRAIN_WORDS[self.series_design["grain"]]
+            return [
+                (
+                    f"Neighbouring rows may be correlated; uncertainty comes from the {entity_count} {grain}s, "
+                    f"not from the {rows} rows (CR2 errors clustered by {grain})."
+                ),
+                (
+                    f"Different {grain}s are treated as roughly independent; a dependence that lasts much longer "
+                    f"than a {grain} would make the result look more certain than it is."
+                ),
+            ]
         entity = self.entity_design["entity_column"]
         return [
             (
@@ -886,23 +963,51 @@ class StatisticalValidationEngine:
             f"Different {entity} values are assumed to be independent of each other.",
         ]
 
+    def _model_inputs(self, index: pd.Index) -> Dict[str, Any]:
+        """Rows used, cluster labels, absorbed periods and nuisance columns for a clustered test."""
+        if self.series_design is not None:
+            mask, windows, nuisance = window_inputs(self.series_design, index)
+            return {"mask": mask, "clusters": windows, "absorb": windows, "nuisance": nuisance}
+        periods = self._period_codes(index)
+        return {
+            "mask": np.ones(len(index), dtype=bool),
+            "clusters": self._entities.loc[index].to_numpy(),
+            "absorb": periods,
+            "nuisance": np.zeros((len(index), 0)),
+        }
+
+    def _series_extra(self, cluster_count: int, rows: int) -> Dict[str, Any]:
+        return {
+            "time_column": self.series_design["time_column"],
+            "window_grain": self.series_design["grain"],
+            "window_count": int(cluster_count),
+            "rows_tested": int(rows),
+            "removed_patterns": list(self.series_design["patterns"]),
+        }
+
     def _clustered_correlation(self, paired: pd.DataFrame) -> Optional[tuple]:
-        entities = self._entities.loc[paired.index]
-        entity_count = int(entities.nunique())
-        if entity_count < MIN_ENTITIES:
+        inputs = self._model_inputs(paired.index)
+        mask = inputs["mask"]
+        clusters = inputs["clusters"]
+        entity_count = int(pd.Series(clusters).nunique())
+        if entity_count < MIN_ENTITIES or int(mask.sum()) < MIN_PAIRED_SAMPLE:
             return None
-        left = paired["left"].to_numpy(dtype=float)
-        right = paired["right"].to_numpy(dtype=float)
-        periods = self._period_codes(paired.index)
+        left = paired["left"].to_numpy(dtype=float)[mask]
+        right = paired["right"].to_numpy(dtype=float)[mask]
+        periods = inputs["absorb"]
+        nuisance = full_rank(inputs["nuisance"], periods) if periods is not None else inputs["nuisance"]
+        if periods is not None and len(left) <= len(np.unique(periods)) + nuisance.shape[1] + 2:
+            return None
         within_period_r = None
         if periods is None:
             left_centred, right_centred = left - left.mean(), right - right.mean()
             design = lambda values: np.column_stack([np.ones(len(values)), values])
             contrast = np.array([[0.0, 1.0]])
         else:
-            left_centred, right_centred = _period_demean(left, periods), _period_demean(right, periods)
-            design = lambda values: values[:, None]
-            contrast = np.array([[1.0]])
+            left_centred = residualize(left, periods, nuisance)
+            right_centred = residualize(right, periods, nuisance)
+            design = lambda values: np.column_stack([values[:, None], nuisance])
+            contrast = _padded(np.array([[1.0]]), nuisance.shape[1])
         if left_centred.std() <= 1e-12 or right_centred.std() <= 1e-12:
             return None
         left_scaled = left_centred / left_centred.std()
@@ -910,16 +1015,23 @@ class StatisticalValidationEngine:
         if periods is not None:
             within_period_r = round(float(np.mean(left_scaled * right_scaled)), 6)
         try:
-            model = ClusterRobustOLS(right_scaled, design(left_scaled), entities.to_numpy(), absorb=periods)
+            model = ClusterRobustOLS(right_scaled, design(left_scaled), clusters, absorb=periods)
             test = model.test(contrast)
         except np.linalg.LinAlgError:
             return None
         if test is None:
             return None
         lower, upper = test.interval(0.95)
+        if self.series_design is not None:
+            extra = self._series_extra(entity_count, len(left))
+            extra.update({
+                "within_window_r": within_period_r,
+                "clustered_degrees_of_freedom": round(test.df_denominator, 3),
+            })
+            return test.p_value, (max(-1.0, lower), min(1.0, upper)), extra
         # Within- and between-entity correlations use period-adjusted values
         # when periods are absorbed, so a shared trend does not inflate them.
-        frame = pd.DataFrame({"left": left_centred, "right": right_centred, "entity": entities.to_numpy()})
+        frame = pd.DataFrame({"left": left_centred, "right": right_centred, "entity": clusters})
         centred = frame[["left", "right"]] - frame.groupby("entity")[["left", "right"]].transform("mean")
         means = frame.groupby("entity")[["left", "right"]].mean()
         extra = {
@@ -936,44 +1048,63 @@ class StatisticalValidationEngine:
 
     def _clustered_groups(self, numeric: Any, category: Any, levels: List[Any]) -> Optional[Dict[str, Any]]:
         values = _finite_numeric(self.df[numeric])
-        labels = self.df.loc[values.index, category]
-        entities = self._entities.loc[values.index]
-        kept = []
-        for level in levels:
-            mask = (labels == level).to_numpy()
-            if int(mask.sum()) >= MIN_GROUP_SAMPLE and int(entities[mask].nunique()) >= MIN_ENTITIES_PER_GROUP:
-                kept.append(level)
+        inputs = self._model_inputs(values.index)
+        mask = inputs["mask"]
+        labels = self.df.loc[values.index, category].to_numpy(dtype=object)[mask]
+        clusters = np.asarray(inputs["clusters"])
+        series = self.series_design is not None
+        if series:
+            sized = [level for level in levels if int((labels == level).sum()) >= MIN_GROUP_SAMPLE]
+            kept = contrast_levels(labels, clusters, sized, MIN_ENTITIES_PER_GROUP)
+            if len(sized) >= 2 and len(kept) < 2:
+                grain = _GRAIN_WORDS[self.series_design["grain"]]
+                self._shared_notes.setdefault(str(category), (
+                    f"{category} was not tested: it rarely changes within a {grain}, so its effect cannot be "
+                    "separated from everything else that changed over time."
+                ))
+        else:
+            kept = []
+            for level in levels:
+                level_mask = labels == level
+                if int(level_mask.sum()) >= MIN_GROUP_SAMPLE and int(pd.Series(clusters[level_mask]).nunique()) >= MIN_ENTITIES_PER_GROUP:
+                    kept.append(level)
         if len(kept) < 2 or len(kept) > MAX_GROUP_LEVELS:
             return None
-        inside = labels.isin(kept).to_numpy()
-        group_entities = entities[inside]
-        entity_count = int(group_entities.nunique())
+        inside = pd.Series(labels).isin(kept).to_numpy()
+        group_entities = clusters[inside]
+        entity_count = int(pd.Series(group_entities).nunique())
         if entity_count < MIN_ENTITIES:
             return None
         codes = pd.Categorical(labels[inside], categories=kept).codes.astype(int)
         counts = self.df[category].dropna().value_counts()
         between = bool(
-            pd.DataFrame({"entity": group_entities.to_numpy(), "label": codes})
+            pd.DataFrame({"entity": group_entities, "label": codes})
             .groupby("entity")["label"].nunique().max() == 1
         )
-        periods = self._period_codes(values.index)
+        periods = inputs["absorb"]
+        periods = periods[inside] if periods is not None else None
+        nuisance = inputs["nuisance"][inside]
+        if periods is not None:
+            nuisance = full_rank(nuisance, periods)
+        values_used = values.to_numpy(dtype=float)[mask][inside]
         return {
-            "values": values.to_numpy(dtype=float)[inside],
+            "values": values_used,
             "codes": codes,
-            "periods": periods[inside] if periods is not None else None,
-            "entities": group_entities.to_numpy(),
+            "periods": periods,
+            "nuisance": nuisance,
+            "entities": group_entities,
             "levels": kept,
             "entity_count": entity_count,
             "group_entities": [
-                int(pd.Series(group_entities.to_numpy()[codes == index]).nunique())
+                int(pd.Series(group_entities[codes == index]).nunique())
                 for index in range(len(kept))
             ],
             "excluded_rows": int(counts.sum() - counts[kept].sum()),
-            "between_entities": between,
+            "between_entities": False if series else between,
         }
 
     def _clustered_group_result(self, numeric: Any, category: Any, levels: List[Any]) -> Optional[StatisticalTestResult]:
-        if self._shared_assignment(category):
+        if self._shared_assignment(category) or self._side_by_side(category):
             return None
         data = self._clustered_groups(numeric, category, levels)
         if data is None or (len(levels) == 2) != (len(data["levels"]) == 2):
@@ -981,35 +1112,55 @@ class StatisticalValidationEngine:
         values, codes, kept = data["values"], data["codes"], data["levels"]
         count = len(kept)
         periods = data["periods"]
+        nuisance = data["nuisance"]
         absorbed = periods is not None
+        series = self.series_design is not None
+        extra_columns = nuisance.shape[1]
         try:
-            model = ClusterRobustOLS(values, group_design(codes, count, absorbed), data["entities"], absorb=periods)
+            model = ClusterRobustOLS(
+                values,
+                np.column_stack([group_design(codes, count, absorbed), nuisance]),
+                data["entities"],
+                absorb=periods,
+            )
         except np.linalg.LinAlgError:
             # A segment that only changes from one period to the next cannot
             # be told apart from the period itself.
             return None
         means = adjusted_level_means(model, codes, count, float(values.mean()), absorbed)
-        entity = self.entity_design["entity_column"]
-        limitations = self._clustered_limitations(data["entity_count"], int(len(values)))
-        if absorbed:
-            limitations.insert(0, self._period_limitation("Group means are"))
-        if data["between_entities"]:
-            limitations.append(
-                f"Each {entity} belongs to one {category}, so this compares {data['entity_count']} "
-                f"{entity} values, not {len(values)} rows."
+        if series:
+            limitations = [self._period_limitation("Group means are")] + self._clustered_limitations(
+                data["entity_count"], int(len(values))
             )
+            extra = self._series_extra(data["entity_count"], len(values))
+            # Effect sizes use values with window means and time patterns
+            # removed, so a season that coincides with a segment does not
+            # make a negligible difference look large.
+            residuals = residualize(values, periods, np.column_stack([group_design(codes, count, True), nuisance]))
+            arrays = [residuals[codes == index] + float(means[index]) for index in range(count)]
+        else:
+            entity = self.entity_design["entity_column"]
+            limitations = self._clustered_limitations(data["entity_count"], int(len(values)))
+            if absorbed:
+                limitations.insert(0, self._period_limitation("Group means are"))
+            if data["between_entities"]:
+                limitations.append(
+                    f"Each {entity} belongs to one {category}, so this compares {data['entity_count']} "
+                    f"{entity} values, not {len(values)} rows."
+                )
+            extra = {
+                "entity_column": entity,
+                "entity_count": data["entity_count"],
+                "segment_fixed_within_entity": data["between_entities"],
+            }
+            arrays = [values[codes == index] for index in range(count)]
         limitations += [
             "Means are sensitive to outliers; a few very large values can drive a group difference.",
             "Association with a segment does not establish that the segment causes the difference.",
         ]
-        extra = {
-            "entity_column": entity,
-            "entity_count": data["entity_count"],
-            "segment_fixed_within_entity": data["between_entities"],
-        }
-        arrays = [values[codes == index] for index in range(count)]
+        unit = "windows" if series else "entities"
         if count == 2:
-            test = model.test(group_difference(2, 0, 1, absorbed))
+            test = model.test(_padded(group_difference(2, 0, 1, absorbed), extra_columns))
             plain = welch_independent_summary(arrays[0], arrays[1])
             if test is None or plain is None:
                 return None
@@ -1023,43 +1174,44 @@ class StatisticalValidationEngine:
                 hedges_g=plain.hedges_g,
             )
             extra.update({
-                "group_a_entities": data["group_entities"][0],
-                "group_b_entities": data["group_entities"][1],
+                f"group_a_{unit}": data["group_entities"][0],
+                f"group_b_{unit}": data["group_entities"][1],
                 "clustered_degrees_of_freedom": round(test.df_denominator, 3),
             })
-            if absorbed:
+            if absorbed and not series:
                 extra["period_grain"] = self.panel_design["grain"]
+            self._tested_pairs.append([str(numeric), str(category)])
             return self._welch_result(
                 numeric, category, kept[0], kept[1], arrays[0], arrays[1],
                 summary=summary,
-                method=(
-                    "Entity-clustered mean difference within periods (CR2, period effects removed)"
-                    if absorbed else "Entity-clustered mean difference (CR2, Bell-McCaffrey df)"
-                ),
+                method=self._group_method("two", absorbed),
                 limitations=limitations,
                 extra_estimates=extra,
                 means=(float(means[0]), float(means[1])),
             )
-        omnibus = model.test(group_equality(count, absorbed))
+        omnibus = model.test(_padded(group_equality(count, absorbed), extra_columns))
         plain = welch_anova(arrays)
         if omnibus is None or plain is None:
             return None
         index_pairs = [(left, right) for left in range(count) for right in range(left + 1, count)]
         level = 1.0 - (1.0 - 0.95) / len(index_pairs)
-        tests = [model.test(group_difference(count, left, right, absorbed)) for left, right in index_pairs]
+        tests = [
+            model.test(_padded(group_difference(count, left, right, absorbed), extra_columns))
+            for left, right in index_pairs
+        ]
         if any(test is None for test in tests):
             return None
-        adjusted = holm([test.p_value for test in tests])
+        adjusted_p = holm([test.p_value for test in tests])
         pairs = [
             PairwiseDifference(
                 left=left,
                 right=right,
                 difference=test.estimate[0],
                 p_value=test.p_value,
-                adjusted_p_value=adjusted_p,
+                adjusted_p_value=pair_p,
                 confidence_interval=test.interval(level),
             )
-            for (left, right), test, adjusted_p in zip(index_pairs, tests, adjusted)
+            for (left, right), test, pair_p in zip(index_pairs, tests, adjusted_p)
         ]
         anova = WelchAnovaResult(
             statistic=omnibus.statistic,
@@ -1073,23 +1225,48 @@ class StatisticalValidationEngine:
         comparison = GroupMeansComparison(
             anova=anova,
             p_value=omnibus.p_value,
-            method=(
-                "Entity-clustered comparison of means within periods (CR2 Wald F test, period effects removed, Holm-adjusted pairs)"
-                if absorbed else "Entity-clustered comparison of means (CR2 Wald F test, Holm-adjusted pairs)"
-            ),
+            method=self._group_method("many", absorbed),
             pairs=pairs,
         )
-        if absorbed:
+        if absorbed and not series:
             extra["period_grain"] = self.panel_design["grain"]
         limitations.append(
             f"Pairwise differences are Holm-adjusted; the gap interval is Bonferroni-simultaneous across {len(pairs)} pairs."
         )
+        self._tested_pairs.append([str(numeric), str(category)])
         return self._anova_result(
             numeric, category, list(zip(kept, arrays)), data["excluded_rows"],
             comparison=comparison,
             limitations=limitations,
             extra_estimates=extra,
-            group_entities=data["group_entities"],
+            group_entities=None if series else data["group_entities"],
+        )
+
+    def _group_method(self, kind: str, absorbed: bool) -> str:
+        if self.series_design is not None:
+            grain = _GRAIN_WORDS[self.series_design["grain"]]
+            patterns = _pattern_words(self.series_design["patterns"], short=True)
+            if kind == "two":
+                return f"Mean difference within {grain}s, {grain}-clustered (CR2; {patterns} removed)"
+            if kind == "many":
+                return (
+                    f"Comparison of means within {grain}s ({grain}-clustered CR2 Wald F test; {patterns} removed; "
+                    "Holm-adjusted pairs)"
+                )
+            return f"Comparison of rates within {grain}s ({grain}-clustered CR2 linear probability model; {patterns} removed)"
+        if kind == "two":
+            return (
+                "Entity-clustered mean difference within periods (CR2, period effects removed)"
+                if absorbed else "Entity-clustered mean difference (CR2, Bell-McCaffrey df)"
+            )
+        if kind == "many":
+            return (
+                "Entity-clustered comparison of means within periods (CR2 Wald F test, period effects removed, Holm-adjusted pairs)"
+                if absorbed else "Entity-clustered comparison of means (CR2 Wald F test, Holm-adjusted pairs)"
+            )
+        return (
+            "Entity-clustered comparison of rates within periods (CR2 linear probability model, period effects removed)"
+            if absorbed else "Entity-clustered comparison of rates (CR2 linear probability model)"
         )
 
     def _clustered_rate(
@@ -1111,14 +1288,23 @@ class StatisticalValidationEngine:
             return None
         codes = pd.Categorical(labels, categories=sized).codes.astype(int)
         count = len(sized)
-        periods = self._period_codes(frame.index)
-        periods = periods[inside] if periods is not None else None
+        series = self.series_design is not None
+        if series:
+            periods = groups
+            nuisance = full_rank(window_inputs(self.series_design, frame.index)[2][inside], periods)
+        else:
+            periods = self._period_codes(frame.index)
+            periods = periods[inside] if periods is not None else None
+            nuisance = np.zeros((len(groups), 0))
         absorbed = periods is not None
+        extra_columns = nuisance.shape[1]
         try:
-            model = ClusterRobustOLS(events, group_design(codes, count, absorbed), groups, absorb=periods)
+            model = ClusterRobustOLS(
+                events, np.column_stack([group_design(codes, count, absorbed), nuisance]), groups, absorb=periods
+            )
         except np.linalg.LinAlgError:
             return None
-        omnibus = model.test(group_equality(count, absorbed))
+        omnibus = model.test(_padded(group_equality(count, absorbed), extra_columns))
         if omnibus is None:
             return None
         plain = rate_difference_test(
@@ -1130,10 +1316,7 @@ class StatisticalValidationEngine:
         test = RateTestResult(
             statistic=omnibus.statistic if count > 2 else omnibus.statistic ** 2,
             p_value=omnibus.p_value,
-            method=(
-                "Entity-clustered comparison of rates within periods (CR2 linear probability model, period effects removed)"
-                if absorbed else "Entity-clustered comparison of rates (CR2 linear probability model)"
-            ),
+            method=self._group_method("rate", absorbed),
             cramers_v=plain.cramers_v,
             min_expected_count=plain.min_expected_count,
         )
@@ -1154,20 +1337,24 @@ class StatisticalValidationEngine:
         between = bool(pd.DataFrame({"entity": groups, "label": codes}).groupby("entity")["label"].nunique().max() == 1)
 
         def gap(top: int, bottom: int, level: float) -> Optional[tuple]:
-            result = model.test(group_difference(count, top, bottom, absorbed))
+            result = model.test(_padded(group_difference(count, top, bottom, absorbed), extra_columns))
             if result is None:
                 return None
             lower, upper = result.interval(level)
             return max(-1.0, lower), min(1.0, upper)
 
-        extra = {
-            "entity_column": self.entity_design["entity_column"],
-            "entity_count": entity_count,
-            "segment_fixed_within_entity": between,
-            "clustered_degrees_of_freedom": round(omnibus.df_denominator, 3),
-        }
-        if absorbed:
-            extra["period_grain"] = self.panel_design["grain"]
+        if series:
+            extra = self._series_extra(entity_count, len(events))
+            extra["clustered_degrees_of_freedom"] = round(omnibus.df_denominator, 3)
+        else:
+            extra = {
+                "entity_column": self.entity_design["entity_column"],
+                "entity_count": entity_count,
+                "segment_fixed_within_entity": between,
+                "clustered_degrees_of_freedom": round(omnibus.df_denominator, 3),
+            }
+            if absorbed:
+                extra["period_grain"] = self.panel_design["grain"]
         return {"test": test, "rates": rates, "effective": effective, "extra": extra, "gap": gap}
 
     def _shared_assignment(self, column: Any) -> Optional[str]:
@@ -1217,10 +1404,46 @@ class StatisticalValidationEngine:
         self._shared_cache[column] = found
         return found
 
+    def _side_by_side(self, column: Any) -> bool:
+        """Groups that appear together at the same dates are left to the segment-over-time comparison.
+
+        That comparison takes differences between groups on the same date,
+        which removes every shock of that date exactly; testing the same pair
+        here as well would report the same question twice with two p-values.
+        """
+        if self.series_design is None:
+            return False
+        if column in self._side_cache:
+            return self._side_cache[column]
+        from .segment_time_engine import MAX_LEVELS as SEGMENT_TIME_LEVELS
+
+        frame = pd.DataFrame({"value": self.df[column], "point": self.series_design["points"]}).dropna()
+        result = False
+        if not frame.empty and frame["value"].nunique() <= SEGMENT_TIME_LEVELS:
+            shared = frame.groupby("point")["value"].transform("nunique") >= 2
+            result = bool(shared.mean() >= 0.5)
+        if result:
+            self._shared_notes[str(column)] = (
+                f"{column} was compared in the segment comparison over time instead: its groups appear side by "
+                f"side on the same dates, and that method compares them date by date."
+            )
+        self._side_cache[column] = result
+        return result
+
     def _period_codes(self, index: pd.Index) -> Optional[np.ndarray]:
         return None if self._periods is None else self._periods.loc[index].to_numpy()
 
-    def _period_limitation(self, subject: str) -> str:
+    def _period_limitation(self, subject: str, pooled: Optional[float] = None) -> str:
+        if self.series_design is not None:
+            grain = _GRAIN_WORDS[self.series_design["grain"]]
+            text = (
+                f"{subject} compared within the same {grain}, after removing "
+                f"{_pattern_words(self.series_design['patterns'])}: patterns that move with time cannot create "
+                "the result."
+            )
+            if pooled is not None:
+                text += f" Without these adjustments the correlation would read r={pooled:.2f}."
+            return text
         grain = _GRAIN_WORDS[self.panel_design["grain"]]
         return (
             f"{subject} compared within the same {grain}: a rise or fall that every "
@@ -1245,6 +1468,8 @@ class StatisticalValidationEngine:
         self,
         temporal_columns: List[str],
         entity_design: Optional[Mapping[str, Any]] = None,
+        *,
+        series_too_short: bool = False,
     ) -> Dict[str, Any]:
         notes = [
             "A temporal field does not itself prove autocorrelation; this is a conservative eligibility rule.",
@@ -1257,6 +1482,11 @@ class StatisticalValidationEngine:
                 "Data that follow several entities over time (players, stores, patients) are tested with "
                 "entity-clustered methods; no column here repeats an entity."
             )
+            notes.append(
+                f"A single dated series is tested within contiguous time windows, which needs at least "
+                f"{MIN_WINDOWS} windows (weeks, months, quarters or years) of four or more time points each; "
+                "this history is shorter or too irregular."
+            )
         else:
             notes.append(
                 f"Rows repeat the same {entity_design['entity_column']}, but different "
@@ -1267,6 +1497,7 @@ class StatisticalValidationEngine:
             "status": "inference_withheld",
             "inference_status": "withheld",
             "reason": "temporal_design_unverified",
+            "series_too_short": bool(series_too_short),
             "temporal_columns": temporal_columns,
             "alpha": self.alpha,
             "correction": None,
@@ -1274,6 +1505,11 @@ class StatisticalValidationEngine:
             "displayed_test_count": 0,
             "significant_test_count": None,
             "summary": (
+                "Inferential validation withheld: the rows form one series over time, and the history is too "
+                f"short to compare rows within at least {MIN_WINDOWS} time windows. Ordinary Pearson/Welch "
+                "p-values and confidence intervals are not reported, because neighbouring rows are not "
+                "independent. Descriptive calculations remain available; significance is not assessed."
+            ) if series_too_short else (
                 "Inferential validation withheld: temporal fields are present, "
                 "but independence of observations and the time-series design "
                 "have not been established. Ordinary Pearson/Welch p-values "
@@ -1285,6 +1521,35 @@ class StatisticalValidationEngine:
         }
 
     def _design_notes(self, design: Optional[Mapping[str, Any]]) -> List[str]:
+        if self.series_design is not None:
+            series = self.series_design
+            grain = _GRAIN_WORDS[series["grain"]]
+            return [
+                (
+                    f"Rows run over time ({series['time_column']}, {series['resolution']} data) and no column repeats "
+                    f"an entity, so the rows form one series. Neighbouring rows are not independent, and trends or "
+                    "seasons move many columns together, so ordinary tests would report false discoveries."
+                ),
+                (
+                    f"Each test compares rows within the same {grain} ({series['usable_windows']} {grain}s with a "
+                    f"median of {series['median_points_per_window']:g} time points), after removing "
+                    f"{_pattern_words(series['patterns'])}. Errors are clustered by {grain} (CR2 with "
+                    "Bell-McCaffrey degrees of freedom), so the "
+                    f"{grain}s, not the rows, are the evidence."
+                ),
+                (
+                    f"The {grain} is the longest window that still gives at least 12 windows (at least {MIN_WINDOWS}); "
+                    "longer windows make the windows closer to independent, more windows make tests more precise."
+                ),
+                (
+                    "Two groups are compared with a clustered t-test, three or more with a clustered Wald F test and "
+                    "Holm-adjusted pairs, Yes/No outcomes with a clustered linear probability model; correlations "
+                    "are partial correlations after the same adjustments."
+                ),
+                "A column that only changes from one window to the next cannot be separated from time and is not tested.",
+            ] + ([
+                f"{series['rows_without_time']} rows without a usable {series['time_column']} were left out of the tests."
+            ] if series["rows_without_time"] else [])
         if design is None:
             return [
                 "The sampling design and independence of observations have not been verified automatically; these tests are conditional on their assumptions.",
@@ -1439,7 +1704,26 @@ def _period_demean(values: np.ndarray, periods: np.ndarray) -> np.ndarray:
 def _design_summary(
     design: Optional[Mapping[str, Any]],
     panel: Optional[Mapping[str, Any]] = None,
+    series: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
+    if series is not None:
+        return {
+            "unit": "time_window",
+            "clustered": True,
+            "time_column": series["time_column"],
+            "resolution": series["resolution"],
+            "window_grain": series["grain"],
+            "windows": int(series["windows"]),
+            "usable_windows": int(series["usable_windows"]),
+            "median_points_per_window": float(series["median_points_per_window"]),
+            "removed_patterns": list(series["patterns"]),
+            "rows_without_time": int(series["rows_without_time"]),
+            "method": (
+                "Window fixed effects with trend, season and weekday terms; CR2 errors clustered by window, "
+                "Bell-McCaffrey degrees of freedom"
+            ),
+            "min_windows": MIN_WINDOWS,
+        }
     if design is None:
         return {"unit": "row", "clustered": False}
     summary = {
@@ -1468,6 +1752,29 @@ def _design_summary(
             "method": summary["method"] + "; one fixed effect per period",
         })
     return summary
+
+
+_PATTERN_WORDS = {
+    "trend": ("the trend", "trend"),
+    "yearly season": ("the yearly season", "season"),
+    "day of week": ("the day-of-week rhythm", "weekday"),
+}
+
+
+def _pattern_words(patterns: List[str], short: bool = False) -> str:
+    words = [_PATTERN_WORDS[item][1 if short else 0] for item in patterns if item in _PATTERN_WORDS]
+    if not words:
+        return "window means"
+    if len(words) == 1:
+        return words[0]
+    return ", ".join(words[:-1]) + (" and " if not short else ", ") + words[-1]
+
+
+def _padded(contrast: np.ndarray, extra_columns: int) -> np.ndarray:
+    """Extend a contrast with zeros for trailing nuisance columns."""
+    if extra_columns == 0:
+        return contrast
+    return np.column_stack([contrast, np.zeros((contrast.shape[0], extra_columns))])
 
 
 def _safe_correlation(left: pd.Series, right: pd.Series) -> Optional[float]:
