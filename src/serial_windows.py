@@ -102,6 +102,25 @@ def series_windows(dataframe: pd.DataFrame, time_column: Any) -> Optional[Dict[s
     }
 
 
+def series_shortfall(dataframe: pd.DataFrame, time_column: Any) -> str:
+    """Why a dated table has no window design: ``"coarse"`` time points or a ``"short"`` history.
+
+    One row per year (or a bare year number) can never put several points
+    in one window, however long the history is; a daily or monthly table
+    simply needs more of it.
+    """
+    times = _times(dataframe[time_column])
+    if times is None:
+        return "coarse"
+    dated = times.dropna()
+    distinct = np.sort(dated.unique())
+    if len(distinct) >= 2:
+        gaps = np.diff(distinct).astype("timedelta64[s]").astype(float) / 86_400.0
+        if float(np.median(gaps)) > 120:
+            return "coarse"
+    return "short"
+
+
 def window_inputs(design: Dict[str, Any], index: pd.Index) -> tuple:
     """Rows of ``index`` that have a window, their window codes and raw nuisance columns."""
     codes = design["codes"].loc[index].to_numpy()
@@ -216,13 +235,13 @@ def _nuisance(times: pd.Series, resolution: str, grain: str, windows: np.ndarray
             for value in range(2, 13):
                 columns.append((month == value).astype(float))
         else:
-            fraction = (times.dt.dayofyear.to_numpy() - 1) / 365.25
+            fraction = (times.dt.day_of_year.to_numpy() - 1) / 365.25
             for harmonic in range(1, _YEARLY_HARMONICS + 1):
                 columns.append(np.sin(2 * np.pi * harmonic * fraction))
                 columns.append(np.cos(2 * np.pi * harmonic * fraction))
         patterns.append("yearly season")
     if resolution in {"sub-daily", "daily"} and grain != "day":
-        weekday = times.dt.dayofweek.to_numpy()
+        weekday = times.dt.day_of_week.to_numpy()
         if len(np.unique(weekday)) > 1:
             for value in range(1, 7):
                 columns.append((weekday == value).astype(float))

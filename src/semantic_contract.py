@@ -87,6 +87,28 @@ def _near_unique_category(role: str, profile: Mapping[str, Any]) -> bool:
     )
 
 
+def _proposed_time_axis(dataframe: pd.DataFrame, profiles: Mapping[Any, Mapping[str, Any]]) -> Any:
+    """The first column holding real dates, else the first temporal column (such as a year).
+
+    A table with both ``date_game`` and ``year_id`` is a dated history; the
+    year is a coarser label of the same axis.
+    """
+    candidates = [
+        (position, column)
+        for position, column in enumerate(dataframe.columns)
+        if profiles[column].get("role") == "temporal"
+    ]
+    if not candidates:
+        return None
+    return min(
+        candidates,
+        key=lambda item: (
+            not profiles[item[1]].get("is_temporal"),
+            item[0],
+        ),
+    )[1]
+
+
 def infer_semantic_contract(
     dataframe: pd.DataFrame,
     *,
@@ -101,13 +123,12 @@ def infer_semantic_contract(
         )
 
     profiles = profile_dataframe_columns(dataframe)
-    time_selected = False
+    time_axis = _proposed_time_axis(dataframe, profiles)
     columns = []
     for column in dataframe.columns:
         profile = profiles[column]
         role = str(profile["role"])
-        is_time = role == "temporal" and not time_selected
-        time_selected = time_selected or is_time
+        is_time = time_axis is not None and column == time_axis
         columns.append({
             "name": str(column),
             "role": role,

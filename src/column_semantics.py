@@ -58,6 +58,39 @@ def is_temporal_name(column: Any) -> bool:
     return bool(column_terms(column) & _TEMPORAL_TERMS)
 
 
+_YEAR_RANGE = (1800, 2100)
+_CLOCK_ONLY = re.compile(r"^\s*\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:[ap]\.?m\.?)?\s*$", re.IGNORECASE)
+
+
+def _named_values_are_time(series: pd.Series, numeric_values: Optional[pd.Series], is_integer_like: bool) -> bool:
+    """Whether a column whose *name* suggests time really holds calendar points.
+
+    Names such as ``day``, ``month`` or ``time`` also label weekday names
+    (Thur, Fri), meal times (Lunch, Dinner), durations ("15 min") or the
+    month of the year as 1-12.  Those are categories or measures, not a time
+    axis: treating them as one makes every later step look for a history
+    that is not there.  A named column is a time axis only when its values
+    are calendar years or parse as dates in a plausible range.
+    """
+    if numeric_values is not None:
+        if not is_integer_like or numeric_values.empty:
+            return False
+        low, high = _YEAR_RANGE
+        return bool(numeric_values.between(low, high).all())
+    sample = series.dropna().astype(str).head(200)
+    if sample.empty or sample.str.match(_CLOCK_ONLY).mean() >= 0.5:
+        return False
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        parsed = pd.to_datetime(sample, errors="coerce")
+    if parsed.notna().mean() < 0.9:
+        return False
+    years = parsed.dropna().dt.year
+    return bool(years.between(*_YEAR_RANGE).all())
+
+
 def is_identifier_name(column: Any) -> bool:
     """Recognize names that identify rows or entities rather than measures."""
     terms = column_terms(column)
@@ -90,8 +123,11 @@ def profile_dataframe_columns(
         series = dataframe[column]
         non_missing_count = int(series.notna().sum())
         unique_count = int(series.nunique(dropna=True))
-        is_numeric = bool(is_numeric_dtype(series.dtype)) and not bool(
-            pd.api.types.is_complex_dtype(series.dtype)
+        # True/False flags are two-level categories, not numbers.
+        is_numeric = (
+            bool(is_numeric_dtype(series.dtype))
+            and not bool(pd.api.types.is_complex_dtype(series.dtype))
+            and not bool(pd.api.types.is_bool_dtype(series.dtype))
         )
         is_temporal = bool(is_datetime64_any_dtype(series.dtype))
         if not is_temporal and not is_numeric and non_missing_count:
@@ -130,11 +166,18 @@ def profile_dataframe_columns(
             is_integer_like
             and unique_count > 1
             and non_missing_count > 0
-            and (unique_count <= 20 or unique_count / non_missing_count <= 0.02)
+            and (
+                unique_count <= 20
+                or (unique_count <= 50 and unique_count / non_missing_count <= 0.02)
+            )
         )
         terms = column_terms(column)
+        named_time = False
+        if not is_temporal and is_temporal_name(column) and non_missing_count:
+            named_time = _named_values_are_time(series, numeric_values, is_integer_like)
+            is_temporal = named_time and not is_numeric
 
-        if is_temporal or is_temporal_name(column):
+        if is_temporal or named_time:
             role = "temporal"
         elif is_identifier_name(column):
             role = "identifier"

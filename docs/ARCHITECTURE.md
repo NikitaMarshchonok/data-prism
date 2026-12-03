@@ -85,7 +85,14 @@ two-period inference, drift profiling, and predictive feature preparation use
 that assignment instead of treating every numeric dtype as a measured
 quantity. This prevents row numbers and integer category codes from entering
 correlations, mean comparisons, anomaly models, or regression features merely
-because pandas stores them as numbers. In the single-dataset VibeDash flow,
+because pandas stores them as numbers. True/False columns are categories. A
+name such as `day`, `month` or `time` makes a column temporal only when its
+values are calendar years (1800-2100) or parse as dates in that range;
+weekday names, meal times, durations such as "15 min" and month numbers 1-12
+are categories or measures. Integers with at most 20 values, or at most 50
+values that cover under 2% of rows, are categories. When a table has both a
+date and a year column, the semantic contract proposes the date as the time
+axis. In the single-dataset VibeDash flow,
 `src/semantic_contract.py` overlays the user-confirmed role and unit onto fresh
 aggregate profiles before dashboard specification, evidence findings,
 statistical validation, anomaly/segment analysis, charts, and audit tables.
@@ -338,8 +345,12 @@ Rows of one player, patient or store share whatever makes that entity
 different, so they are not independent observations. Before any test, the
 engine looks for a column that repeats entities (identifier role, an entity
 name such as player/patient/store/customer, or a text column with more
-repeating labels than the segment limit). Players nested in clubs are
-clustered by club when there are enough clubs. The report carries
+repeating labels than the segment limit, or, next to a time column, a
+category with at least 8 values that holds exactly one row per value and time
+point, such as countries in a yearly panel). Columns named after the calendar
+are never entities. A candidate with fewer than 8 values gives way to one with
+enough (a two-league column does not hide the team column). Players nested in
+clubs are clustered by club when there are enough clubs. The report carries
 `design.entity_column`, the entity count and why the column was chosen;
 `analysis_context["entity_column"]` overrides the choice.
 
@@ -350,7 +361,13 @@ With an entity column every test is clustered by it:
   Satterthwaite degrees of freedom, which shrink when only a few entities sit
   in one group (Imbens and Kolesar 2016); three or more groups use a Wald F
   test whose denominator degrees of freedom match the moments of the CR2
-  covariance to a Wishart distribution (after Pustejovsky and Tipton 2018);
+  covariance to a Wishart distribution (after Pustejovsky and Tipton 2018).
+  When a rare group sits in a few clusters, that test can have under 4
+  degrees of freedom (or none) and miss a clear difference between common
+  groups; the overall p-value is then Bonferroni over the pairwise contrasts.
+  The switch depends only on the design, so it keeps the error rate. Groups
+  seen in fewer than 3 clusters are left out and listed, and an adjusted mean
+  outside the observed values is shown at the boundary and flagged;
 - two-level outcomes use the same model on 0/1 values; when both the outcome
   and the segment are fixed per entity, the exact or chi-square table test runs
   on one row per entity;
@@ -406,7 +423,9 @@ window design and the statistical engine tests within it:
 - the time axis is cut into contiguous windows. The window is the longest of
   week, month, quarter and year (day for timestamped records) that still gives
   at least 12 windows with four or more time points, and at least 8 are
-  required; shorter histories are withheld;
+  required; shorter histories are withheld, and the report says whether the
+  history is short (`series_shortfall="short"`) or the time points are a year
+  or longer apart (`"coarse"`), which no amount of history fixes;
 - one fixed effect per window is absorbed, and a cubic trend, the yearly
   season (month-of-year terms for monthly data, three yearly harmonics
   otherwise) and day-of-week terms enter as nuisance columns, reduced to full
@@ -429,8 +448,10 @@ window design and the statistical engine tests within it:
 
 `group_quality.evaluate_single_series` checks false alarms on daily series
 with AR 0.8 noise, independent random walks, promotions placed on weekends or
-in high-season campaigns, weekly and monthly series, and daily stock-out
-rates, and detection of a visitor-to-revenue link and a promotion lift.
+in high-season campaigns, weekly and monthly series, daily stock-out rates and
+seasonal weather kinds with rare snow and fog spells, and detection of a
+visitor-to-revenue link, a promotion lift and a rain effect next to those rare
+kinds.
 Hour-of-day patterns in timestamped records and dependence lasting longer
 than a window are not modelled.
 
@@ -604,6 +625,26 @@ Scaling to multiple instances requires:
 - structured logs, metrics, traces, and external alert delivery.
 
 ## Analytical quality boundary
+
+### Columns that move in lockstep
+
+Two columns whose correlation is 0.995 or more are almost never two different
+measurements: one is a copy, a unit conversion, a fixed share or a total built
+from the other. The correlation is still computed for audit, but it carries
+`structural_dependency.kind="near_identical"`, its interpretation says so, and
+the decision brief does not promote it.
+
+### Real-data check
+
+`tests/test_real_data_fixes.py` rebuilds, as small synthetic tables, each
+problem found by running the full upload path on 23 public tables (seaborn,
+plotly and UCI samples): bool columns, calendar words that are not dates, a
+file without a header row, year and month in separate columns (read as one
+`Date`, reported as `derived_date`), a league column chosen as the entity,
+scores read as categories, yearly data reported as a short history, rare
+weather kinds hiding a clear difference, and near-identical columns reported
+as a finding. The table reader treats a first row of numbers only (other than
+increasing years) as data and names the columns Column 1, Column 2, ...
 
 ### Observed arithmetic provenance
 

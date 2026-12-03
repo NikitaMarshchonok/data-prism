@@ -52,7 +52,7 @@ class StatisticalValidationEngineTests(unittest.TestCase):
 
     def test_correlation_reports_fisher_confidence_interval(self):
         x = np.linspace(0, 20, 80)
-        y = 4 * x + np.sin(x)
+        y = 4 * x + np.random.default_rng(3).normal(0, 8, 80)
         data = pd.DataFrame({"feature_a": x, "feature_b": y})
 
         report = StatisticalValidationEngine(data).analyze()
