@@ -455,6 +455,88 @@ kinds.
 Hour-of-day patterns in timestamped records and dependence lasting longer
 than a window are not modelled.
 
+### Did a change work?
+
+"Did the promotion from 1 May work in stores North and South?", "Сработала
+ли акция с 01.05.2025?", "Did the 1989 law reduce sales in state 3?" ask for
+the effect of a dated change, not for a pattern. `vibedash/change_effect_engine.py`
+answers them; the estimators live in `src/change_effect.py`.
+
+- **What changed and when.** The date is read from the question (ISO,
+  `dd.mm.yyyy`, slash dates read day-first in Russian text, "1 March 2025",
+  "March 1, 2025", "May 2024", or a bare year after since/after/in/с/после/в)
+  together with a change word. Units named in the question become the changed
+  units: text labels match as whole words, and a number counts only after the
+  column name ("state 3"), so a year or an amount is never read as a unit.
+  Without a date, a two-level on/off column (yes/no, 0/1, before/after, …)
+  that switches on once per unit and stays on gives each unit its own start
+  (staggered adoption); units on from their first row have no "before" and
+  are left out, and a column that toggles back and forth is not a change. An
+  on/off column is only used when the question is about a change or names
+  the column.
+- **Periods.** Rows are aggregated to day, week, month or year (at most 400
+  periods; integer years 1800-2100 become yearly dates), summing counts and
+  amounts and averaging other measures. Partly observed edge periods are
+  dropped (not when rows are already a period apart, such as yearly records), and
+  a period containing the change date is left out of both sides.
+- **With comparison units** (at least two units without the change): the
+  imputation estimator of Borusyak, Jaravel and Spiess (2024). Unit and period
+  effects are fitted only on cells without the change, the untreated outcome
+  of each changed cell is imputed from them, and the effect is the mean gap
+  over at most 56 days / 26 weeks / 12 months / 12 years after each start.
+  Already-treated units are never used as controls, so staggered starts with
+  effects that grow over time are not biased the way the two-way fixed-effects
+  regression is. The p-value is randomization inference: the start schedule is
+  reassigned across units (all assignments when there are at most 5,000,
+  otherwise 999 random ones), ranking the effect divided by the changed
+  units' pre-period residual spread (large panels get fewer random
+  reassignments, never fewer than 199, so one test refits at most about
+  20 million unit-period cells). The smallest attainable p is reported; when
+  it exceeds alpha (for example one changed unit among 10) the verdict is
+  `too_few_units` instead of a non-significant result that could never have
+  been significant. The interval is the effect ± the 95th percentile of the
+  placebo effects.
+- **Parallel trends.** The same test is run with the change moved 14 days /
+  4 weeks / 3 months / 3 years earlier, using only data before the real
+  change. A significant pseudo-effect (p ≤ 0.05) at least a quarter of the
+  estimated effect gives `pretrend_violation`: no effect is claimed, and the
+  person is told to pick comparison units that moved alike before.
+- **Without comparison units** (everything changed together): the level of
+  the series over `w` periods after the change is compared with the `w`
+  before (`w` from 28 days / 8 weeks / 6 months / 3 years down to 7 / 4 / 3 / 2
+  until there are enough reference dates). The same jump measured at every
+  other date gives the usual drift and spread; with a year of history before
+  the change, the same period a year earlier is subtracted first, removing the
+  yearly season. The p-value uses a t reference with
+  `placebo dates // w - 1` degrees of freedom, because overlapping placebo
+  windows are not independent. The report says plainly that anything else
+  that happened on the same date is mixed into this estimate.
+- **Several measures** (up to three, the question's focus first) are corrected
+  with Benjamini-Hochberg. The decision brief always puts the answer first,
+  whatever it is: an effect, no detectable effect with its interval and the
+  smallest effect the data could detect, or why it cannot be told.
+
+`vibedash/change_effect_quality.py` (`evaluate_change_effect`) runs the whole
+engine on tables with known truth. At 200 seeds: false alarms 3% (5 of 20
+stores named, shared market trend), 6% (on/off column, five start dates),
+2.5% (one of 39 states, yearly) and 4% (one daily series with trend, seasons
+and AR noise); detection 99% (+5% in five stores), 92% (−20% in one state)
+and 98.5% (+13% jump in one series); stores already pulling ahead before the
+change are never reported as an effect; with three start dates and an effect
+that grows each day the mean estimate is within 3% of the truth. The naive
+alternatives score 26% / 14% / 58% / 38% false alarms (t-test after vs before),
+100% on drifting stores (no parallel-trends check) and 31% bias (two-way fixed
+effects).
+
+On the California tobacco law (Proposition 99, 1989; 38 other states,
+1970-2000) the engine estimates −27.4 packs per person per year over
+1989-2000 (−31%), the same order as the synthetic-control gap of Abadie,
+Diamond and Hainmueller (2010), with p = 0.10: with one changed
+state, randomization inference needs it to be the most extreme of about 20
+states to reach 0.05, and California is the 4th. Synthetic-control weighting,
+which reaches p ≈ 0.03 on this case, is not implemented; nor are covariates,
+anticipation periods or effects that switch off again.
+
 ## Drift-monitoring flow
 
 ```mermaid

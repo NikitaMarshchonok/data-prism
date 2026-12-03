@@ -82,6 +82,14 @@ def check_file(path: Path, prompt: str = "Analyze the data") -> Dict[str, Any]:
         }
         temporal = dashboard.get("temporal_analysis") or {}
         summary["trends"] = {"status": temporal.get("status"), "time_column": temporal.get("time_column")}
+        change = dashboard.get("change_effect") or {}
+        if change.get("status") != "not_requested":
+            summary["change_effect"] = {
+                "status": change.get("status"),
+                "design": change.get("design"),
+                "summary": change.get("summary"),
+                "verdicts": [item.get("verdict") for item in change.get("results") or []],
+            }
         summary["priorities"] = [item["title"] for item in (dashboard.get("decision_brief") or {}).get("priorities", [])]
     except Exception as error:  # the point of the check is to surface every failure
         summary["error"] = f"{type(error).__name__}: {error}"
@@ -93,13 +101,14 @@ def check_file(path: Path, prompt: str = "Analyze the data") -> Dict[str, Any]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Check how the engine reads and analyses real tables.")
     parser.add_argument("files", nargs="+", type=Path, help="CSV, TSV, Excel or Parquet files.")
+    parser.add_argument("--prompt", default="Analyze the data", help="Question asked of every file.")
     parser.add_argument("--output", type=Path, help="Optional path for the JSON report.")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    results = [check_file(path.expanduser()) for path in args.files]
+    results = [check_file(path.expanduser(), args.prompt) for path in args.files]
     rendered = json.dumps(results, indent=2, ensure_ascii=False, default=str) + "\n"
     print(rendered, end="")
     if args.output:

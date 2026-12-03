@@ -125,10 +125,16 @@ def _panel_unit(
     profile: Mapping[str, Any],
     time_column: Any,
 ) -> Optional[Dict[str, Any]]:
-    """A category observed once per time point next to its other values: the unit of a panel."""
-    if profile.get("role") not in {"category", "identifier"} or is_temporal_name(column):
-        return None
+    """A category observed once per time point next to its other values: the unit of a panel.
+
+    Whole-number codes (state 1-39) count too: a measure never takes the same
+    value at most time points while also never repeating within one.
+    """
+    role = profile.get("role")
     series = dataframe[column]
+    numeric_code = role == "measure" and pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series) and _integer_like(series)
+    if (role not in {"category", "identifier"} and not numeric_code) or is_temporal_name(column):
+        return None
     if pd.api.types.is_float_dtype(series) and not _integer_like(series):
         return None
     pairs = pd.DataFrame({"unit": series, "time": dataframe[time_column]}).dropna()

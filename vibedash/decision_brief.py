@@ -220,12 +220,19 @@ def build_decision_brief(
         )
         existing_categories.add(category)
 
+    change_priority = _change_effect_priority(dashboard_data.get("change_effect") or {})
+    if change_priority is not None:
+        # The person asked whether a change worked: that answer comes first,
+        # whatever it is (an effect, no effect, or why it cannot be told).
+        priorities.insert(0, change_priority)
+
     if focused:
         # Global safety warnings remain visible. Task findings precede the
         # dataset-wide anomaly ranking, which has no task-specific fit.
         # Time-series findings have already passed the task-relevance filter.
         priorities.sort(key=lambda item: (
-            -1 if item["category"] in TEMPORAL_CATEGORIES or item["category"] == "segment-gap"
+            -2 if item["category"] == "change-effect"
+            else -1 if item["category"] in TEMPORAL_CATEGORIES or item["category"] == "segment-gap"
             else 0 if item["category"] in {"assumption-review", "data-readiness", "evidence-limitation", "evidence-structural-dependency"}
             else 2 if item["category"] == "anomaly-review" else 1
         ))
@@ -256,6 +263,80 @@ def build_decision_brief(
         "guardrail": (
             "Confirm business definitions, source-system accuracy, and decision costs with a domain owner."
         ),
+    }
+
+
+def _change_effect_priority(change: Mapping[str, Any]) -> Dict[str, Any] | None:
+    """The answer to "did the change work?" for the first evaluated measure."""
+    if change.get("status") != "ok" or not change.get("results"):
+        return None
+    item = change["results"][0]
+    request = change.get("request") or {}
+    measure = str(item.get("measure"))
+    verdict = str(item.get("verdict"))
+    grain = change.get("grain") or "period"
+    shown = {"year": 4, "month": 7}.get(grain, 10)
+    date, last = (str(value)[:shown] if value else None for value in (request.get("date"), request.get("last_date")))
+    when = f" of {date}" if date and last in (None, date) else (f" from {date} to {last}" if date else "")
+    who = ""
+    changed = item.get("changed_units") or []
+    if changed:
+        who = f" in {', '.join(changed[:3])}" + (f" and {len(changed) - 3} more" if len(changed) > 3 else "")
+    relative = item.get("relative_effect")
+    share = f" ({float(relative):+.1%})" if isinstance(relative, (int, float)) else ""
+    effect = float(item.get("effect") or 0.0)
+    per = (
+        f"per {request.get('unit_column') or 'unit'} per {grain}" if item.get("design") == "comparison_units"
+        else f"per {grain} ({'total' if item.get('aggregation') == 'sum' else 'average'})"
+    )
+    titles = {
+        "increase": f"The change{when} raised {measure}{who} by {_number(abs(effect))}{share} {per}",
+        "decrease": f"The change{when} lowered {measure}{who} by {_number(abs(effect))}{share} {per}",
+        "no_detectable_effect": f"No detectable effect of the change{when} on {measure}",
+        "pretrend_violation": f"Cannot tell whether the change{when} worked: {measure} was already drifting before it",
+        "too_few_units": f"Too few comparison units to tell whether the change{when} worked",
+        "too_short": f"Too little history to tell whether the change{when} worked",
+    }
+    interval = item.get("interval") or [None, None]
+    evidence = [
+        f"Estimated effect: {_number(effect)}{share} {per}",
+        f"Interval: [{_number(interval[0])}, {_number(interval[1])}] ({item.get('interval_kind')})",
+        f"p-value: {_probability(item.get('adjusted_p_value', item.get('p_value')))}; method: {item.get('method')}",
+    ]
+    pretrend = item.get("pretrend")
+    if isinstance(pretrend, Mapping):
+        evidence.append(
+            f"Parallel-trends check ({pretrend.get('leads')} periods before the change): gap {_number(pretrend.get('effect'))}, "
+            f"p={_probability(pretrend.get('p_value'))}"
+        )
+    if item.get("design") == "comparison_units":
+        risk = (
+            f"Compared with {item.get('control_units')} unit(s) without the change; if the changed units were picked because "
+            "they were unusual, or something else changed only for them, the estimate is biased."
+        )
+    else:
+        risk = "No unit kept the old way: anything else that happened on the same date is mixed into this estimate."
+    actions = {
+        "increase": "Keep the change and consider extending it; confirm on the next periods that the effect holds.",
+        "decrease": "Review the change: it is associated with a reliable drop; consider rolling it back or testing a variant.",
+        "no_detectable_effect": (
+            f"Do not count on this change: with this data, effects smaller than about ±{_number(item.get('detectable_effect'))} "
+            "cannot be told from chance. To detect smaller ones, run it longer or on more units, ideally picked at random."
+        ),
+        "pretrend_violation": "Choose comparison units that moved like the changed ones before the change, or run a randomized test.",
+        "too_few_units": "Add more comparison units (stores, regions) or more changed units; with this few, no result can be significant.",
+        "too_short": "Collect more periods before and after the change.",
+    }
+    return {
+        "category": "change-effect",
+        "title": titles.get(verdict, f"Effect of the change on {measure}"),
+        "finding": str(change.get("summary") or ""),
+        "evidence": evidence,
+        "risk": risk,
+        "action": actions.get(verdict, "Review the estimate with a domain owner."),
+        "confidence": "high" if verdict in {"increase", "decrease"} and item.get("design") == "comparison_units" else "medium" if verdict in {"increase", "decrease"} else "exploratory",
+        "source": "change_effect",
+        "columns": [measure],
     }
 
 

@@ -30,6 +30,7 @@ from .spec import VizSpec, Metric, Chart, Filter
 from .insight_engine import EvidenceBasedInsightEngine
 from .statistical_engine import StatisticalValidationEngine
 from .temporal_engine import TemporalAnalysisEngine
+from .change_effect_engine import ChangeEffectEngine
 from .driver_analysis import DriverAnalysisEngine
 from .segment_time_engine import SegmentTimeEngine
 from .anomaly_segmentation_engine import AnomalySegmentationEngine
@@ -192,6 +193,7 @@ def generate_dashboard_data(
             "temporal_analysis": TemporalAnalysisEngine(empty_df).analyze(),
             "driver_analysis": DriverAnalysisEngine(empty_df, {}).analyze(),
             "segment_analysis": SegmentTimeEngine(empty_df, {}).analyze(),
+            "change_effect": ChangeEffectEngine(empty_df, prompt=prompt).analyze(),
             "pattern_analysis": AnomalySegmentationEngine(empty_df).analyze(),
             "readiness": readiness,
             "df_shape": (0, 0) if df is None else df.shape,
@@ -277,6 +279,12 @@ def generate_dashboard_data(
         analysis_context=analysis_context,
         statistical_validation=statistical_validation,
     ).analyze()
+    change_effect = ChangeEffectEngine(
+        filtered_df,
+        prompt=prompt,
+        column_profiles=column_profiles,
+        analysis_context=analysis_context,
+    ).analyze()
     pattern_analysis = AnomalySegmentationEngine(
         filtered_df,
         column_profiles=column_profiles,
@@ -293,6 +301,7 @@ def generate_dashboard_data(
         "temporal_analysis": temporal_analysis,
         "driver_analysis": driver_analysis,
         "segment_analysis": segment_analysis,
+        "change_effect": change_effect,
         "pattern_analysis": pattern_analysis,
         "readiness": readiness,
         "df_shape": filtered_df.shape,

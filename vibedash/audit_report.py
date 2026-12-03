@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .plain_language import (
+    explain_change_effect,
+    explain_change_effect_result,
     explain_check,
     explain_driver,
     explain_drivers,
@@ -334,6 +336,54 @@ def _temporal_section(temporal: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _change_effect_section(change: Mapping[str, Any]) -> dict[str, Any]:
+    """The answer to "did the change work?" when the question asked it."""
+    status = clean_text(change.get("status"), maximum=40)
+    request = _mapping(change.get("request"))
+    results = []
+    for item in _sequence(change.get("results")):
+        item = _mapping(item)
+        interval = _sequence(item.get("interval"))
+        pretrend = _mapping(item.get("pretrend"))
+        details = [
+            clean_text(item.get("method"), maximum=MAX_TEXT_LENGTH),
+            clean_text(
+                f"Effect {_number_text(item.get('effect'), signed=True)} "
+                + (f"per {request.get('unit_column') or 'unit'} per {change.get('grain') or 'period'}"
+                   if item.get("design") == "comparison_units"
+                   else f"per {change.get('grain') or 'period'} ({'total' if item.get('aggregation') == 'sum' else 'average'})")
+                + f" (baseline {_number_text(item.get('baseline'))}); 95% interval "
+                f"[{_number_text(interval[0] if len(interval) == 2 else None)}, {_number_text(interval[1] if len(interval) == 2 else None)}]"
+                f" ({item.get('interval_kind')}); p {_format_p_value(item.get('p_value'))}, adjusted p "
+                f"{_format_p_value(item.get('adjusted_p_value'))}."
+            ),
+            clean_text(
+                f"{item.get('periods_before')} periods before and {item.get('periods_after')} after the change; "
+                f"{len(_sequence(item.get('changed_units'))) or 'all'} changed unit(s), {item.get('control_units')} comparison unit(s)."
+            ),
+        ]
+        if pretrend:
+            details.append(clean_text(
+                f"Parallel-trends check over {pretrend.get('leads')} periods before the change: gap "
+                f"{_number_text(pretrend.get('effect'), signed=True)}, p {_format_p_value(pretrend.get('p_value'))}."
+            ))
+        results.append({
+            "plain": explain_change_effect_result(item, request, change.get("grain")),
+            "measure": clean_text(item.get("measure"), maximum=MAX_LABEL_LENGTH),
+            "verdict": clean_text(item.get("verdict"), maximum=40),
+            "significant": item.get("significant") is True,
+            "details": details,
+        })
+    return {
+        "shown": status in {"ok", "insufficient_data"},
+        "plain": explain_change_effect(change),
+        "summary": clean_text(change.get("summary")),
+        "design": clean_text(change.get("design"), maximum=40),
+        "results": results,
+        "methodology_notes": _text_list(change.get("notes"), MAX_NOTES),
+    }
+
+
 def _driver_section(drivers: Mapping[str, Any]) -> dict[str, Any]:
     measures = []
     for measure in _sequence(drivers.get("measures")):
@@ -523,6 +573,7 @@ def build_audit_report_context(
         "priorities": _priorities_section(brief, dashboard),
         "readiness": _readiness_section(readiness),
         "findings": _findings_section(dashboard.get("insights")),
+        "change_effect": _change_effect_section(_mapping(dashboard.get("change_effect"))),
         "temporal": _temporal_section(_mapping(dashboard.get("temporal_analysis"))),
         "drivers": _driver_section(_mapping(dashboard.get("driver_analysis"))),
         "statistics": _statistics_section(
