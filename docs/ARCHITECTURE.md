@@ -537,6 +537,80 @@ states to reach 0.05, and California is the 4th. Synthetic-control weighting,
 which reaches p ≈ 0.03 on this case, is not implemented; nor are covariates,
 anticipation periods or effects that switch off again.
 
+### Which variant won? (A/B tests)
+
+A randomized experiment answers "did it work?" far more reliably than any
+before/after comparison, but only when it is read correctly.
+`vibedash/ab_test_engine.py` reads one; the statistics live in `src/ab_test.py`.
+
+- **Finding the experiment.** The split is a column with 2-6 groups, each with
+  at least 1% of rows (one row per group is enough in a small summary table).
+  It is used when the question is about an experiment (A/B, split test,
+  variant, сплит, эксперимент, ...) or when it is unmistakable: a variant-like
+  name (group, variant, arm, bucket, version, ...) *and* a label that says
+  control, treatment, test or variant (bare A/B or old/new also name ordinary
+  groups, so they need the question). A yes/no outcome is never taken for the
+  split. The control is the level called control (or A, old, baseline, ...);
+  otherwise the first label in order, and the report says so. When the table
+  is dated and a variant ran mostly outside the control's dates, the engine
+  refuses: that is a before/after comparison, not a randomized test.
+- **The user is the unit.** When an identifier repeats (orders, sessions),
+  every metric is rolled up per user first: yes/no metrics as "at least once",
+  amounts and counts summed, other numbers averaged, plus rows per user. Users
+  seen in more than one variant are excluded and counted. Testing event rows
+  as independent is the most common way to "find" a winner in noise (42% false
+  wins in the gate below). Whole-number codes unique per row (`userid`) are
+  identifiers, never metrics.
+- **The split check comes first.** A chi-square test of users per variant
+  against the planned split (equal, or the shares written in the question,
+  such as "90/10") flags a sample-ratio mismatch below p = 0.001. Then no
+  winner is named: lost or moved users make the groups differ in more than the
+  variant.
+- **Effects.** Each variant is compared with the control by a Welch test on
+  per-user values (yes/no metrics become rates). The relative lift has a
+  Fieller interval, which excludes zero exactly when the test is significant
+  and keeps 95% coverage on skewed revenue where the symmetric delta interval
+  dropped to 88% (300 users per group). Summary tables (visitors and purchases
+  per variant, or per variant and day) are compared as two proportions after
+  summing; ratio metrics per user use the delta method. Every result carries
+  the effect the test would detect 80% of the time, so "no difference" is never
+  read as "no effect".
+- **CUPED.** When a metric has a value from before the test (same name with
+  before, pre, baseline, prev, ...), the pooled regression slope removes what
+  that value predicts (Deng et al. 2013). It is skipped when the pre-test value
+  differs between variants (p < 0.001: probably measured after the start) or
+  explains under 1% of the variance.
+- **Decision.** The first metric decides: the question's focus, else a
+  conversion-like yes/no column, else the first yes/no, currency, then other
+  metric. Variants are compared on it with a Holm correction. The other
+  metrics (at most five in total) are checks, corrected with Benjamini-Hochberg;
+  names such as churn, refund, cancel, bounce or error mean lower is better.
+  The recommendation is ship, trade-off (a winner that is reliably worse on a
+  check), keep the control (no variant better and one is worse), no winner (with
+  the detectable effect), too small (fewer than 100 users or 5 conversions per
+  group), or fix the split. A second column that should match the split but
+  sometimes does not (`landing_page` vs `group`) is reported; those users stay
+  in their assigned group (intention to treat). A test shorter than a week gets
+  a note.
+
+`vibedash/ab_test_quality.py` (`evaluate_ab_tests`) runs the engine on
+experiments with known truth. At 300 seeds: false wins 4.7% (A/A with four
+metrics; naive "any metric" 15%), 5.0% (skewed revenue), 4.7% (orders of repeat
+customers; naive row-level test 42%), 3.3% (three variants; uncorrected 7.7%)
+and 5.0% (daily summary table); a +10% conversion lift at 40,000 users per
+group is shipped in 84% of runs; a +4% spend lift with pre-test spend in 81%
+(33% without CUPED); a 5% loss of treatment users stops the readout in 95%.
+
+On public experiments the engine agrees with published analyses: Cookie Cats
+(90,189 players, gate at level 30 vs 40) keeps level 30 because 7-day retention
+falls from 19.0% to 18.2% (adjusted p = 0.005) while 1-day retention does not
+differ reliably (p = 0.07); the Udacity landing-page test (294,478 rows) finds
+no winner (conversion 12.1% vs 12.0%, p = 0.23) after excluding 1,895 users seen
+in both groups and noting 1,998 rows where the page did not match the group.
+Not implemented: sequential testing for results checked every day (peeking
+raises false wins), novelty-effect checks over time, and clustered
+randomization (by store or city), which needs the cluster as the unit.
+
 ## Drift-monitoring flow
 
 ```mermaid

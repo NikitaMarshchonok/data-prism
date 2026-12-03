@@ -82,6 +82,14 @@ def check_file(path: Path, prompt: str = "Analyze the data") -> Dict[str, Any]:
         }
         temporal = dashboard.get("temporal_analysis") or {}
         summary["trends"] = {"status": temporal.get("status"), "time_column": temporal.get("time_column")}
+        experiment = dashboard.get("ab_test") or {}
+        if experiment.get("status") != "not_requested":
+            summary["ab_test"] = {
+                "status": experiment.get("status"),
+                "design": experiment.get("design"),
+                "decision": (experiment.get("recommendation") or {}).get("decision"),
+                "summary": experiment.get("summary"),
+            }
         change = dashboard.get("change_effect") or {}
         if change.get("status") != "not_requested":
             summary["change_effect"] = {
