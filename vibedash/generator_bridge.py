@@ -37,6 +37,7 @@ from .segment_time_engine import SegmentTimeEngine
 from .anomaly_segmentation_engine import AnomalySegmentationEngine
 from .readiness_engine import DatasetReadinessEngine
 from .decision_brief import build_decision_brief
+from .findings import collect_findings
 
 
 MAX_DSL_LENGTH = 1000
@@ -201,6 +202,7 @@ def generate_dashboard_data(
             "df_shape": (0, 0) if df is None else df.shape,
         }
         result["decision_brief"] = build_decision_brief(result, readiness)
+        result["findings"] = collect_findings(result, df)
         return result
     
     validated_contract = (
@@ -318,6 +320,7 @@ def generate_dashboard_data(
         "structural_dependencies": structural_dependencies,
     }
     result["decision_brief"] = build_decision_brief(result, readiness)
+    result["findings"] = collect_findings(result, filtered_df)
     return result
 
 

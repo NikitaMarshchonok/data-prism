@@ -74,6 +74,7 @@ try:
         build_period_comparison_manifest,
     )
     from .decision_brief import build_decision_brief
+    from .findings import refresh_findings
     from .forecast_tasks import ForecastTaskError, forecast_task_from_form, run_confirmed_forecast, forecast_audit_view
     from .forecast_plan import (
         review_forecast_plan, MAX_REQUEST_BYTES as FORECAST_PLAN_MAX_BYTES,
@@ -920,6 +921,7 @@ if vibedash_bp:
             dashboard_data,
             readiness,
         )
+        dashboard_data['findings'] = refresh_findings(dashboard_data)
 
         viz_spec_data = viz_spec.model_dump()
         audit_manifest = build_audit_manifest(
