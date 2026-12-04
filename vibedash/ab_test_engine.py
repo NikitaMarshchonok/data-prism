@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from src.ab_test import (
     SRM_ALPHA,
@@ -39,7 +40,9 @@ from src.ab_test import (
     compare_counts,
     compare_means,
     compare_means_cuped,
+    heterogeneity,
     holm,
+    segment_effect,
     sequential_test,
     srm_check,
 )
@@ -111,6 +114,34 @@ MIN_LOOKS = 3
 MAX_DAILY_LOOKS = 120
 NOVELTY_MIN_DAYS = 6
 
+#: Segments ("for whom did it work?").  Only attributes fixed before the test
+#: may split users: a column the variant can change (pages seen, plan chosen)
+#: would compare different kinds of users in each arm.
+SEGMENT_TERMS = frozenset({
+    "device", "platform", "os", "browser", "mobile", "desktop", "tablet", "ios", "android", "app", "web",
+    "country", "region", "city", "state", "market", "locale", "language", "lang", "geo",
+    "source", "channel", "medium", "acquisition", "referrer", "utm",
+    "segment", "cohort", "tier", "membership", "loyalty",
+    "new", "returning", "existing", "guest", "logged", "gender", "sex", "age",
+    "устройство", "платформа", "страна", "регион", "город", "канал", "источник", "сегмент", "когорта", "пол", "возраст",
+})
+#: Yes/no columns are metrics unless the name says they describe the user.
+SEGMENT_FLAG_TERMS = frozenset({
+    "mobile", "desktop", "tablet", "ios", "android", "app", "web", "new", "returning", "existing", "guest", "logged",
+    "male", "female", "gender", "sex", "weekend", "organic",
+})
+SEGMENT_INTENT = re.compile(
+    r"(segment|for\s+whom|which\s+users|by\s+(?:device|country|platform|channel|region)|heterogene|subgroup|"
+    r"сегмент|для\s+кого|у\s+кого|по\s+(?:устройств|стран|платформ|канал|регион))",
+    re.IGNORECASE,
+)
+MAX_SEGMENT_COLUMNS = 8
+MAX_SEGMENT_LEVELS = 10
+MAX_RAW_SEGMENT_LEVELS = 30
+MIN_SEGMENT_USERS = 200  # per arm in each segment
+SEGMENT_BALANCE_ALPHA = 0.001
+SEGMENT_CONSTANT_SHARE = 0.95
+
 
 def planned_stop(prompt: str) -> bool:
     """True when the question says the test ran to a size or date fixed in advance."""
@@ -178,6 +209,8 @@ class ABTestEngine:
         self.analysis_context = dict(analysis_context or {})
         self.units = {str(key): str(value) for key, value in (units or {}).items()}
         self._rows_per_user = 1.0
+        self._segment_inputs: Optional[Dict[str, Any]] = None
+        self._segment_skipped: List[Dict[str, str]] = []
 
     # ---------------------------------------------------------------- helpers
 
@@ -403,7 +436,7 @@ class ABTestEngine:
         unit = self._unit_column(variant)
         time_column = self._time_column()
         skip = {variant, unit, time_column}
-        binary, numeric, covariates = [], [], []
+        binary, numeric, covariates, segments = [], [], [], []
         for column in self._usable():
             if column in skip:
                 continue
@@ -411,10 +444,17 @@ class ABTestEngine:
             if profile.get("role") == "temporal" or self._id_like(column):
                 continue
             series = frame[column]
-            if _binary_levels(series) is not None:
+            role = self._segment_role(column, series)
+            if role == "segment":
+                segments.append(column)
+            elif _binary_levels(series) is not None:
                 binary.append(column)
             elif pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series) and series.nunique() > 2:
-                (covariates if column_terms(column) & _PRE_WORDS else numeric).append(column)
+                if column_terms(column) & _PRE_WORDS:
+                    covariates.append(column)
+                    segments.append(column)  # measured before the test, so a fair way to split users
+                else:
+                    numeric.append(column)
         notes: List[str] = []
         users = frame
         mixed = 0
@@ -442,6 +482,14 @@ class ABTestEngine:
                 pieces[column] = per_user[column].sum(min_count=1) if summed else per_user[column].mean()
             for column in covariates:
                 pieces[column] = per_user[column].mean()
+            for column in segments:
+                if column in covariates:
+                    continue
+                # A segment must describe the user, so it may not change between a user's rows.
+                if (per_user[column].nunique(dropna=True) <= 1).mean() < SEGMENT_CONSTANT_SHARE:
+                    self._segment_skipped.append({"column": str(column), "reason": "changes between rows of the same user"})
+                    continue
+                pieces[column] = per_user[column].first()
             users = pd.DataFrame(pieces).reset_index(drop=True)
             self._rows_per_user = float(users["__rows"].mean())
             notes.append(
@@ -489,6 +537,10 @@ class ABTestEngine:
                     if metric == metrics[0]:
                         entry["novelty"] = self._novelty(base, other, metric)
                 comparisons.append(entry)
+        if metrics and segments:
+            self._segment_inputs = {"users": users, "columns": [column for column in segments if column in users],
+                                    "metric": metrics[0], "variant": variant, "control": control,
+                                    "levels": list(design["levels"][1:]), "rate": metrics[0] in binary}
         if time_column is not None:
             stamps = pd.to_datetime(self.df[time_column], errors="coerce").dropna()
             if not stamps.empty:
@@ -594,14 +646,229 @@ class ABTestEngine:
         se = float(np.hypot(relative_se(early), relative_se(late)))
         if se <= 0:
             return None
-        from scipy import stats as _stats
-        p_value = float(2 * _stats.norm.sf(abs(gap) / se))
+        p_value = float(2 * stats.norm.sf(abs(gap) / se))
         return {
             "split_day": str(pd.Timestamp(cut).date()),
             "early_relative": float(early.relative),
             "late_relative": float(late.relative),
             "p_value": p_value,
             "flagged": bool(p_value <= self.alpha and abs(early.relative) > abs(late.relative)),
+        }
+
+    # .................................................. segments
+
+    def _segment_role(self, column: Any, series: pd.Series) -> Optional[str]:
+        """``"segment"`` when a column describes the user rather than measures the outcome."""
+        name = str(column)
+        if SUCCESS_HINTS.search(name) or LOWER_IS_BETTER.search(name):
+            return None
+        terms = column_terms(column)
+        if terms & _PRE_WORDS:
+            return None  # pre-test numbers are handled as covariates (and split into quarters)
+        if _binary_levels(series) is not None:
+            return "segment" if terms & SEGMENT_FLAG_TERMS else None
+        present = series.dropna()
+        levels = int(present.nunique())
+        if levels < 2:
+            return None
+        if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
+            # Numbers are metrics unless the name says they describe the user (age, tier).
+            return "segment" if terms & {"age", "tier", "cohort", "segment", "возраст", "когорта", "сегмент"} else None
+        if levels > MAX_RAW_SEGMENT_LEVELS:
+            return None
+        if terms & SEGMENT_TERMS or self._named(column) or SEGMENT_INTENT.search(self.prompt):
+            return "segment"
+        return None
+
+    @staticmethod
+    def _segment_labels(series: pd.Series) -> pd.Series:
+        """Readable segment labels: quarters for many-valued numbers, the values themselves otherwise."""
+        if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series) and series.nunique() > MAX_SEGMENT_LEVELS:
+            ranks = series.rank(method="first")
+            quarter = pd.qcut(ranks, 4, labels=False)
+            edges = series.groupby(quarter).agg(["min", "max"])
+            names = {index: f"Q{int(index) + 1} ({row['min']:.4g}–{row['max']:.4g})" for index, row in edges.iterrows()}
+            return quarter.map(names).astype(object)
+        return series.map(lambda value: None if pd.isna(value) else str(value)).astype(object)
+
+    def _segment_levels(self, labels: pd.Series, arm: pd.Series, control: Any, other: Any,
+                        outcome: pd.Series, rate: bool) -> Optional[pd.Series]:
+        """Merge segments too small to read into "other"; ``None`` when fewer than two remain."""
+        def large_enough(mask: pd.Series) -> bool:
+            for level in (control, other):
+                chosen = mask & (arm == level)
+                if int(chosen.sum()) < MIN_SEGMENT_USERS:
+                    return False
+                if rate and float(np.nansum(outcome[chosen])) < MIN_SUCCESSES:
+                    return False
+            return True
+
+        sizes = labels.value_counts()
+        keep = [level for level in sizes.index if large_enough(labels == level)][: MAX_SEGMENT_LEVELS - 1]
+        merged = labels.where(labels.isin(keep), "other")
+        merged = merged.where(labels.notna(), None)
+        if "other" in set(merged.dropna()) and not large_enough(merged == "other"):
+            merged = merged.where(merged != "other", None)
+        return merged if merged.dropna().nunique() >= 2 else None
+
+    def _segments(self, results: List[Mapping[str, Any]], recommendation: Mapping[str, Any], broken: bool) -> Optional[Dict[str, Any]]:
+        """For whom did it work?  One heterogeneity test per segmentation, corrected across segmentations."""
+        inputs = self._segment_inputs
+        if not inputs or broken:
+            return None
+        primary = {item["variant"]: item for item in results if item["primary"]}
+        if not primary or all(item["verdict"] == "too_small" for item in primary.values()):
+            return None
+        users, variant, control, metric = inputs["users"], inputs["variant"], inputs["control"], inputs["metric"]
+        arm, outcome = users[variant], pd.to_numeric(users[metric], errors="coerce")
+        skipped = list(self._segment_skipped)
+        tested: List[Dict[str, Any]] = []
+        for column in inputs["columns"][:MAX_SEGMENT_COLUMNS]:
+            labels = self._segment_labels(users[column])
+            # Randomization balances every attribute fixed before the test; one that differs
+            # between arms was probably changed by the variant and cannot split users fairly.
+            present = labels.notna()
+            table = pd.crosstab(labels[present], arm[present])
+            if table.shape[0] >= 2 and table.shape[1] >= 2:
+                balance = float(stats.chi2_contingency(table.values)[1])
+                if balance < SEGMENT_BALANCE_ALPHA:
+                    skipped.append({"column": str(column), "reason": "differs between variants, so the variant may have changed it"})
+                    continue
+            for level in inputs["levels"]:
+                if str(level) not in primary:
+                    continue
+                merged = self._segment_levels(labels, arm, control, level, outcome, inputs["rate"])
+                if merged is None:
+                    skipped.append({"column": str(column), "reason": "fewer than two segments large enough to compare"})
+                    continue
+                names = [name for name in merged.value_counts().index]
+                means_positive = all(
+                    outcome[(merged == name) & (arm == side)].mean() > 0 for name in names for side in (control, level)
+                )
+                scale = "relative" if means_positive else "absolute"
+                effects = {}
+                for name in names:
+                    effect = segment_effect(outcome[(merged == name) & (arm == control)], outcome[(merged == name) & (arm == level)], scale=scale)
+                    if effect is not None:
+                        effects[name] = effect
+                if len(effects) < 2:
+                    continue
+                summary = heterogeneity([effect.estimate for effect in effects.values()], [effect.standard_error for effect in effects.values()])
+                if summary is None:
+                    continue
+                tested.append({"column": str(column), "variant": str(level), "scale": scale, "effects": effects, "summary": summary})
+        if not tested and not skipped:
+            return None
+        for item, value in zip(tested, holm([item["summary"]["p_value"] for item in tested]) if tested else []):
+            item["adjusted_p_value"] = float(value)
+        lower = bool(next(iter(primary.values())).get("lower_is_better"))
+        public = [self._public_segments(item, lower) for item in tested]
+        return {
+            "metric": str(metric),
+            "tested": public,
+            "skipped": skipped,
+            "differs": [item for item in public if item["differs"]],
+        }
+
+    @staticmethod
+    def _segment_advice(recommendation: Dict[str, Any], segments: Optional[Mapping[str, Any]]) -> None:
+        """Segments refine the decision; they never overturn it.
+
+        A winner that is reliably worse for one segment gets a warning (ship,
+        but check that segment).  With no overall winner, a segment where the
+        variant reliably did better is a hypothesis for a new test aimed at it,
+        not a reason to ship there: it was found by looking at many segments.
+        """
+        if not segments:
+            return
+        decision, chosen = recommendation.get("decision"), recommendation.get("variant")
+        warnings, hypotheses = [], []
+        for item in segments.get("differs") or []:
+            for row in item["levels"]:
+                entry = {"column": item["column"], "segment": row["segment"], "variant": item["variant"],
+                         "effect": row["effect"], "scale": item["scale"]}
+                shipped = decision in {"ship", "trade_off"}
+                if row["verdict"] == "worse" and (not shipped or item["variant"] == chosen):
+                    warnings.append(entry)
+                elif not shipped and decision != "fix_the_split" and row["verdict"] == "better":
+                    hypotheses.append(entry)
+        if warnings:
+            recommendation["segment_warnings"] = warnings
+        if hypotheses:
+            recommendation["segment_hypotheses"] = hypotheses
+
+    def _segment_notes(self, segments: Optional[Mapping[str, Any]]) -> List[str]:
+        if not segments:
+            return []
+        notes = []
+        tested = segments.get("tested") or []
+        if tested:
+            columns = sorted({item["column"] for item in tested})
+            notes.append(
+                f"For whom did it work: the effect on {segments['metric']} was compared across {metric_list(columns)} "
+                "with one test per split (does the effect differ between segments?), Holm-corrected across splits, "
+                "instead of testing every segment on its own (with a dozen segments, an experiment with no effect shows "
+                "a 'winning' segment about 40% of the time). Segment effects are also shown shrunk toward the common "
+                "effect, because the largest of many noisy estimates is usually too large."
+            )
+            for item in tested:
+                if not item["differs"]:
+                    continue
+                parts = ", ".join(
+                    f"{row['segment']} {self._effect_text(row['effect'], item['scale'])}" for row in item["levels"][:4]
+                )
+                notes.append(f"The effect of {item['variant']} differs by {item['column']} "
+                             f"(adjusted p={item['adjusted_p_value']:.2g}): {parts}.")
+        for item in segments.get("skipped") or []:
+            if "variant may have changed" in item["reason"] or "changes between rows" in item["reason"]:
+                notes.append(f"{item['column']} was not used to split users: it {item['reason']}.")
+        return notes
+
+    @staticmethod
+    def _effect_text(value: float, scale: str) -> str:
+        return f"{value:+.1%}" if scale == "relative" else f"{value:+.4g}"
+
+    def _public_segments(self, item: Mapping[str, Any], lower: bool) -> Dict[str, Any]:
+        summary, scale = item["summary"], item["scale"]
+        differs = bool(item["adjusted_p_value"] <= self.alpha)
+        names = list(item["effects"])
+        level_p = [float(2 * stats.norm.sf(abs(effect.estimate) / effect.standard_error)) for effect in item["effects"].values()]
+        adjusted = holm(level_p)
+        z = float(stats.norm.ppf(1 - self.alpha / 2))
+
+        def shown(value: float) -> float:
+            return float(np.expm1(value)) if scale == "relative" else float(value)
+
+        levels = []
+        for name, effect, p_value, p_adjusted, shrunk in zip(names, item["effects"].values(), level_p, adjusted, summary["shrunken"]):
+            verdict = "no_reliable_effect"
+            # A segment is called better or worse only when the effect differs between
+            # segments at all; otherwise "worked here, not there" is noise.
+            if differs and p_adjusted <= self.alpha:
+                verdict = "better" if (effect.estimate > 0) != lower else "worse"
+            levels.append({
+                "segment": name,
+                "n_control": effect.n_control,
+                "n_variant": effect.n_variant,
+                "control_value": effect.mean_control,
+                "variant_value": effect.mean_variant,
+                "effect": shown(effect.estimate),
+                "interval": [shown(effect.estimate - z * effect.standard_error), shown(effect.estimate + z * effect.standard_error)],
+                "shrunken_effect": shown(shrunk),
+                "p_value": p_value,
+                "adjusted_p_value": float(p_adjusted),
+                "verdict": verdict,
+            })
+        levels.sort(key=lambda row: row["shrunken_effect"], reverse=not lower)
+        return {
+            "column": item["column"],
+            "variant": item["variant"],
+            "scale": scale,
+            "p_value": summary["p_value"],
+            "adjusted_p_value": item["adjusted_p_value"],
+            "differs": differs,
+            "common_effect": shown(summary["pooled"]),
+            "levels": levels,
         }
 
     def _assignment_notes(self, frame: pd.DataFrame, variant: Any) -> List[str]:
@@ -675,6 +942,8 @@ class ABTestEngine:
         monitoring = self._monitoring(valid, first, rest)
         results = [self._public(entry, entry["metric"] == primary, srm["flagged"], monitoring) for entry in valid]
         recommendation = self._recommend(results, srm, design)
+        segments = self._segments(results, recommendation, srm["flagged"])
+        self._segment_advice(recommendation, segments)
         report = self._status(
             "ok",
             self._summary(results, recommendation, srm, design),
@@ -685,7 +954,8 @@ class ABTestEngine:
             recommendation=recommendation,
             results=results,
             monitoring=monitoring,
-            notes=notes + self._monitoring_notes(monitoring, results) + self._method_notes(kind),
+            segments=segments,
+            notes=notes + self._monitoring_notes(monitoring, results) + self._segment_notes(segments) + self._method_notes(kind),
         )
         report["design"].update({key: value for key, value in extra.items() if key != "mixed_users"})
         return report
@@ -855,7 +1125,18 @@ class ABTestEngine:
                    "early differences usually shrink, so plan for longer)." if recommendation.get("extra_days_needed") else ".")
             ),
         }[recommendation["decision"]]
-        return lead + " " + "; ".join(parts) + "."
+        tail = ""
+        shipped = recommendation["decision"] in {"ship", "trade_off"}
+        for warning in (recommendation.get("segment_warnings") or [])[:2]:
+            tail += (f" {'But for' if shipped else 'For'} {warning['column']} = {warning['segment']}, {warning['variant']} is "
+                     f"reliably worse ({self._effect_text(warning['effect'], warning['scale'])})"
+                     + ("; check that segment before a full rollout." if shipped else
+                        "; fixing the variant for that segment may be worth a new test."))
+        for hint in (recommendation.get("segment_hypotheses") or [])[:2]:
+            tail += (f" For {hint['column']} = {hint['segment']}, {hint['variant']} did better "
+                     f"({self._effect_text(hint['effect'], hint['scale'])}); found among several segments, so treat it as "
+                     "a hypothesis for a new test aimed at that segment, not a reason to ship there.")
+        return lead + " " + "; ".join(parts) + "." + tail
 
     def _public_design(self, design, unit, event_level, mixed) -> Dict[str, Any]:
         return {

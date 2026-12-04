@@ -9,12 +9,19 @@ from flask import Flask, render_template
 
 from scipy import stats
 
-from src.ab_test import Look, compare_counts, compare_means, compare_means_cuped, compare_ratios, holm, sequential_test, srm_check
+from src.ab_test import (
+    Look, compare_counts, compare_means, compare_means_cuped, compare_ratios, heterogeneity, holm, segment_effect,
+    sequential_test, srm_check,
+)
 from vibedash.ab_test_engine import ABTestEngine, parse_expected_split, planned_stop, wants_ab_test
-from vibedash.ab_test_quality import _dated_users, _events, _stopped_when_significant, _users, _with_history, evaluate_ab_tests
+from vibedash.ab_test_quality import (
+    _dated_users, _events, _segmented, _stopped_when_significant, _users, _with_history, evaluate_ab_tests,
+)
 from vibedash.audit_report import build_audit_report_context
 from vibedash.generator_bridge import generate_dashboard_data
-from vibedash.plain_language import KNOWN_PRIORITY_CATEGORIES, explain_ab_result, explain_ab_test, explain_priority
+from vibedash.plain_language import (
+    KNOWN_PRIORITY_CATEGORIES, explain_ab_result, explain_ab_segment, explain_ab_test, explain_priority,
+)
 from vibedash.spec import parse_prompt_to_viz_spec
 
 
@@ -106,6 +113,37 @@ class SequentialTests(unittest.TestCase):
         result = sequential_test(looks)
         self.assertGreater(result["p_value"], 0.05)
         self.assertGreater(result["sample_factor_needed"], 1)
+
+
+class SegmentStatisticsTests(unittest.TestCase):
+    def test_one_test_per_split_keeps_false_alarms_at_five_percent(self):
+        rng = np.random.default_rng(3)
+        alarms = naive = 0
+        for _ in range(400):
+            effects = [segment_effect(rng.random(3_000) < 0.05, rng.random(3_000) < 0.05) for _ in range(8)]
+            effects = [effect for effect in effects if effect is not None]
+            summary = heterogeneity([e.estimate for e in effects], [e.standard_error for e in effects])
+            alarms += summary["p_value"] <= 0.05
+            naive += any(abs(e.estimate / e.standard_error) >= 1.96 for e in effects)
+        self.assertLess(alarms / 400, 0.09)
+        self.assertGreater(naive / 400, 0.25)
+
+    def test_same_relative_lift_with_different_baselines_is_the_same_effect(self):
+        rng = np.random.default_rng(4)
+        low = segment_effect(rng.random(200_000) < 0.02, rng.random(200_000) < 0.022)
+        high = segment_effect(rng.random(200_000) < 0.08, rng.random(200_000) < 0.088)
+        self.assertAlmostEqual(low.estimate, high.estimate, delta=3 * np.hypot(low.standard_error, high.standard_error))
+        self.assertIsNone(segment_effect(np.zeros(50), np.zeros(50)))
+        self.assertEqual(segment_effect(np.r_[np.zeros(40), -np.ones(10)], np.zeros(50), scale="absolute").scale, "absolute")
+
+    def test_shrinkage_pulls_noisy_segments_to_the_common_effect(self):
+        summary = heterogeneity([0.0, 0.01, -0.01, 0.30], [0.1, 0.1, 0.1, 0.3])
+        self.assertEqual(summary["tau2"], 0.0)
+        self.assertTrue(all(abs(value - summary["pooled"]) < 1e-12 for value in summary["shrunken"]))
+        spread = heterogeneity([0.0, 0.5, -0.5], [0.05, 0.05, 0.05])
+        self.assertGreater(spread["tau2"], 0)
+        self.assertLess(spread["shrunken"][1], 0.5)
+        self.assertIsNone(heterogeneity([0.1], [0.1]))
 
 
 class ReadingTheQuestionTests(unittest.TestCase):
@@ -253,6 +291,73 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(any("landing_page does not match group" in note for note in report["notes"]))
 
 
+class SegmentEngineTests(unittest.TestCase):
+    def setUp(self):
+        warnings.simplefilter("ignore")
+
+    def test_finds_the_segment_where_it_worked(self):
+        report = ABTestEngine(_segmented(np.random.default_rng(11), lift={"mobile": 0.25}), prompt="Analyze the A/B test").analyze()
+        segments = report["segments"]
+        self.assertEqual([item["column"] for item in segments["differs"]], ["device"])
+        device = segments["differs"][0]
+        self.assertEqual(device["levels"][0]["segment"], "mobile")
+        self.assertEqual(device["levels"][0]["verdict"], "better")
+        self.assertEqual({item["column"] for item in segments["tested"]}, {"device", "country", "new_user"})
+        self.assertNotIn("new_user", [item["metric"] for item in report["results"]])
+        json.dumps(segments, allow_nan=False)
+
+    def test_no_effect_means_no_segment_story(self):
+        report = ABTestEngine(_segmented(np.random.default_rng(12), users=20_000), prompt="Analyze the A/B test").analyze()
+        self.assertEqual(report["segments"]["differs"], [])
+        self.assertNotIn("segment_hypotheses", report["recommendation"])
+        for item in report["segments"]["tested"]:
+            self.assertTrue(all(row["verdict"] == "no_reliable_effect" for row in item["levels"]))
+            self.assertIsNotNone(explain_ab_segment(item, "converted"))
+
+    def test_a_harmed_segment_is_named_without_changing_the_decision(self):
+        frame = _segmented(np.random.default_rng(13), lift={"mobile": 0.2, "desktop": 0.2, "tablet": -0.4})
+        report = ABTestEngine(frame, prompt="Analyze the A/B test").analyze()
+        self.assertEqual(report["recommendation"]["decision"], "ship")
+        warning = report["recommendation"]["segment_warnings"][0]
+        self.assertEqual((warning["column"], warning["segment"]), ("device", "tablet"))
+        self.assertIn("tablet", report["summary"])
+        self.assertIn("before a full rollout", report["summary"])
+
+    def test_a_column_the_variant_changed_does_not_split_users(self):
+        frame = _segmented(np.random.default_rng(14), users=20_000, plan_effect=0.05)
+        report = ABTestEngine(frame, prompt="Analyze the A/B test: for whom did it work?").analyze()
+        self.assertIn("plan_chosen", [item["column"] for item in report["segments"]["skipped"]])
+        self.assertNotIn("plan_chosen", [item["column"] for item in report["segments"]["tested"]])
+        self.assertTrue(any("plan_chosen was not used" in note for note in report["notes"]))
+        # Without a question about segments an unnamed label column is not even considered.
+        quiet = ABTestEngine(frame, prompt="Analyze the A/B test").analyze()
+        self.assertNotIn("plan_chosen", [item["column"] for item in quiet["segments"]["tested"] + quiet["segments"]["skipped"]])
+
+    def test_event_rows_use_attributes_fixed_per_user_and_pre_test_quarters(self):
+        rng = np.random.default_rng(15)
+        users = 6_000
+        group = rng.choice(["control", "treatment"], users)
+        country = rng.choice(["US", "DE", "FR"], users)
+        before = rng.gamma(2.0, 20.0, users)
+        orders = rng.integers(1, 4, users)
+        owner = np.repeat(np.arange(users), orders)
+        frame = pd.DataFrame({
+            "user_id": owner, "variant": group[owner], "country": country[owner],
+            "device": rng.choice(["mobile", "desktop"], owner.size),  # changes between a user's orders
+            "spend_before": before[owner], "spend": before[owner] * rng.lognormal(0, 0.3, owner.size),
+        })
+        report = ABTestEngine(frame, prompt="Did the treatment raise spend in the experiment?").analyze()
+        tested = {item["column"]: item for item in report["segments"]["tested"]}
+        self.assertIn("country", tested)
+        self.assertIn("device", [item["column"] for item in report["segments"]["skipped"]])
+        self.assertTrue(all(row["segment"].startswith(("Q1", "Q2", "Q3", "Q4")) for row in tested["spend_before"]["levels"]))
+
+    def test_a_broken_split_has_no_segments(self):
+        broken = _segmented(np.random.default_rng(16), users=40_000)
+        broken = broken[~((broken["group"] == "treatment") & (np.random.default_rng(1).random(len(broken)) < 0.06))]
+        self.assertIsNone(ABTestEngine(broken, prompt="Analyze the A/B test").analyze()["segments"])
+
+
 class IntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -297,6 +402,23 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn("Fieller 95% CI", html)
         self.assertIn("Apart from the experiment comparison", html)
 
+    def test_segments_reach_the_brief_the_plain_answer_and_the_report(self):
+        frame = _segmented(np.random.default_rng(21), lift={"mobile": 0.2, "desktop": 0.2, "tablet": -0.4})
+        prompt = "Which variant won the A/B test?"
+        spec = parse_prompt_to_viz_spec(prompt, list(frame.columns), dataframe=frame)
+        dashboard = generate_dashboard_data(frame, spec, prompt=prompt)
+        first = dashboard["decision_brief"]["priorities"][0]
+        self.assertTrue(any("differs by device" in line for line in first["evidence"]))
+        self.assertIn("tablet is reliably worse", first["action"])
+        plain = explain_ab_test(dashboard["ab_test"])
+        self.assertIn("“tablet”", plain["action"])
+        report = build_audit_report_context({"dashboard_data": dashboard, "prompt": prompt})
+        with self.app.test_request_context("/"):
+            html = render_template("vibedash_audit_report.html", report=report, report_css="")
+        self.assertIn("For whom · device · Effect differs", html)
+        self.assertIn("Cochran", html)
+        self.assertIn("Same effect within noise", html)
+
 
 class QualityGateTests(unittest.TestCase):
     def test_quality_gate(self):
@@ -308,6 +430,8 @@ class QualityGateTests(unittest.TestCase):
         self.assertGreater(rows["aa_orders_of_repeat_customers"]["naive_rate"], 2 * rows["aa_orders_of_repeat_customers"]["rate"])
         self.assertGreater(rows["cuped_small_lift"]["rate"], rows["cuped_small_lift"]["naive_rate"])
         self.assertGreater(rows["aa_checked_daily"]["naive_rate"], 3 * rows["aa_checked_daily"]["rate"] + 0.05)
+        self.assertGreater(rows["aa_segments"]["naive_rate"], 3 * rows["aa_segments"]["rate"] + 0.1)
+        self.assertGreater(rows["uniform_lift_segments"]["naive_rate"], 3 * rows["uniform_lift_segments"]["rate"] + 0.1)
 
 
 if __name__ == "__main__":

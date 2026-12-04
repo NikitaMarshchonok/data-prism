@@ -17,6 +17,7 @@ from typing import Any
 
 from .plain_language import (
     explain_ab_result,
+    explain_ab_segment,
     explain_ab_test,
     explain_change_effect,
     explain_change_effect_result,
@@ -402,12 +403,41 @@ def _ab_test_section(experiment: Mapping[str, Any]) -> dict[str, Any]:
         + f"; split check ({clean_text(srm.get('planned'), maximum=40)}) p {_format_p_value(srm.get('p_value'))}"
         + (" — broken split." if srm.get("flagged") else ".")
     ) if counts else ""
+    segments = _mapping(experiment.get("segments"))
+    splits = []
+    for item in _sequence(segments.get("tested")):
+        item = _mapping(item)
+        scale = item.get("scale")
+
+        def effect(value: Any, scale: Any = scale) -> str:
+            return _signed_rate(value) if scale == "relative" else _number_text(value, signed=True)
+
+        details = [clean_text(
+            f"Does the effect of {item.get('variant')} differ by {item.get('column')}? Cochran's Q p {_format_p_value(item.get('p_value'))}, "
+            f"Holm-adjusted across splits p {_format_p_value(item.get('adjusted_p_value'))}; common effect {effect(item.get('common_effect'))}."
+        )]
+        for row in _sequence(item.get("levels")):
+            row = _mapping(row)
+            interval = _sequence(row.get("interval"))
+            details.append(clean_text(
+                f"{row.get('segment')}: n = {row.get('n_control')} / {row.get('n_variant')}, effect {effect(row.get('effect'))} "
+                f"(95% CI [{effect(interval[0]) if len(interval) == 2 else 'n/a'}, {effect(interval[1]) if len(interval) == 2 else 'n/a'}]), "
+                f"shrunk toward the common effect {effect(row.get('shrunken_effect'))}"
+                + (f" — reliably {row.get('verdict')}." if row.get("verdict") in {"better", "worse"} else ".")
+            ))
+        splits.append({
+            "plain": explain_ab_segment(item, segments.get("metric")),
+            "column": clean_text(item.get("column"), maximum=MAX_LABEL_LENGTH),
+            "differs": item.get("differs") is True,
+            "details": details,
+        })
     return {
         "shown": status in {"ok", "insufficient_data"},
         "plain": explain_ab_test(experiment),
         "summary": clean_text(experiment.get("summary")),
         "split": split,
         "results": results,
+        "segments": splits,
         "methodology_notes": _text_list(experiment.get("notes"), MAX_NOTES),
     }
 

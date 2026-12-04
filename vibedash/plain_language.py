@@ -1316,6 +1316,53 @@ def explain_ab_result(item: Mapping[str, Any], design: Optional[Mapping[str, Any
     )
 
 
+def _segment_effect_text(value: Any, scale: Any) -> Optional[str]:
+    number = _number(value)
+    if scale == "relative":
+        return "about 0%" if number is not None and abs(number) < 0.001 else _signed_percent(value)
+    return None if number is None else f"{number:+.3g}"
+
+
+def explain_ab_segment(item: Mapping[str, Any], metric: Any = None) -> Optional[Explanation]:
+    """Answer "did the effect differ between segments of one split (device, country, ...)?"."""
+    if not isinstance(item, Mapping):
+        return None
+    column, variant, name = _name(item.get("column")), _name(item.get("variant")), _name(metric) or "the main metric"
+    levels = [row for row in item.get("levels") or [] if isinstance(row, Mapping)]
+    if not column or not variant or len(levels) < 2:
+        return None
+    scale = item.get("scale")
+    texts = [(_name(row.get("segment")), _segment_effect_text(row.get("effect"), scale), row) for row in levels]
+    texts = [entry for entry in texts if entry[0] and entry[1]]
+    if len(texts) < 2:
+        return None
+    if item.get("differs"):
+        better = [segment for segment, _, row in texts if row.get("verdict") == "better"]
+        worse = [segment for segment, _, row in texts if row.get("verdict") == "worse"]
+        listed = ", ".join(f"{segment} {effect}" for segment, effect, _ in texts[:4])
+        meaning = (f"By {column}: {listed}. The gap is too large to be chance: one test for the whole split, corrected "
+                   "for the other splits we looked at.")
+        if better:
+            meaning += f" Reliably better for {', '.join(better)}."
+        if worse:
+            meaning += f" Reliably worse for {', '.join(worse)}."
+        return _explanation(
+            f"The effect of {variant} on {name} depends on {column}.",
+            meaning,
+            (f"Look at what goes wrong for {', '.join(worse)} before rolling out to everyone." if worse else
+             f"Expect the gain mostly where it is largest; confirm it with a test aimed at {texts[0][0]} before planning around it."),
+        )
+    low, high = texts[-1], texts[0]
+    common = _segment_effect_text(item.get("common_effect"), scale)
+    return _explanation(
+        f"No reliable difference in the effect of {variant} between {column} segments.",
+        f"Segment estimates range from {low[1]} ({low[0]}) to {high[1]} ({high[0]}), but gaps this size are expected by "
+        f"chance when one result is split into {len(levels)} parts."
+        + (f" The common effect ({common}) is the best estimate for every segment." if common else ""),
+        f"Do not plan different rollouts by {column} on this evidence.",
+    )
+
+
 def explain_ab_test(analysis: Mapping[str, Any]) -> Optional[Explanation]:
     """Answer "which variant won?", or ``None`` when the table is not an experiment."""
     if not isinstance(analysis, Mapping):
@@ -1384,6 +1431,19 @@ def explain_ab_test(analysis: Mapping[str, Any]) -> Optional[Explanation]:
         " The other metrics are checks: they cannot make a variant win, but a reliable loss on one of them turns a win "
         "into a trade-off." if len({item.get("metric") for item in results}) > 1 else ""
     )
+    for warning in (recommendation.get("segment_warnings") or [])[:2]:
+        segment, column = _name(warning.get("segment")), _name(warning.get("column"))
+        effect = _segment_effect_text(warning.get("effect"), warning.get("scale"))
+        if segment and column and effect:
+            checks += f" For {column} {segment} the variant is reliably worse ({effect})."
+            if decision in {"ship", "trade_off"}:
+                action += f" Check {column} {segment} first: the variant hurts there."
+    for hint in (recommendation.get("segment_hypotheses") or [])[:2]:
+        segment, column = _name(hint.get("segment")), _name(hint.get("column"))
+        effect = _segment_effect_text(hint.get("effect"), hint.get("scale"))
+        if segment and column and effect:
+            checks += (f" For {column} {segment} it did better ({effect}), but that was found by looking at several "
+                       "segments, so it is an idea for a new test, not a result.")
     if decision in {"keep_control", "trade_off"} and harmed:
         losses = [
             explain_ab_result(item, design) for item in results
