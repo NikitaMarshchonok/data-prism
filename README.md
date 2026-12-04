@@ -37,6 +37,7 @@ for the agreed target, current boundaries and acceptance milestones.
 | Exploratory ML | Fixed-budget anomaly review ranking and gap-statistic-gated, subsample-stability-tested segmentation |
 | Predictive ML | Leakage-safe preprocessing, cross-validated model selection, untouched-holdout evaluation, naive-baseline comparison, and a holdout permutation support gate |
 | Daily forecasting (opt-in pilot, Python/CLI) | Confirmed single-series task, explicit issue date with available history or retrospective mode, fixed target reporting delay, isolated temporal evaluation and simple baselines; no production-readiness or automatic monitoring claim |
+| Many-series forecasting (Python/CLI) | One gradient-boosted model for all series against naive, seasonal naive, Naive2 and Theta; M4 measures (MASE, sMAPE, OWA) with bootstrap intervals over series; reproduces published M4 benchmark scores and beats the best simple method on M4 Weekly, M4 Hourly and Walmart store sales, not on M4 Daily; see [PANEL_FORECAST.md](docs/PANEL_FORECAST.md) |
 | Model reliability | Per-class metrics, calibration, residual analysis, permutation importance, split stability, and supported subgroup checks |
 | Monitoring | Aggregate baseline profiles, PSI and categorical drift, missingness/schema changes, persistent history, and deduplicated alerts |
 | Interfaces | BI dashboard, prompt-to-dashboard workspace, session-scoped run and decision history, downloadable audit manifests, HTML/PDF reports, authenticated monitoring API, and cron/CI-ready CLI |
