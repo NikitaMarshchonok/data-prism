@@ -597,7 +597,8 @@ before/after comparison, but only when it is read correctly.
 experiments with known truth. At 300 seeds: false wins 4.7% (A/A with four
 metrics; naive "any metric" 15%), 5.0% (skewed revenue), 4.7% (orders of repeat
 customers; naive row-level test 42%), 3.3% (three variants; uncorrected 7.7%)
-and 5.0% (daily summary table); a +10% conversion lift at 40,000 users per
+and 0.0% (daily summary table, now read as checked every day; 5.0% when
+read once); a +10% conversion lift at 40,000 users per
 group is shipped in 84% of runs; a +4% spend lift with pre-test spend in 81%
 (33% without CUPED); a 5% loss of treatment users stops the readout in 95%.
 
@@ -607,9 +608,54 @@ falls from 19.0% to 18.2% (adjusted p = 0.005) while 1-day retention does not
 differ reliably (p = 0.07); the Udacity landing-page test (294,478 rows) finds
 no winner (conversion 12.1% vs 12.0%, p = 0.23) after excluding 1,895 users seen
 in both groups and noting 1,998 rows where the page did not match the group.
-Not implemented: sequential testing for results checked every day (peeking
-raises false wins), novelty-effect checks over time, and clustered
-randomization (by store or city), which needs the cluster as the unit.
+#### Results checked every day (peeking)
+
+A t-test p-value is valid only for one look at a sample size fixed in advance.
+Teams open the dashboard every day and stop when it turns green; in
+simulation, an A/A test checked every evening for 28 days and stopped at the
+first p < 0.05 "wins" 27-29% of the time, not 5%. Lowering alpha by the number
+of looks is not a fix: it still gave 8.9% false wins.
+
+- **Always-valid p-values.** When the table is dated, the engine rebuilds what
+  every daily check would have shown (cumulative users by their first
+  timestamp; weekly when the test ran more than 120 days) and runs a
+  mixture sequential probability ratio test (mSPRT, normal mixture,
+  Johari et al. 2017). The p-value is the running minimum of 1/likelihood
+  ratio and the confidence sequence is the intersection of the intervals at
+  every look, so both stay valid however often and whenever the test was
+  looked at or stopped. The mixture variance is the last look's variance times
+  -2 log alpha + log(-2 log alpha + 1) (Howard et al. 2021). CUPED-adjusted
+  values are used when the adjustment applies; Holm and Benjamini-Hochberg
+  are applied to the sequential p-values as before.
+- **Which reading applies.** Dated tables with at least three daily checks are
+  read sequentially unless the question says the stop was planned in advance
+  ("fixed horizon", "planned for 4 weeks", "заранее", ...); then, and for
+  undated tables, the fixed-horizon test is used and the report says so.
+- **Too early to call.** When the fixed test is significant and the always-valid
+  test is not, the verdict is "too early to call" and the decision is "keep
+  running": about max(ceil((f - 1) x days), 7 - days) more days, where f is the
+  smallest sample factor at which the current difference would become
+  conclusive. The estimate assumes the difference stays as large as it looks
+  now; early differences usually shrink, so it is a lower bound.
+- **Novelty.** For the primary metric of a test running at least six days,
+  the relative lift of users who joined in the first half (by median first
+  day) is compared with that of later users; a z-test on the gap flags a
+  warning when p <= alpha and the early lift is larger. It is a warning, not a
+  verdict: the decision still rests on the whole test.
+
+Quality gate (300 seeds, 2,000 users a day for 28 days, 5% base conversion):
+the stopped-when-green A/A test is shipped in 0.7% of runs (the naive last
+p-value: 29%); a +15% lift run to the end is shipped in 86% (fixed test 97%:
+the price of being allowed to look); a +25% lift only for the first two weeks
+raises the novelty warning in 89%; an A/A test raises it in 4.7%. At a +10%
+lift with 28,000 users per group, the always-valid test finds it 43% of the
+time against 78% for a single planned look: if the stop date is fixed in
+advance, say so in the question and the stronger test is used. On the Udacity
+test the engine reads 23 daily checks, sequential p = 0.84, no novelty warning.
+
+Not implemented: clustered randomization (by store or city), which needs the
+cluster as the unit; outcomes are taken as finally observed, not as they stood
+on each day, so late conversions of early users count at every look.
 
 ## Drift-monitoring flow
 

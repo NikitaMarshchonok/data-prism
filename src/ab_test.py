@@ -266,3 +266,91 @@ def holm(p_values: Sequence[float]) -> List[float]:
         running = max(running, min(1.0, (count - rank) * values[index]))
         adjusted[index] = running
     return [float(value) for value in adjusted]
+
+
+# --------------------------------------------------------------------------
+# Results checked every day: always-valid inference
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Look:
+    """Cumulative per-variant summaries at one check (for example the end of a day)."""
+
+    label: str
+    n_control: int
+    mean_control: float
+    var_control: float
+    n_variant: int
+    mean_variant: float
+    var_variant: float
+
+
+def mixture_boundary(alpha: float) -> float:
+    """Mixing-variance multiplier that makes the mixture boundary tightest near the last look.
+
+    With tau^2 = V_last * (-2 log a + log(-2 log a + 1)) the normal-mixture
+    sequential test is close to optimal at the sample size reached
+    (Howard, Ramdas, McAuliffe and Sekhon 2021).
+    """
+    return -2.0 * math.log(alpha) + math.log(-2.0 * math.log(alpha) + 1.0)
+
+
+def _likelihood_ratio(theta: float, variance: float, tau2: float) -> float:
+    exponent = theta * theta * tau2 / (2.0 * variance * (variance + tau2))
+    return math.sqrt(variance / (variance + tau2)) * math.exp(min(exponent, 700.0))
+
+
+def _half_width(variance: float, tau2: float, alpha: float) -> float:
+    return math.sqrt(2.0 * variance * (variance + tau2) / tau2 * (math.log(1.0 / alpha) + 0.5 * math.log((variance + tau2) / variance)))
+
+
+def sequential_test(looks: Sequence[Look], *, alpha: float = 0.05) -> Optional[Dict[str, object]]:
+    """Mixture sequential probability ratio test (mSPRT) over the checks made.
+
+    The p-value and the confidence sequence stay valid whenever the test is
+    stopped, including "stop as soon as it looks significant" (Johari, Pekelis
+    and Walsh 2017): the chance that a variant without effect is ever declared
+    a winner is at most alpha.  The price is width: at the same sample size the
+    interval is about 1.4 times wider than the fixed-sample one.
+    """
+    usable = []
+    for look in looks:
+        if look.n_control < 2 or look.n_variant < 2:
+            continue
+        variance = look.var_control / look.n_control + look.var_variant / look.n_variant
+        if variance > 0 and np.isfinite(variance):
+            usable.append((look, variance))
+    if not usable:
+        return None
+    last_look, last_variance = usable[-1]
+    tau2 = last_variance * mixture_boundary(alpha)
+    p_value, lower, upper = 1.0, -math.inf, math.inf
+    crossed = None
+    for look, variance in usable:
+        theta = look.mean_variant - look.mean_control
+        p_value = min(p_value, 1.0 / _likelihood_ratio(theta, variance, tau2))
+        half = _half_width(variance, tau2, alpha)
+        lower, upper = max(lower, theta - half), min(upper, theta + half)
+        if crossed is None and p_value <= alpha:
+            crossed = look.label
+    theta = last_look.mean_variant - last_look.mean_control
+    more = None
+    if p_value > alpha and theta != 0:
+        # How many times the current sample would make today's difference
+        # conclusive, if it is real (the same tau keeps the comparison fair).
+        for factor in (1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0):
+            if 1.0 / _likelihood_ratio(theta, last_variance / factor, tau2) <= alpha:
+                more = factor
+                break
+    if lower > upper:
+        # Checks disagree beyond chance (the effect moved over time); keep the latest interval.
+        half = _half_width(last_variance, tau2, alpha)
+        lower, upper = theta - half, theta + half
+    return {
+        "p_value": float(min(1.0, p_value)),
+        "interval": [float(lower), float(upper)],
+        "looks": len(usable),
+        "first_conclusive_look": crossed,
+        "sample_factor_needed": more,
+        "tau2": float(tau2),
+    }

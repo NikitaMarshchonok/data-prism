@@ -374,6 +374,10 @@ def _ab_test_priority(experiment: Mapping[str, Any]) -> Dict[str, Any] | None:
         "keep_control": f"Keep {control}: no variant improves {metric}" + (f" and {harmed} got worse" if harmed else ""),
         "no_winner": f"No variant reliably beats {control} on {metric}",
         "too_small": f"The experiment is too small to compare variants on {metric}",
+        "keep_running": (
+            f"Variant {winner} looks {'better' if recommendation.get('direction_good') else 'worse'} on {metric}{lift}, "
+            "but it is too early to call"
+        ),
         "fix_the_split": "The experiment's split is broken: do not read a winner from it",
     }
     srm = experiment.get("srm") or {}
@@ -382,6 +386,13 @@ def _ab_test_priority(experiment: Mapping[str, Any]) -> Dict[str, Any] | None:
         "Users per variant: " + ", ".join(f"{name} {int(value):,}" for name, value in counts.items())
         + f" (split check p={_probability(srm.get('p_value'))})",
     ]
+    monitoring = experiment.get("monitoring") or {}
+    if monitoring.get("mode") == "sequential":
+        sequential = shown.get("sequential") or {}
+        evidence.append(
+            f"Checked as if every day was looked at ({monitoring.get('looks')} checks): always-valid p="
+            f"{_probability(sequential.get('adjusted_p_value'))}"
+        )
     for item in primary[:3]:
         interval = item.get("relative_interval") or [None, None]
         evidence.append(
@@ -400,6 +411,13 @@ def _ab_test_priority(experiment: Mapping[str, Any]) -> Dict[str, Any] | None:
             + "a smaller real effect needs more users or a longer run."
         ),
         "too_small": "Run the test longer or on more users before deciding.",
+        "keep_running": (
+            "Keep the test running and do not roll out yet"
+            + (f": about {recommendation['extra_days_needed']} more days would settle it if the difference is as large as it "
+               "looks now (early differences usually shrink)."
+               if recommendation.get("extra_days_needed") else ".")
+            + " The difference passes a one-time test, but results checked every day need stronger evidence."
+        ),
         "fix_the_split": "Find where users were lost or moved (assignment, tracking, bots, redirects) and rerun the test.",
     }
     risk = (

@@ -13,7 +13,8 @@ Every scenario also reports what a common shortcut would conclude:
 * three variants: any variant at p < 0.05 against the control, uncorrected;
 * pre-test values: the same test without CUPED (and, for the conversion
   lift, the plain test on conversion alone, which ignores the check metrics);
-* the summary table and the broken split have no shortcut to compare with.
+* results checked every day: the p-value at the check where the test was stopped;
+* the summary table, the novelty checks and the broken split have no shortcut to compare with.
 """
 
 from __future__ import annotations
@@ -108,6 +109,36 @@ def _summary_table(rng: np.random.Generator) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _dated_users(rng: np.random.Generator, *, days: int = 28, per_day: int = 2_000, lift: float = 0.0,
+                 early_only: bool = False) -> pd.DataFrame:
+    """Users assigned day by day; ``early_only`` gives the lift only to the first half (a novelty effect)."""
+    users = days * per_day
+    day = np.repeat(np.arange(days), per_day)
+    group = _split(rng, users)
+    gain = np.where(group == "treatment", lift, 0.0)
+    if early_only:
+        gain = np.where(day < days // 2, gain, 0.0)
+    converted = rng.random(users) < 0.05 * (1.0 + gain)
+    stamps = pd.Timestamp("2025-03-03") + pd.to_timedelta(day, unit="D") + pd.to_timedelta(rng.integers(0, 86_400, users), unit="s")
+    return pd.DataFrame({"user_id": np.arange(1, users + 1), "assigned_at": stamps, "group": group, "converted": converted.astype(int)})
+
+
+def _stopped_when_significant(rng: np.random.Generator) -> pd.DataFrame:
+    """An A/A test checked every evening and stopped the first time p < 0.05 (or after 28 days)."""
+    frame = _dated_users(rng)
+    day = (frame["assigned_at"] - frame["assigned_at"].min()).dt.days
+    for last in range(1, int(day.max()) + 1):
+        seen = frame[day <= last]
+        control, treatment = seen.loc[seen["group"] == "control", "converted"], seen.loc[seen["group"] == "treatment", "converted"]
+        if stats.ttest_ind(treatment, control, equal_var=False).pvalue <= 0.05:
+            return seen.reset_index(drop=True)
+    return frame
+
+
+def _naive_last_check(frame: pd.DataFrame, alpha: float) -> bool:
+    return _welch(frame, "group", "converted", "control", "treatment") <= alpha
+
+
 def _decision(report: dict) -> str:
     return str((report.get("recommendation") or {}).get("decision"))
 
@@ -151,6 +182,24 @@ SCENARIOS = (
              lambda report: _decision(report) == "ship",
              lambda frame, alpha: _welch(frame, "group", "spend", "control", "treatment") <= alpha,
              "Spend +4% with 2,000 users per group and each user's spend before the test"),
+    Scenario("aa_checked_daily", "false_alarm", 0.05,
+             lambda rng: (_stopped_when_significant(rng), "Analyze the A/B test"),
+             lambda report: _decision(report) in {"ship", "trade_off"}, _naive_last_check,
+             "A/A test checked every evening and stopped at the first p < 0.05; the naive reader reports that p-value"),
+    Scenario("dated_lift_run_to_the_end", "detection", 0.80,
+             lambda rng: (_dated_users(rng, lift=0.15), "Analyze the A/B test"),
+             lambda report: _decision(report) == "ship", _naive_last_check,
+             "Conversion +15% over 28 days of 2,000 users a day, judged by the always-valid test"),
+    Scenario("novelty_effect", "detection", 0.60,
+             lambda rng: (_dated_users(rng, lift=0.25, early_only=True), "Analyze the A/B test"),
+             lambda report: any((item.get("novelty") or {}).get("flagged") for item in report.get("results") or []),
+             None,
+             "Conversion +25% for users who joined in the first two weeks, no lift later: the novelty warning must fire"),
+    Scenario("aa_novelty_warning", "false_alarm", 0.05,
+             lambda rng: (_dated_users(rng), "Analyze the A/B test"),
+             lambda report: any((item.get("novelty") or {}).get("flagged") for item in report.get("results") or []),
+             None,
+             "A/A test over 28 days: a novelty warning is a false alarm"),
     Scenario("broken_split", "detection", 0.90, lambda rng: (_broken_split(rng), "Analyze the A/B test"),
              lambda report: _decision(report) == "fix_the_split",
              None,

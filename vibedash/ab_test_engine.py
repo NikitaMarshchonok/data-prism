@@ -35,10 +35,12 @@ import pandas as pd
 from src.ab_test import (
     SRM_ALPHA,
     Comparison,
+    Look,
     compare_counts,
     compare_means,
     compare_means_cuped,
     holm,
+    sequential_test,
     srm_check,
 )
 from src.column_semantics import column_terms, columns_for_role, is_identifier_name, profile_dataframe_columns
@@ -98,6 +100,21 @@ _BINARY_WORDS = {
 _POSITIVE = {"1", "true", "yes", "y", "да"}
 _PRE_WORDS = frozenset({"pre", "before", "baseline", "prev", "previous", "prior", "past", "historical",
                         "history", "до", "прошлый", "предыдущий", "lag"})
+
+
+_PLANNED = re.compile(
+    r"(planned|pre-?registered|fixed[\s-]?(?:horizon|sample|duration)|did\s*n[o']?t\s+(?:look|peek)|without\s+peeking|"
+    r"no\s+peeking|заранее|запланирован|не\s+подглядывал|фиксированн)",
+    re.IGNORECASE,
+)
+MIN_LOOKS = 3
+MAX_DAILY_LOOKS = 120
+NOVELTY_MIN_DAYS = 6
+
+
+def planned_stop(prompt: str) -> bool:
+    """True when the question says the test ran to a size or date fixed in advance."""
+    return bool(_PLANNED.search(str(prompt or "")))
 
 
 def wants_ab_test(prompt: str) -> bool:
@@ -367,6 +384,7 @@ class ABTestEngine:
                     "metric": f"{metric} per {total}", "column": str(metric), "kind": "rate", "variant": level,
                     "result": result, "successes": (int(grouped.loc[control, metric]), int(grouped.loc[level, metric])),
                     "lower_is_better": bool(LOWER_IS_BETTER.search(str(metric))),
+                    "looks": self._count_looks(frame, variant, total, metric, control, level),
                 })
         notes = [f"Read as a summary table: {metric_list(successes[:MAX_METRICS])} out of {total}, summed per variant."]
         if int(rows.max()) > 1:
@@ -409,6 +427,8 @@ class ABTestEngine:
             frame = frame[frame[unit].isin(kept)]
             per_user = frame.groupby(unit, sort=False)
             pieces = {variant: per_user[variant].first(), "__rows": per_user.size()}
+            if time_column is not None:
+                pieces["__first"] = pd.to_datetime(frame[time_column], errors="coerce").groupby(frame[unit], sort=False).min()
             flags = pd.DataFrame({
                 column: np.where(frame[column].isna(), np.nan, (frame[column] == _binary_levels(self.df[column])).astype(float))
                 for column in binary
@@ -432,6 +452,8 @@ class ABTestEngine:
                 notes.append(f"{mixed} {unit} value(s) appear in more than one variant and were left out.")
         else:
             users = frame.copy()
+            if time_column is not None:
+                users["__first"] = pd.to_datetime(users[time_column], errors="coerce")
             for column in binary:
                 positive = _binary_levels(self.df[column])
                 users[column] = np.where(users[column].isna(), np.nan, (users[column] == positive).astype(float))
@@ -462,6 +484,10 @@ class ABTestEngine:
                 }
                 if kind == "rate":
                     entry["successes"] = (int(np.nansum(base[metric])), int(np.nansum(other[metric])))
+                if result is not None and "__first" in users:
+                    entry["looks"] = self._user_looks(base, other, metric, covariate if result.adjustment else None, result)
+                    if metric == metrics[0]:
+                        entry["novelty"] = self._novelty(base, other, metric)
                 comparisons.append(entry)
         if time_column is not None:
             stamps = pd.to_datetime(self.df[time_column], errors="coerce").dropna()
@@ -474,6 +500,109 @@ class ABTestEngine:
                     )
         return self._finish(design, comparisons, counts, notes, kind="event_level" if event_level else "user_level",
                             unit_column=unit, extra={"mixed_users": mixed, "time_column": None if time_column is None else str(time_column)})
+
+    # .................................................. checks over time
+
+    @staticmethod
+    def _period(stamps: pd.Series) -> Optional[pd.Series]:
+        """Day of each user's first appearance (week when the test ran for months)."""
+        days = stamps.dt.floor("D")
+        distinct = days.dropna().nunique()
+        if distinct < MIN_LOOKS:
+            return None
+        return days.dt.to_period("W").dt.start_time if distinct > MAX_DAILY_LOOKS else days
+
+    def _user_looks(self, base: pd.DataFrame, other: pd.DataFrame, metric: Any, covariate: Any, result: Comparison) -> List[Look]:
+        """Cumulative summaries at the end of each day, as an analyst checking daily would have seen them.
+
+        Each user enters on the day first seen, with the metric as finally
+        observed; with CUPED the same adjustment as the final comparison is used.
+        """
+        def values(frame: pd.DataFrame) -> pd.Series:
+            value = frame[metric].astype(float)
+            if covariate is not None:
+                theta = result.adjustment["theta"]
+                pooled = pd.concat([base, other])
+                keep = pooled[metric].notna() & pooled[covariate].notna()
+                value = value - theta * (frame[covariate].astype(float) - pooled.loc[keep, covariate].astype(float).mean())
+            return value
+
+        stamps = pd.concat([base["__first"], other["__first"]])
+        periods = self._period(stamps)
+        if periods is None:
+            return []
+        control = pd.DataFrame({"value": values(base).to_numpy(), "period": periods.iloc[: len(base)].to_numpy()}).dropna()
+        variant = pd.DataFrame({"value": values(other).to_numpy(), "period": periods.iloc[len(base):].to_numpy()}).dropna()
+        looks = []
+        for moment in sorted(set(control["period"]) | set(variant["period"])):
+            c = control.loc[control["period"] <= moment, "value"].to_numpy()
+            v = variant.loc[variant["period"] <= moment, "value"].to_numpy()
+            if c.size >= 2 and v.size >= 2:
+                looks.append(Look(str(pd.Timestamp(moment).date()), c.size, float(c.mean()), float(c.var(ddof=1)),
+                                  v.size, float(v.mean()), float(v.var(ddof=1))))
+        return looks
+
+    def _count_looks(self, frame: pd.DataFrame, variant: Any, total: Any, metric: Any, control: Any, level: Any) -> List[Look]:
+        time_column = self._time_column()
+        if time_column is None:
+            return []
+        stamps = pd.to_datetime(frame[time_column], errors="coerce")
+        periods = self._period(stamps)
+        if periods is None:
+            return []
+        daily = pd.DataFrame({"period": periods, "arm": frame[variant], "n": frame[total], "x": frame[metric]}).dropna()
+        looks = []
+        for moment in sorted(daily["period"].unique()):
+            upto = daily[daily["period"] <= moment]
+            parts = []
+            for arm in (control, level):
+                chosen = upto[upto["arm"] == arm]
+                n, x = float(chosen["n"].sum()), float(chosen["x"].sum())
+                if n < 2:
+                    break
+                rate = x / n
+                parts.append((int(n), rate, rate * (1 - rate) * n / (n - 1)))
+            if len(parts) == 2:
+                looks.append(Look(str(pd.Timestamp(moment).date()), *parts[0], *parts[1]))
+        return looks
+
+    def _novelty(self, base: pd.DataFrame, other: pd.DataFrame, metric: Any) -> Optional[Dict[str, Any]]:
+        """Does the lift differ between users who joined early and late in the test?
+
+        A larger lift among early users is the usual sign of a novelty effect
+        (users try what is new, then return to habit).  Late users also had less
+        time to act, so the relative lifts are compared, and this is a warning,
+        not a verdict.
+        """
+        days = pd.concat([base["__first"], other["__first"]]).dt.floor("D")
+        if days.nunique() < NOVELTY_MIN_DAYS:
+            return None
+        cut = days.quantile(0.5)
+        parts = []
+        for early in (True, False):
+            pick_c = (base["__first"].dt.floor("D") <= cut) if early else (base["__first"].dt.floor("D") > cut)
+            pick_v = (other["__first"].dt.floor("D") <= cut) if early else (other["__first"].dt.floor("D") > cut)
+            result = compare_means(base.loc[pick_c, metric], other.loc[pick_v, metric], alpha=self.alpha)
+            if result is None or result.relative is None or result.mean_control <= 0:
+                return None
+            parts.append(result)
+        early, late = parts
+        # Delta-method standard errors of each relative lift, then a z-test of their gap.
+        def relative_se(result: Comparison) -> float:
+            return result.standard_error / result.mean_control
+        gap = early.relative - late.relative
+        se = float(np.hypot(relative_se(early), relative_se(late)))
+        if se <= 0:
+            return None
+        from scipy import stats as _stats
+        p_value = float(2 * _stats.norm.sf(abs(gap) / se))
+        return {
+            "split_day": str(pd.Timestamp(cut).date()),
+            "early_relative": float(early.relative),
+            "late_relative": float(late.relative),
+            "p_value": p_value,
+            "flagged": bool(p_value <= self.alpha and abs(early.relative) > abs(late.relative)),
+        }
 
     def _assignment_notes(self, frame: pd.DataFrame, variant: Any) -> List[str]:
         """A second column that should match the split (``landing_page`` for ``group``) but sometimes does not."""
@@ -543,7 +672,8 @@ class ABTestEngine:
         if rest:
             for entry, value in zip(rest, benjamini_hochberg([entry["result"].p_value for entry in rest])):
                 entry["adjusted_p_value"] = float(value)
-        results = [self._public(entry, entry["metric"] == primary, srm["flagged"]) for entry in valid]
+        monitoring = self._monitoring(valid, first, rest)
+        results = [self._public(entry, entry["metric"] == primary, srm["flagged"], monitoring) for entry in valid]
         recommendation = self._recommend(results, srm, design)
         report = self._status(
             "ok",
@@ -554,14 +684,42 @@ class ABTestEngine:
             primary_metric=primary,
             recommendation=recommendation,
             results=results,
-            notes=notes + self._method_notes(kind),
+            monitoring=monitoring,
+            notes=notes + self._monitoring_notes(monitoring, results) + self._method_notes(kind),
         )
         report["design"].update({key: value for key, value in extra.items() if key != "mixed_users"})
         return report
 
-    def _public(self, entry: Mapping[str, Any], primary: bool, broken: bool) -> Dict[str, Any]:
+    def _monitoring(self, valid: List[Dict[str, Any]], first: List[Dict[str, Any]], rest: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Sequential (always-valid) tests over the daily checks, when the data is dated."""
+        looks = max((len(entry.get("looks") or []) for entry in valid), default=0)
+        if looks < MIN_LOOKS:
+            return {"mode": "fixed", "reason": "no_dates", "looks": looks}
+        for entry in valid:
+            entry["sequential"] = sequential_test(entry.get("looks") or [], alpha=self.alpha)
+        for group, correction in ((first, holm), (rest, benjamini_hochberg)):
+            tested = [entry for entry in group if entry.get("sequential")]
+            if tested:
+                for entry, value in zip(tested, correction([entry["sequential"]["p_value"] for entry in tested])):
+                    entry["sequential"]["adjusted_p_value"] = float(value)
+        labels = [look.label for look in (valid[0].get("looks") or [])]
+        days = None
+        if len(labels) >= 2:
+            days = (pd.Timestamp(labels[-1]) - pd.Timestamp(labels[0])).days + 1
+        planned = planned_stop(self.prompt)
+        return {
+            "mode": "fixed" if planned else "sequential",
+            "reason": "planned_in_question" if planned else "dated_checks",
+            "looks": looks,
+            "first_check": labels[0] if labels else None,
+            "last_check": labels[-1] if labels else None,
+            "days": days,
+        }
+
+    def _public(self, entry: Mapping[str, Any], primary: bool, broken: bool, monitoring: Mapping[str, Any]) -> Dict[str, Any]:
         result: Comparison = entry["result"]
         adjusted = float(entry.get("adjusted_p_value", result.p_value))
+        sequential = entry.get("sequential")
         lower = entry.get("lower_is_better", False)
         too_small = min(result.n_control, result.n_variant) < MIN_USERS_PER_VARIANT or (
             entry["kind"] == "rate" and min(entry.get("successes", (MIN_SUCCESSES, MIN_SUCCESSES))) < MIN_SUCCESSES
@@ -572,11 +730,34 @@ class ABTestEngine:
             verdict = "too_small"
         elif adjusted <= self.alpha:
             verdict = "increase" if result.difference > 0 else "decrease"
+            if (monitoring.get("mode") == "sequential" and sequential
+                    and sequential.get("adjusted_p_value", sequential["p_value"]) > self.alpha):
+                # Significant at the last check, but not by a test that stays
+                # valid when results are checked every day.
+                verdict = "not_yet_confirmed"
         else:
             verdict = "no_detectable_effect"
         good = None
         if verdict in {"increase", "decrease"}:
             good = (verdict == "increase") != lower
+        direction_good = None if verdict != "not_yet_confirmed" else (result.difference > 0) != lower
+        public_sequential = None
+        if sequential:
+            low, high = sequential["interval"]
+            base = result.mean_control
+            factor = sequential.get("sample_factor_needed")
+            days = monitoring.get("days")
+            public_sequential = {
+                "p_value": sequential["p_value"],
+                "adjusted_p_value": sequential.get("adjusted_p_value", sequential["p_value"]),
+                "interval": [low, high],
+                "relative_interval": [low / base, high / base] if base > 0 and np.isfinite(low) and np.isfinite(high) else None,
+                "checks": sequential["looks"],
+                "first_conclusive_check": sequential.get("first_conclusive_look"),
+                "sample_factor_needed": factor,
+                # At least a full week in total: weekday and weekend users differ.
+                "extra_days_needed": int(max(np.ceil((factor - 1.0) * days), FULL_WEEK_DAYS - days)) if factor and days else None,
+            }
         return {
             "metric": entry["metric"],
             "column": entry["column"],
@@ -602,7 +783,10 @@ class ABTestEngine:
             "lower_is_better": bool(lower),
             "verdict": verdict,
             "good": good,
+            "direction_good": direction_good,
             "significant": verdict in {"increase", "decrease"},
+            "sequential": public_sequential,
+            "novelty": entry.get("novelty"),
         }
 
     def _recommend(self, results: List[Mapping[str, Any]], srm: Mapping[str, Any], design: Mapping[str, Any]) -> Dict[str, Any]:
@@ -620,6 +804,16 @@ class ABTestEngine:
             hurt = harmed(best["variant"])
             return {"decision": "trade_off" if hurt else "ship", "variant": best["variant"], "harmed_metrics": hurt}
         hurt = sorted({metric for item in primary for metric in harmed(item["variant"])})
+        pending = [item for item in primary if item["verdict"] == "not_yet_confirmed"]
+        if pending:
+            lead = max(pending, key=lambda item: abs(item["difference"]))
+            return {
+                "decision": "keep_running",
+                "variant": lead["variant"],
+                "direction_good": lead["direction_good"],
+                "extra_days_needed": (lead.get("sequential") or {}).get("extra_days_needed"),
+                "harmed_metrics": hurt,
+            }
         if all(item["good"] is False or harmed(item["variant"]) for item in primary):
             return {"decision": "keep_control", "variant": None, "harmed_metrics": hurt}
         return {"decision": "no_winner", "variant": None, "harmed_metrics": hurt}
@@ -634,7 +828,7 @@ class ABTestEngine:
         parts = []
         for item in primary:
             relative = f" ({item['relative']:+.1%})" if item.get("relative") is not None else ""
-            if item["verdict"] in {"increase", "decrease"}:
+            if item["verdict"] in {"increase", "decrease", "not_yet_confirmed"}:
                 parts.append(f"{item['variant']} vs {control}: {item['metric']} {item['control_value']:.4g} → "
                              f"{item['variant_value']:.4g}{relative}, adjusted p={item['adjusted_p_value']:.2g}")
             elif item["verdict"] == "too_small":
@@ -654,6 +848,12 @@ class ABTestEngine:
             ),
             "no_winner": f"No variant reliably beats the control on {primary[0]['metric']}.",
             "too_small": "The test is too small to compare the variants.",
+            "keep_running": (
+                f"{recommendation.get('variant')} looks {'better' if recommendation.get('direction_good') else 'worse'} on "
+                f"{primary[0]['metric']}, but not yet by a test that allows for checking results every day; keep the test running"
+                + (f" (about {recommendation['extra_days_needed']} more days if the difference is as large as it looks now; "
+                   "early differences usually shrink, so plan for longer)." if recommendation.get("extra_days_needed") else ".")
+            ),
         }[recommendation["decision"]]
         return lead + " " + "; ".join(parts) + "."
 
@@ -667,6 +867,32 @@ class ABTestEngine:
             "event_level": bool(event_level),
             "mixed_users": int(mixed),
         }
+
+    def _monitoring_notes(self, monitoring: Mapping[str, Any], results: List[Mapping[str, Any]]) -> List[str]:
+        notes = []
+        if monitoring.get("mode") == "sequential":
+            notes.append(
+                f"The data has dates, so we rebuilt the {monitoring['looks']} daily checks an analyst could have made "
+                f"({monitoring.get('first_check')} to {monitoring.get('last_check')}). Checking every day and stopping "
+                "at the first significant result turns a 5% false-win rate into about 25-30%, so a winner must also pass "
+                "a sequential test (mixture SPRT) whose p-value and interval stay valid however often results were checked."
+            )
+        elif monitoring.get("reason") == "planned_in_question":
+            notes.append("The question says the stopping point was fixed in advance, so the fixed-sample test is used; it "
+                         "is only valid if results were not used to decide when to stop.")
+        else:
+            notes.append("The data has no dates, so the result assumes the test ran to a size fixed in advance; if it was "
+                         "stopped early because it looked good, the false-win rate is higher than stated.")
+        for item in results:
+            novelty = item.get("novelty")
+            if novelty and novelty.get("flagged"):
+                notes.append(
+                    f"The lift of {item['variant']} on {item['metric']} is larger among users who joined early "
+                    f"({novelty['early_relative']:+.1%}, until {novelty['split_day']}) than among later users "
+                    f"({novelty['late_relative']:+.1%}, p={novelty['p_value']:.2g}): this can be a novelty effect that "
+                    "fades, so check the effect again after a few more weeks."
+                )
+        return notes
 
     def _method_notes(self, kind: str) -> List[str]:
         notes = [

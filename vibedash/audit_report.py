@@ -366,6 +366,23 @@ def _ab_test_section(experiment: Mapping[str, Any]) -> dict[str, Any]:
             f"p {_format_p_value(item.get('p_value'))}, adjusted p {_format_p_value(item.get('adjusted_p_value'))}; "
             f"detectable effect ±{_number_text(item.get('detectable_effect'))}."
         )]
+        sequential = _mapping(item.get("sequential"))
+        if sequential:
+            seq_interval = _sequence(sequential.get("interval"))
+            details.append(clean_text(
+                f"Always-valid (mixture SPRT) over {sequential.get('checks')} daily checks: p {_format_p_value(sequential.get('p_value'))}, "
+                f"adjusted p {_format_p_value(sequential.get('adjusted_p_value'))}, confidence sequence "
+                f"[{_number_text(seq_interval[0] if len(seq_interval) == 2 else None)}, {_number_text(seq_interval[1] if len(seq_interval) == 2 else None)}]"
+                + (f"; first conclusive on {sequential.get('first_conclusive_check')}" if sequential.get("first_conclusive_check") else "")
+                + "."
+            ))
+        novelty = _mapping(item.get("novelty"))
+        if novelty:
+            details.append(clean_text(
+                f"Early vs late users (split on {novelty.get('split_day')}): lift {_signed_rate(novelty.get('early_relative'))} vs "
+                f"{_signed_rate(novelty.get('late_relative'))}, p {_format_p_value(novelty.get('p_value'))}"
+                + (" — possible novelty effect." if novelty.get("flagged") else ".")
+            ))
         if cuped:
             details.append(clean_text(
                 f"CUPED with {cuped.get('covariate')}: variance reduced by {_signed_rate(cuped.get('variance_reduction')).lstrip('+')}."
@@ -376,6 +393,7 @@ def _ab_test_section(experiment: Mapping[str, Any]) -> dict[str, Any]:
             "variant": clean_text(item.get("variant"), maximum=MAX_LABEL_LENGTH),
             "primary": item.get("primary") is True,
             "significant": item.get("significant") is True,
+            "pending": item.get("verdict") == "not_yet_confirmed",
             "details": details,
         })
     counts = _mapping(experiment.get("counts"))
