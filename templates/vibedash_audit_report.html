@@ -125,6 +125,18 @@
             {{ technical(item.details) }}
         </div>
         {% endfor %}
+        {% for item in report.ab_test.segments %}
+        <div class="card">
+            <small>For whom · {{ item.column }} · {{ "Effect differs" if item.differs else "Same effect within noise" }}</small>
+            {% if item.plain %}
+            <h3>{{ item.plain.headline }}</h3>
+            <p>{{ item.plain.meaning }}</p>
+            {% else %}
+            <h3>{{ item.column }}</h3>
+            {% endif %}
+            {{ technical(item.details) }}
+        </div>
+        {% endfor %}
     </section>
     {% set next_section = next_section + 1 %}
     {% endif %}

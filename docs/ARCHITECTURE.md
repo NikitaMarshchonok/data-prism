@@ -653,9 +653,64 @@ time against 78% for a single planned look: if the stop date is fixed in
 advance, say so in the question and the stronger test is used. On the Udacity
 test the engine reads 23 daily checks, sequential p = 0.84, no novelty warning.
 
+#### For whom did it work? (segments)
+
+After "did it work?" comes "for whom?", and it is where most false findings in
+experiments come from: split an A/A test by device, country and new/returning
+(13 segments) and 45% of the time at least one segment "wins" at p < 0.05
+(gate below). Calling a lift "only on mobile" because mobile is significant and
+desktop is not is the same mistake: with the same +10% on every device, that
+reading appears in 86% of runs.
+
+- **Which columns may split users.** Only attributes fixed before the test:
+  names such as device, platform, country, region, channel, source, segment,
+  cohort, tier, age, gender, new/returning (yes/no columns only with names
+  such as mobile, new, returning, guest), pre-test numbers split into quarters,
+  and any column the question names. Other label columns are considered only
+  when the question asks about segments. Outcome-like names (conversion,
+  purchase, churn, ...) never split users. Two checks remove columns the variant
+  may have changed: a chi-square test of segment by variant (p < 0.001: the
+  shares differ, so the variant probably moved users between segments, such as
+  a plan chosen after seeing the page), and, for event rows, a segment must not
+  change between a user's rows in more than 5% of users.
+- **One test per split.** The primary metric's effect is estimated in every
+  segment (log of the ratio of means with a delta-method standard error, so
+  "+10% everywhere" is one effect even when baselines differ; the difference
+  of means when a mean is not positive). Cochran's Q then asks one question per
+  split, "does the effect differ between these segments?", and the Q p-values
+  are Holm-corrected across splits and variants. Segments with fewer than 200
+  users per arm (or 5 conversions) are merged into "other"; at most ten
+  segments and eight splits are read.
+- **Shrinkage.** Each segment's effect is also shown shrunk toward the common
+  effect by its noise (DerSimonian-Laird random effects), because the largest
+  of many noisy estimates is usually too large (winner's curse).
+- **Verdicts.** A segment is called reliably better or worse only when its
+  split differs and its own effect passes Holm across that split's segments.
+  Segments refine the decision and never overturn it: a winner that is reliably
+  worse for a segment ships with a warning to check that segment first; with no
+  overall winner, a reliably better segment is reported as a hypothesis for a
+  new test aimed at it, not as a reason to ship there.
+
+Quality gate (300 seeds): an A/A test split 13 ways shows a "differs" in 3.7%
+of runs (naive "some segment wins": 45%); the same +10% on every device with
+baselines of 2%, 8% and 5% in 4.0% (naive "works on one device, not another":
+86%); a +20% lift on mobile only (120,000 users) is found and mobile named in
+86%; a device where the variant hurts (-40% on tablet, +15% elsewhere) is named
+in 100%; a plan chosen after seeing the variant is kept out of the splits in
+100%. On public data: the Udacity landing-page test joined with each user's
+country shows no difference by country (UK +1.1%, US -1.6%, CA -6.2%; Q
+p = 0.26), in line with the course's interaction model; in the Kaggle
+ad-vs-PSA marketing test (588,101 users) "most ads day" is rejected as a split
+because its shares differ between arms (Thursday 14.0% vs 16.6%, p ~ 1e-48): it
+is the result of ad serving, not a property of the user.
+
 Not implemented: clustered randomization (by store or city), which needs the
 cluster as the unit; outcomes are taken as finally observed, not as they stood
-on each day, so late conversions of early users count at every look.
+on each day, so late conversions of early users count at every look. Segments
+are read once at the end of the test (not with the always-valid test), only on
+the primary metric, and only for user- and event-level tables; models of the
+effect over many attributes at once (causal forests, uplift models) are not
+implemented.
 
 ## Drift-monitoring flow
 

@@ -353,6 +353,12 @@ def _ab_value(value: Any, kind: str) -> str:
     return f"{number:.2%}" if kind == "rate" else f"{number:,.4g}"
 
 
+def _segment_text(value: Any, scale: Any) -> str:
+    if not isinstance(value, (int, float)):
+        return "n/a"
+    return f"{float(value):+.1%}" if scale == "relative" else f"{float(value):+.3g}"
+
+
 def _ab_test_priority(experiment: Mapping[str, Any]) -> Dict[str, Any] | None:
     """Which variant won the experiment, or why the test cannot name one."""
     if experiment.get("status") != "ok" or not experiment.get("results"):
@@ -400,6 +406,15 @@ def _ab_test_priority(experiment: Mapping[str, Any]) -> Dict[str, Any] | None:
             f"{_ab_value(item.get('variant_value'), item.get('kind'))}; relative lift 95% CI "
             f"[{_ab_value(interval[0], 'rate')}, {_ab_value(interval[1], 'rate')}]; adjusted p={_probability(item.get('adjusted_p_value'))}"
         )
+    segments = experiment.get("segments") or {}
+    for split in (segments.get("differs") or [])[:2]:
+        rows = ", ".join(
+            f"{row.get('segment')} {_segment_text(row.get('effect'), split.get('scale'))}" for row in (split.get("levels") or [])[:4]
+        )
+        evidence.append(
+            f"Effect of {split.get('variant')} differs by {split.get('column')} (one test per split, adjusted "
+            f"p={_probability(split.get('adjusted_p_value'))}): {rows}"
+        )
     detectable = shown.get("detectable_relative")
     actions = {
         "ship": f"Roll out {winner}, and keep watching {metric} for a few weeks to confirm the lift holds.",
@@ -420,6 +435,14 @@ def _ab_test_priority(experiment: Mapping[str, Any]) -> Dict[str, Any] | None:
         ),
         "fix_the_split": "Find where users were lost or moved (assignment, tracking, bots, redirects) and rerun the test.",
     }
+    action = actions.get(decision, "Review the experiment with its owner.")
+    for warning in (recommendation.get("segment_warnings") or [])[:2]:
+        action += (f" {warning.get('column')} = {warning.get('segment')} is reliably worse "
+                   f"({_segment_text(warning.get('effect'), warning.get('scale'))}): "
+                   + ("check it before a full rollout." if decision in {"ship", "trade_off"} else "fix it before testing again."))
+    for hint in (recommendation.get("segment_hypotheses") or [])[:1]:
+        action += (f" {hint.get('column')} = {hint.get('segment')} did better "
+                   f"({_segment_text(hint.get('effect'), hint.get('scale'))}); test that segment on its own before acting on it.")
     risk = (
         "A broken split means the groups differ for reasons other than the variant."
         if decision == "fix_the_split" else
@@ -431,7 +454,7 @@ def _ab_test_priority(experiment: Mapping[str, Any]) -> Dict[str, Any] | None:
         "finding": str(experiment.get("summary") or ""),
         "evidence": evidence,
         "risk": risk,
-        "action": actions.get(decision, "Review the experiment with its owner."),
+        "action": action,
         "confidence": "high" if decision in {"ship", "trade_off", "keep_control"} else "medium" if decision == "no_winner" else "exploratory",
         "source": "ab_test",
         "columns": [str(primary[0].get("column") or metric)],

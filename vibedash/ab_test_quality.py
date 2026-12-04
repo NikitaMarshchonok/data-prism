@@ -14,7 +14,10 @@ Every scenario also reports what a common shortcut would conclude:
 * pre-test values: the same test without CUPED (and, for the conversion
   lift, the plain test on conversion alone, which ignores the check metrics);
 * results checked every day: the p-value at the check where the test was stopped;
-* the summary table, the novelty checks and the broken split have no shortcut to compare with.
+* segments: "it worked for segment X" from any of 13 segments at p < 0.05, and
+  "it worked on one device but not another" (one significant, one not);
+* the summary table, the novelty checks, the remaining segment checks and the
+  broken split have no shortcut to compare with.
 """
 
 from __future__ import annotations
@@ -157,6 +160,66 @@ def _naive_any_metric(frame: pd.DataFrame, alpha: float) -> bool:
                for column in ("converted", "revenue", "pages_viewed", "minutes_on_site"))
 
 
+_DEVICES = np.array(["mobile", "desktop", "tablet"], dtype=object)
+
+
+def _segmented(rng: np.random.Generator, *, users: int = 120_000, lift=None, base=None, plan_effect: float = 0.0) -> pd.DataFrame:
+    """Users with device, country and new/returning; ``lift`` and ``base`` map a device to its lift and baseline."""
+    group = _split(rng, users)
+    device = rng.choice(_DEVICES, size=users, p=[0.5, 0.35, 0.15])
+    gain = pd.Series(device).map(lambda name: (lift or {}).get(name, 0.0)).to_numpy(float)
+    rate = pd.Series(device).map(lambda name: (base or {}).get(name, 0.05)).to_numpy(float)
+    treated = group == "treatment"
+    converted = rng.random(users) < rate * np.where(treated, 1.0 + gain, 1.0)
+    frame = pd.DataFrame({
+        "user_id": np.arange(1, users + 1),
+        "group": group,
+        "device": device,
+        "country": rng.choice(np.array(list("ABCDEFGH"), dtype=object), size=users),
+        "new_user": rng.integers(0, 2, users),
+        "converted": converted.astype(int),
+    })
+    if plan_effect:
+        # Chosen after seeing the variant: the treatment nudges users to the pro plan.
+        pro = rng.random(users) < np.where(treated, 0.20 + plan_effect, 0.20)
+        frame["plan_chosen"] = np.where(pro, "pro", "basic")
+    return frame
+
+
+def _differs(report: dict, column: Optional[str] = None) -> bool:
+    segments = report.get("segments") or {}
+    return any(column in (None, item["column"]) for item in segments.get("differs") or [])
+
+
+def _segment_verdict(report: dict, column: str, segment: str) -> Optional[str]:
+    for item in (report.get("segments") or {}).get("tested") or []:
+        if item["column"] == column:
+            for row in item["levels"]:
+                if row["segment"] == segment:
+                    return row["verdict"]
+    return None
+
+
+def _segment_p_values(frame: pd.DataFrame) -> list:
+    values = []
+    for column in ("device", "country", "new_user"):
+        for level in frame[column].unique():
+            part = frame[frame[column] == level]
+            values.append(_welch(part, "group", "converted", "control", "treatment"))
+    return values
+
+
+def _naive_any_segment(frame: pd.DataFrame, alpha: float) -> bool:
+    """'It worked for segment X': any of the 13 segments at p < alpha."""
+    return min(_segment_p_values(frame)) <= alpha
+
+
+def _naive_here_not_there(frame: pd.DataFrame, alpha: float) -> bool:
+    """'It worked on one device but not another': one device significant, another not."""
+    values = [_welch(frame[frame["device"] == name], "group", "converted", "control", "treatment") for name in _DEVICES]
+    return min(values) <= alpha < max(values)
+
+
 SCENARIOS = (
     Scenario("aa_several_metrics", "false_alarm", 0.05, lambda rng: (_users(rng), "Analyze the A/B test"),
              _any_primary_win, _naive_any_metric,
@@ -204,6 +267,31 @@ SCENARIOS = (
              lambda report: _decision(report) == "fix_the_split",
              None,
              "5% of treatment users lost by tracking; the split check must stop the readout"),
+    Scenario("aa_segments", "false_alarm", 0.05,
+             lambda rng: (_segmented(rng, users=20_000), "Analyze the A/B test"),
+             lambda report: _differs(report), _naive_any_segment,
+             "A/A test split by device, country and new/returning (13 segments); any 'differs' is a false alarm"),
+    Scenario("uniform_lift_segments", "false_alarm", 0.05,
+             lambda rng: (_segmented(rng, lift={"mobile": 0.10, "desktop": 0.10, "tablet": 0.10},
+                                     base={"mobile": 0.02, "desktop": 0.08, "tablet": 0.05}), "Analyze the A/B test"),
+             lambda report: _differs(report), _naive_here_not_there,
+             "+10% on every device with different baselines (2%, 8%, 5%); 'works on one device, not another' is a false alarm"),
+    Scenario("lift_only_on_mobile", "detection", 0.80,
+             lambda rng: (_segmented(rng, lift={"mobile": 0.20}), "Analyze the A/B test"),
+             lambda report: _differs(report, "device") and _segment_verdict(report, "device", "mobile") == "better",
+             None,
+             "+20% conversion on mobile only, 120,000 users: the device split must be found and mobile named"),
+    Scenario("harmed_segment", "detection", 0.80,
+             lambda rng: (_segmented(rng, lift={"mobile": 0.15, "desktop": 0.15, "tablet": -0.40}), "Analyze the A/B test"),
+             lambda report: _segment_verdict(report, "device", "tablet") == "worse",
+             None,
+             "+15% on mobile and desktop but -40% on tablet: the harmed segment must be named"),
+    Scenario("segment_changed_by_variant", "detection", 0.90,
+             lambda rng: (_segmented(rng, users=20_000, plan_effect=0.05), "Analyze the A/B test: for whom did it work?"),
+             lambda report: any(item["column"] == "plan_chosen" for item in (report.get("segments") or {}).get("skipped") or [])
+             and not any(item["column"] == "plan_chosen" for item in (report.get("segments") or {}).get("tested") or []),
+             None,
+             "A plan chosen after seeing the variant must not split users (the split check on segments must reject it)"),
 )
 
 

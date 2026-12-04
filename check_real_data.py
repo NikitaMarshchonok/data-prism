@@ -89,6 +89,11 @@ def check_file(path: Path, prompt: str = "Analyze the data") -> Dict[str, Any]:
                 "design": experiment.get("design"),
                 "decision": (experiment.get("recommendation") or {}).get("decision"),
                 "summary": experiment.get("summary"),
+                "monitoring": (experiment.get("monitoring") or {}).get("mode"),
+                "segments": [
+                    {"column": item.get("column"), "differs": item.get("differs"), "adjusted_p_value": item.get("adjusted_p_value")}
+                    for item in (experiment.get("segments") or {}).get("tested") or []
+                ],
             }
         change = dashboard.get("change_effect") or {}
         if change.get("status") != "not_requested":

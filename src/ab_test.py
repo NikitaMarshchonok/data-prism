@@ -354,3 +354,85 @@ def sequential_test(looks: Sequence[Look], *, alpha: float = 0.05) -> Optional[D
         "sample_factor_needed": more,
         "tau2": float(tau2),
     }
+
+
+# --------------------------------------------------------------------------
+# For whom did it work?  Differences of the effect between segments
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class SegmentEffect:
+    """The effect of one variant inside one segment, on the scale the segments are compared on."""
+
+    n_control: int
+    n_variant: int
+    mean_control: float
+    mean_variant: float
+    estimate: float  # log(variant mean / control mean) on the relative scale, else the difference
+    standard_error: float
+    scale: str  # relative or absolute
+
+
+def segment_effect(control: Sequence[float], variant: Sequence[float], *, scale: str = "relative") -> Optional[SegmentEffect]:
+    """Effect inside a segment.
+
+    On the relative scale the estimate is the log of the ratio of means, with
+    the delta-method variance var(c)/(n m_c^2) + var(v)/(n m_v^2): a lift of
+    +10% in every segment is then the *same* effect even when the segments'
+    baselines differ, which is how lifts are read in practice.  The absolute
+    scale (difference of means) is used when a mean is not positive.
+    """
+    c, v = _clean(control), _clean(variant)
+    if c.size < 2 or v.size < 2:
+        return None
+    mc, mv = float(c.mean()), float(v.mean())
+    vc, vv = float(c.var(ddof=1)) / c.size, float(v.var(ddof=1)) / v.size
+    if scale == "relative":
+        if mc <= 0 or mv <= 0:
+            return None
+        estimate = math.log(mv / mc)
+        variance = vc / mc ** 2 + vv / mv ** 2
+    else:
+        estimate = mv - mc
+        variance = vc + vv
+    if not np.isfinite(variance) or variance <= 0:
+        return None
+    return SegmentEffect(int(c.size), int(v.size), mc, mv, float(estimate), float(math.sqrt(variance)), scale)
+
+
+def heterogeneity(estimates: Sequence[float], standard_errors: Sequence[float]) -> Optional[Dict[str, object]]:
+    """Does the effect differ between segments?  Cochran's Q with random-effects shrinkage.
+
+    Q compares each segment's effect with their precision-weighted mean; under
+    "the same effect everywhere" it follows a chi-square with k - 1 degrees of
+    freedom.  This one test per segmentation replaces k separate tests of
+    "did it work in segment i", which is where false findings come from: with
+    13 segments an A/A test shows at least one "winning" segment about 40% of
+    the time.
+
+    The between-segment variance tau^2 (DerSimonian-Laird) shrinks each
+    segment's effect toward the common one in proportion to its noise, so the
+    largest segment effect is not over-reported (the winner's curse).
+    """
+    d, s = np.asarray(estimates, dtype=float), np.asarray(standard_errors, dtype=float)
+    keep = np.isfinite(d) & np.isfinite(s) & (s > 0)
+    d, s = d[keep], s[keep]
+    if d.size < 2:
+        return None
+    w = 1.0 / s ** 2
+    pooled = float(np.sum(w * d) / np.sum(w))
+    q = float(np.sum(w * (d - pooled) ** 2))
+    df = d.size - 1
+    p_value = float(stats.chi2.sf(q, df))
+    scale = float(np.sum(w) - np.sum(w ** 2) / np.sum(w))
+    tau2 = max(0.0, (q - df) / scale) if scale > 0 else 0.0
+    weight = tau2 / (tau2 + s ** 2)
+    return {
+        "q": q,
+        "df": df,
+        "p_value": p_value,
+        "pooled": pooled,
+        "pooled_se": float(math.sqrt(1.0 / np.sum(w))),
+        "tau2": tau2,
+        "shrunken": [float(pooled + share * (value - pooled)) for share, value in zip(weight, d)],
+    }
