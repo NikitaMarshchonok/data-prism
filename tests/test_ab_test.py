@@ -7,9 +7,11 @@ import numpy as np
 import pandas as pd
 from flask import Flask, render_template
 
-from src.ab_test import compare_counts, compare_means, compare_means_cuped, compare_ratios, holm, srm_check
-from vibedash.ab_test_engine import ABTestEngine, parse_expected_split, wants_ab_test
-from vibedash.ab_test_quality import _events, _users, _with_history, evaluate_ab_tests
+from scipy import stats
+
+from src.ab_test import Look, compare_counts, compare_means, compare_means_cuped, compare_ratios, holm, sequential_test, srm_check
+from vibedash.ab_test_engine import ABTestEngine, parse_expected_split, planned_stop, wants_ab_test
+from vibedash.ab_test_quality import _dated_users, _events, _stopped_when_significant, _users, _with_history, evaluate_ab_tests
 from vibedash.audit_report import build_audit_report_context
 from vibedash.generator_bridge import generate_dashboard_data
 from vibedash.plain_language import KNOWN_PRIORITY_CATEGORIES, explain_ab_result, explain_ab_test, explain_priority
@@ -65,6 +67,47 @@ class PrimitiveTests(unittest.TestCase):
         self.assertEqual(holm([0.01, 0.04, 0.03]), [0.03, 0.06, 0.06])
 
 
+class SequentialTests(unittest.TestCase):
+    @staticmethod
+    def looks(rng, days, per_day, lift):
+        control = rng.random((days, per_day)) < 0.05
+        variant = rng.random((days, per_day)) < 0.05 * (1 + lift)
+        result, fixed = [], []
+        for day in range(days):
+            c, v = control[: day + 1].ravel(), variant[: day + 1].ravel()
+            result.append(Look(str(day), c.size, c.mean(), c.var(ddof=1), v.size, v.mean(), v.var(ddof=1)))
+            fixed.append(stats.ttest_ind(v, c, equal_var=False).pvalue)
+        return result, np.array(fixed)
+
+    def test_stopping_at_the_first_significant_day_does_not_fool_it(self):
+        rng = np.random.default_rng(10)
+        fooled_fixed = fooled_sequential = 0
+        for _ in range(300):
+            looks, fixed = self.looks(rng, 21, 500, 0.0)
+            stop = int(np.argmax(fixed <= 0.05)) if (fixed <= 0.05).any() else len(looks) - 1
+            fooled_fixed += fixed[stop] <= 0.05
+            fooled_sequential += sequential_test(looks[: stop + 1])["p_value"] <= 0.05
+        self.assertGreater(fooled_fixed / 300, 0.15)
+        self.assertLessEqual(fooled_sequential / 300, 0.05)
+
+    def test_real_effects_are_found_and_covered(self):
+        rng = np.random.default_rng(11)
+        looks, _ = self.looks(rng, 28, 2000, 0.3)
+        result = sequential_test(looks)
+        self.assertLess(result["p_value"], 0.05)
+        self.assertIsNotNone(result["first_conclusive_look"])
+        low, high = result["interval"]
+        self.assertLess(low, 0.015)
+        self.assertGreater(high, 0.015)
+        self.assertIsNone(result["sample_factor_needed"])
+
+    def test_suggests_how_much_more_data_is_needed(self):
+        looks = [Look(str(day), 1000 * day, 0.05, 0.0475, 1000 * day, 0.054, 0.0511) for day in range(1, 8)]
+        result = sequential_test(looks)
+        self.assertGreater(result["p_value"], 0.05)
+        self.assertGreater(result["sample_factor_needed"], 1)
+
+
 class ReadingTheQuestionTests(unittest.TestCase):
     def test_intent_and_planned_split(self):
         self.assertTrue(wants_ab_test("Which variant won the A/B test?"))
@@ -73,6 +116,9 @@ class ReadingTheQuestionTests(unittest.TestCase):
         self.assertEqual(parse_expected_split("The test was split 90/10", 2), [0.9, 0.1])
         self.assertEqual(parse_expected_split("33/33/34 traffic", 3), [0.33, 0.33, 0.34])
         self.assertIsNone(parse_expected_split("90/10", 3))
+        self.assertTrue(planned_stop("We planned the test for 28 days in advance"))
+        self.assertTrue(planned_stop("Тест длину определили заранее"))
+        self.assertFalse(planned_stop("Analyze the A/B test"))
 
 
 class EngineTests(unittest.TestCase):
@@ -170,6 +216,35 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(ABTestEngine(pd.DataFrame({"x": [1.0, 2.0]}), prompt="Show x").analyze()["status"], "not_requested")
         self.assertEqual(ABTestEngine(pd.DataFrame(), prompt="A/B test").analyze()["status"], "not_requested")
 
+    def test_dated_tests_are_judged_as_if_checked_every_day(self):
+        report = ABTestEngine(_dated_users(np.random.default_rng(12), lift=0.3), prompt="Analyze the A/B test").analyze()
+        self.assertEqual(report["monitoring"]["mode"], "sequential")
+        self.assertEqual(report["monitoring"]["looks"], 28)
+        item = report["results"][0]
+        self.assertLess(item["sequential"]["adjusted_p_value"], 0.05)
+        self.assertEqual(report["recommendation"]["decision"], "ship")
+        planned = ABTestEngine(_dated_users(np.random.default_rng(12), lift=0.3), prompt="Analyze the A/B test, duration planned in advance").analyze()
+        self.assertEqual(planned["monitoring"]["mode"], "fixed")
+        self.assertEqual(ABTestEngine(_users(np.random.default_rng(12), users=2000)).analyze()["monitoring"]["mode"], "fixed")
+
+    def test_a_test_stopped_when_it_looked_good_is_told_to_keep_running(self):
+        decisions = set()
+        for seed in range(12):
+            frame = _stopped_when_significant(np.random.default_rng(seed))
+            report = ABTestEngine(frame, prompt="Analyze the A/B test").analyze()
+            decisions.add(report["recommendation"]["decision"])
+            if report["recommendation"]["decision"] == "keep_running":
+                self.assertEqual(report["results"][0]["verdict"], "not_yet_confirmed")
+                self.assertFalse(report["results"][0]["significant"])
+                self.assertIn("keep the test running", report["summary"])
+        self.assertIn("keep_running", decisions)
+        self.assertNotIn("ship", decisions)
+
+    def test_novelty_warning(self):
+        report = ABTestEngine(_dated_users(np.random.default_rng(13), lift=0.3, early_only=True), prompt="Analyze the A/B test").analyze()
+        self.assertTrue(report["results"][0]["novelty"]["flagged"])
+        self.assertTrue(any("novelty effect" in note for note in report["notes"]))
+
     def test_a_second_column_that_disagrees_with_the_split_is_reported(self):
         frame = _users(np.random.default_rng(8), users=4000)
         frame["landing_page"] = np.where(frame["group"] == "control", "old_page", "new_page")
@@ -204,11 +279,11 @@ class IntegrationTests(unittest.TestCase):
         experiment = json.loads(json.dumps(self.dashboard["ab_test"]))
         item = experiment["results"][0]
         for verdict, good in (("increase", True), ("decrease", False), ("no_detectable_effect", None),
-                              ("too_small", None), ("invalid_split", None)):
+                              ("too_small", None), ("invalid_split", None), ("not_yet_confirmed", None)):
             item.update(verdict=verdict, good=good)
             explanation = explain_ab_result(item, experiment["design"])
             self.assertTrue(explanation and all(explanation.values()), verdict)
-        for decision in ("ship", "trade_off", "keep_control", "no_winner", "too_small", "fix_the_split"):
+        for decision in ("ship", "trade_off", "keep_control", "no_winner", "too_small", "fix_the_split", "keep_running"):
             experiment["recommendation"] = {"decision": decision, "variant": "treatment", "harmed_metrics": ["revenue"]}
             self.assertTrue(explain_ab_test(experiment)["headline"], decision)
         self.assertIsNone(explain_ab_test({"status": "not_requested"}))
@@ -232,6 +307,7 @@ class QualityGateTests(unittest.TestCase):
         rows = {item["name"]: item for item in report["scenarios"]}
         self.assertGreater(rows["aa_orders_of_repeat_customers"]["naive_rate"], 2 * rows["aa_orders_of_repeat_customers"]["rate"])
         self.assertGreater(rows["cuped_small_lift"]["rate"], rows["cuped_small_lift"]["naive_rate"])
+        self.assertGreater(rows["aa_checked_daily"]["naive_rate"], 3 * rows["aa_checked_daily"]["rate"] + 0.05)
 
 
 if __name__ == "__main__":

@@ -115,7 +115,7 @@
         {% elif report.ab_test.summary %}<p>{{ report.ab_test.summary }}</p>{% endif %}
         {% for item in report.ab_test.results %}
         <div class="card">
-            <small>{{ "Decides the test" if item.primary else "Check metric" }} · {{ "Reliable difference" if item.significant else "No reliable difference" }}</small>
+            <small>{{ "Decides the test" if item.primary else "Check metric" }} · {{ "Reliable difference" if item.significant else ("Too early to call" if item.pending else "No reliable difference") }}</small>
             {% if item.plain %}
             <h3>{{ item.plain.headline }}</h3>
             <p>{{ item.plain.meaning }}</p>

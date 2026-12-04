@@ -1259,7 +1259,7 @@ def explain_ab_result(item: Mapping[str, Any], design: Optional[Mapping[str, Any
     kind = item.get("kind")
     before, after = _ab_value(item.get("control_value"), kind), _ab_value(item.get("variant_value"), kind)
     if not all((metric, variant, control, before, after)) or verdict not in {
-        "increase", "decrease", "no_detectable_effect", "too_small", "invalid_split"
+        "increase", "decrease", "no_detectable_effect", "too_small", "invalid_split", "not_yet_confirmed"
     }:
         return None
     users = f"{_count(item.get('n_control')) or 0:,} users on {control} with {_count(item.get('n_variant')) or 0:,} on {variant}"
@@ -1282,6 +1282,18 @@ def explain_ab_result(item: Mapping[str, Any], design: Optional[Mapping[str, Any
             "Run the test longer or on more users.",
         )
     lift = _ab_lift(item)
+    sequential = item.get("sequential") if isinstance(item.get("sequential"), Mapping) else {}
+    if verdict == "not_yet_confirmed" and lift:
+        extra = _count(sequential.get("extra_days_needed"))
+        return _explanation(
+            f"{metric} looks {'higher' if (_number(item.get('difference')) or 0) > 0 else 'lower'} with {variant} "
+            f"({after} vs {before}, {lift}), but it is too early to call.",
+            f"We compared {users}. The difference would pass a one-time test, but the data shows the test could have "
+            "been checked every day, and checking daily until something looks significant produces false winners "
+            "about a quarter of the time. A test that allows for that is not convinced yet.",
+            "Keep the test running" + (f": about {extra} more days would settle it if the difference is as large as it looks "
+                                       "now; early differences usually shrink, so plan for longer." if extra else "."),
+        )
     if verdict in {"increase", "decrease"} and lift:
         better = item.get("good") is True
         return _explanation(
@@ -1356,9 +1368,18 @@ def explain_ab_test(analysis: Mapping[str, Any]) -> Optional[Explanation]:
     elif decision == "too_small":
         headline = "The test is too small to name a winner."
         action = "Run it longer or on more users."
+    elif decision == "keep_running" and winner:
+        extra = _count(recommendation.get("extra_days_needed"))
+        headline = f"Too early to call: {winner} looks {'better' if recommendation.get('direction_good') else 'worse'} on {metric}."
+        action = "Keep the test running and do not roll out yet" + (
+            f"; about {extra} more days would settle it if the difference holds (early differences usually shrink)." if extra else ".")
     else:
         headline = f"No variant reliably beats {control} on {metric}."
         action = "Do not roll out on this evidence; a smaller real effect needs a bigger or longer test."
+    monitoring = analysis.get("monitoring") if isinstance(analysis.get("monitoring"), Mapping) else {}
+    if monitoring.get("mode") == "sequential" and decision in {"ship", "trade_off", "keep_control"}:
+        meaning += (" The result also holds if the test was checked every day: it passes a test built for that, so it is "
+                    "not a false winner caught by peeking.")
     checks = (
         " The other metrics are checks: they cannot make a variant win, but a reliable loss on one of them turns a win "
         "into a trade-off." if len({item.get("metric") for item in results}) > 1 else ""
