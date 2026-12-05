@@ -210,6 +210,38 @@
         </section>
         {% endif %}
 
+        {% if dashboard_data.panel_forecast %}
+        {% set panel = dashboard_data.panel_forecast %}
+        <section class="dashboard-section forecast-evaluation panel-forecast" aria-labelledby="panel-forecast-heading">
+            {% if panel.status == 'ok' %}
+            <div class="section-heading"><div><h2 id="panel-forecast-heading">Forecast for every {{ panel.unit_column }}</h2></div><p>{{ panel.target }} · {{ panel.units }} series · {{ panel.horizon }} {{ panel.resolution }} steps{% if panel.horizon_source == 'default' %} (default horizon){% endif %}</p></div>
+            <p>{{ panel.summary }}</p>
+            <div class="kpi-grid">
+                <article class="kpi-card"><div class="kpi-label">Method used</div><strong>{{ 'Global model' if panel.method == 'global_gbm' else panel.method }}</strong><small>{{ panel.method_reason }}.</small></article>
+                {% for level, value in panel.check.coverage.items() %}
+                <article class="kpi-card"><div class="kpi-label">{{ '%.0f'|format(level|float * 100) }}% interval, past check</div><strong>{{ '%.0f'|format(value * 100) }}%</strong><small>Share of values inside on the last {{ panel.horizon }} past periods, forecast as if they were the future.</small></article>
+                {% endfor %}
+            </div>
+            <article class="table-card"><h3>Forecast with 80% and 95% intervals</h3>
+                <p>Each cell: forecast, then the 80% range; the 95% range is on the line below it. The ranges hold for about that share of values across all series if the coming periods behave like the recent ones; they are not a promise for each series.</p>
+                <div class="table-scroll" role="region" aria-label="Forecast for every series" tabindex="0"><table>
+                    <thead><tr><th scope="col">{{ panel.unit_column }}</th>{% for date in panel.dates %}<th scope="col">{{ date }}</th>{% endfor %}</tr></thead>
+                    <tbody>{% for row in panel.forecasts[:50] %}<tr>
+                        <th scope="row">{{ row.unit }}</th>
+                        {% for index in range(panel.dates | length) %}<td>{{ '%.1f'|format(row.point[index]) if row.point[index] is not none else '—' }}<br><small>{{ '%.1f'|format(row.lower_80[index]) if row.lower_80[index] is not none else 'open' }}–{{ '%.1f'|format(row.upper_80[index]) if row.upper_80[index] is not none else 'open' }}</small><br><small>{{ '%.1f'|format(row.lower_95[index]) if row.lower_95[index] is not none else 'open' }}–{{ '%.1f'|format(row.upper_95[index]) if row.upper_95[index] is not none else 'open' }}</small></td>{% endfor %}
+                    </tr>{% endfor %}</tbody>
+                </table></div>
+                {% if panel.forecasts | length > 50 %}<p>The first 50 of {{ panel.forecasts | length }} series are shown.</p>{% endif %}
+            </article>
+            {% for note in panel.notes %}<p role="note">{{ note }}</p>{% endfor %}
+            {% else %}
+            <div class="section-heading"><div><h2 id="panel-forecast-heading">Forecast for every series</h2></div></div>
+            <p role="note">{{ panel.summary }}</p>
+            {% if panel.candidates %}<p>Measures that could be forecast: {{ panel.candidates | join(', ') }}. Name one in the question.</p>{% endif %}
+            {% endif %}
+        </section>
+        {% endif %}
+
         {% if dashboard_data.readiness %}
         <section class="dashboard-section" aria-labelledby="readiness-heading">
             <div class="section-heading"><div><span>02</span><h2 id="readiness-heading">Dataset readiness</h2></div><p>{{ dashboard_data.readiness.summary }}</p></div>

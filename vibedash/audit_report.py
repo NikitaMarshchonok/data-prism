@@ -442,6 +442,46 @@ def _ab_test_section(experiment: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _panel_forecast_section(panel: Mapping[str, Any]) -> dict[str, Any]:
+    """Forecast of every series with its intervals, when the question asked for one."""
+    status = clean_text(panel.get("status"), maximum=40)
+    if status != "ok":
+        return {"shown": bool(status), "summary": clean_text(panel.get("summary")), "rows": [], "details": []}
+    dates = [clean_text(date, maximum=32) for date in _sequence(panel.get("dates"))]
+
+    def cell(row: Mapping[str, Any], index: int) -> str:
+        point = _sequence(row.get("point"))
+        lower, upper = _sequence(row.get("lower_80")), _sequence(row.get("upper_80"))
+        if index >= len(point):
+            return ""
+        return (f"{_number_text(point[index])} (80%: {_number_text(lower[index] if index < len(lower) else None)} to "
+                f"{_number_text(upper[index] if index < len(upper) else None)})")
+
+    rows = [{"unit": clean_text(_mapping(row).get("unit"), maximum=MAX_LABEL_LENGTH),
+             "first": cell(_mapping(row), 0), "last": cell(_mapping(row), len(dates) - 1)}
+            for row in list(_sequence(panel.get("forecasts")))[:30]]
+    check = _mapping(panel.get("check"))
+    details = [
+        clean_text(f"Method: {panel.get('method')} ({panel.get('method_reason')}). Mean scaled error (MASE) over "
+                   f"{panel.get('windows')} past windows: "
+                   + ", ".join(f"{name} {_number_text(value)}" for name, value in _mapping(panel.get("methods")).items()) + "."),
+        clean_text("Intervals: split conformal, from the chosen method's scaled errors on the past windows; "
+                   + ", ".join(f"the {float(level):.0%} interval held {float(value):.0%} on the last window"
+                               for level, value in _mapping(check.get("coverage")).items()) + "."),
+    ]
+    return {
+        "shown": True,
+        "summary": clean_text(panel.get("summary")),
+        "unit": clean_text(panel.get("unit_column"), maximum=MAX_LABEL_LENGTH),
+        "first_date": dates[0] if dates else "",
+        "last_date": dates[-1] if dates else "",
+        "rows": rows,
+        "more": max(0, len(_sequence(panel.get("forecasts"))) - len(rows)),
+        "details": details,
+        "notes": _text_list(panel.get("notes"), MAX_NOTES),
+    }
+
+
 def _change_effect_section(change: Mapping[str, Any]) -> dict[str, Any]:
     """The answer to "did the change work?" when the question asked it."""
     status = clean_text(change.get("status"), maximum=40)
@@ -681,6 +721,7 @@ def build_audit_report_context(
         "findings": _findings_section(dashboard.get("insights")),
         "ab_test": _ab_test_section(_mapping(dashboard.get("ab_test"))),
         "change_effect": _change_effect_section(_mapping(dashboard.get("change_effect"))),
+        "panel_forecast": _panel_forecast_section(_mapping(dashboard.get("panel_forecast"))),
         "temporal": _temporal_section(_mapping(dashboard.get("temporal_analysis"))),
         "drivers": _driver_section(_mapping(dashboard.get("driver_analysis"))),
         "statistics": _statistics_section(

@@ -76,7 +76,8 @@ running the engines and comparing.
   provenance.
 * `src.core.adapters` turns reports of the engines outside the dashboard into
   findings: `predict_target` (prediction), `evaluate_panel` / `backtest_panel`
-  (many-series forecast) and the confirmed daily forecast.
+  and the dashboard forecast of every series (many-series forecast, with its
+  interval coverage as checks) and the confirmed daily forecast.
 * An adapter that fails produces an `error` finding instead of breaking the
   dashboard.
 
@@ -102,8 +103,8 @@ it with this catalog.
 
 ## Not yet
 
-* The task router ([TASK_ROUTER.md](TASK_ROUTER.md)) reports a route, but every dashboard engine still runs on
-  every upload.
+* The task router ([TASK_ROUTER.md](TASK_ROUTER.md)) runs only the forecast of many series; every other
+  dashboard engine still runs on every upload.
 * Findings carry no code version or random seeds; the data fingerprint is the
   only provenance.
 * A/B segment differences appear as limitations of the recommendation, not as

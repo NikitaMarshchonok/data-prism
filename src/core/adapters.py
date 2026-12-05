@@ -78,12 +78,54 @@ _PANEL_ACTIONS = {
 }
 
 
+_PANEL_STATUS = {"needs_target": "blocked", "insufficient_data": "insufficient_data", "not_applicable": "not_applicable",
+                 "error": "error"}
+
+
+def _coverage_checks(report: Mapping[str, Any]) -> List[Check]:
+    """Measured coverage of each interval on the last past window, forecast as if it were the future."""
+    check = report.get("check") or {}
+    checks = []
+    for level, value in (check.get("coverage") or {}).items():
+        level, value = float(level), float(value)
+        status = "passed" if value >= level - 0.1 else "warning" if value >= level - 0.2 else "failed"
+        checks.append(Check(f"{level:.0%} interval coverage on the last past window", status,
+                            f"{value:.0%} of values inside"))
+    for level in check.get("unchecked_levels") or []:
+        checks.append(Check(f"{float(level):.0%} interval coverage on the last past window", "warning",
+                            "too few past errors to check"))
+    return checks
+
+
 def panel_forecast_findings(report: Mapping[str, Any]) -> List[Finding]:
-    """``src.panel_forecast.evaluate_panel`` / ``backtest_panel`` report -> one finding."""
+    """Many-series forecast -> one finding.
+
+    Reads both the benchmark reports of ``src.panel_forecast`` (``evaluate_panel`` /
+    ``backtest_panel``) and the dashboard report of ``vibedash.panel_forecast_task``,
+    which adds the chosen method, intervals and their measured coverage.
+    """
     engine, task = "panel_forecast", "forecast_panel"
-    best = report.get("best_baseline") if isinstance(report, Mapping) else None
-    comparison = ((report or {}).get("comparisons") or {}).get(best) if best else None
+    report = report if isinstance(report, Mapping) else {}
+    status = report.get("status")
+    if status in _PANEL_STATUS:
+        return [unanswered(engine, task, _PANEL_STATUS[status], str(report.get("summary") or ""), source="panel_forecast")]
+    intervals = "check" in report
+    checks = tuple(_coverage_checks(report)) if intervals else ()
+    limitations = (
+        ("Intervals hold for about the stated share of values across series and steps if the coming periods behave "
+         "like the recent ones; they are not a promise for each series, and a sudden change breaks them.",)
+        if intervals else ("Point forecasts only: no prediction intervals.",)
+    ) + ("No calendar, holiday, price or promotion features.",)
+    subject = (str(report["target"]),) if report.get("target") else ()
+    best = report.get("best_baseline")
+    comparison = (report.get("comparisons") or {}).get(best) if best else None
     if not comparison:
+        if intervals and report.get("method"):
+            return [Finding(engine=engine, task=task, status="answered", verdict="observed", evidence="weak",
+                            headline=str(report.get("summary")), kind="forecast", subject=subject,
+                            baseline=str(best or report.get("method")), checks=checks, limitations=limitations,
+                            action="Plan with the interval, not the point, and compare with actuals as they arrive.",
+                            source="panel_forecast")]
         return [unanswered(engine, task, "not_applicable",
                            "The global model was not compared with a simple method.")]
     verdict = str(comparison.get("verdict"))
@@ -97,16 +139,16 @@ def panel_forecast_findings(report: Mapping[str, Any]) -> List[Finding]:
                "no_reliable_difference": "is not reliably better than"}[verdict]
     headline = (f"The global model {wording} {best} over {report.get('horizon')} steps: "
                 f"error ratio {typical} on a typical series, {average} on average{share}.")
+    if intervals:
+        headline += " " + str(report.get("summary"))
     return [Finding(
         engine=engine, task=task, status="answered", verdict=verdict,
         evidence={"better": "strong", "worse": "strong", "mixed": "moderate"}.get(verdict, "none"),
-        headline=headline, kind="global_model_vs_best_simple",
+        headline=headline, kind="global_model_vs_best_simple", subject=subject,
         effect=Effect.build(comparison.get("ratio"), "ratio",
                             f"global model MASE / {best} MASE, typical series (below 1 is better)",
                             comparison.get("ratio_interval")),
-        baseline=str(best),
-        limitations=("Point forecasts only: no prediction intervals.",
-                     "No calendar, holiday, price or promotion features."),
+        baseline=str(best), checks=checks, limitations=limitations,
         action=_PANEL_ACTIONS[verdict], source="panel_forecast",
     )]
 

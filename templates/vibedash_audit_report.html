@@ -169,6 +169,23 @@
     {% set next_section = next_section + 1 %}
     {% endif %}
 
+    {% if report.panel_forecast.shown %}
+    <section>
+        <h2>{{ next_section }}. Forecast for every series</h2>
+        <p class="lead"><strong>{{ report.panel_forecast.summary }}</strong></p>
+        {% if report.panel_forecast.rows %}
+        <p>The ranges hold for about that share of values across all series if the coming periods behave like the recent ones; they are not a promise for each series.</p>
+        <table>
+            <thead><tr><th>{{ report.panel_forecast.unit }}</th><th>{{ report.panel_forecast.first_date }}</th><th>{{ report.panel_forecast.last_date }}</th></tr></thead>
+            <tbody>{% for row in report.panel_forecast.rows %}<tr><td>{{ row.unit }}</td><td>{{ row.first }}</td><td>{{ row.last }}</td></tr>{% endfor %}</tbody>
+        </table>
+        {% if report.panel_forecast.more %}<p>{{ report.panel_forecast.more }} more series are in the dashboard.</p>{% endif %}
+        {{ technical(report.panel_forecast.details + report.panel_forecast.notes) }}
+        {% endif %}
+    </section>
+    {% set next_section = next_section + 1 %}
+    {% endif %}
+
     {% if report.temporal.shown %}
     <section>
         <h2>{{ next_section }}. Trends over time</h2>

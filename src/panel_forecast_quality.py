@@ -100,7 +100,63 @@ def evaluate_panel_forecasts(seeds: int = 40, *, base_seed: int = 20261205) -> d
     return report
 
 
+def _seasonal_trending(rng: np.random.Generator, series: int = 40, length: int = 160) -> List[np.ndarray]:
+    """A shared weekly shape on slowly drifting levels of very different sizes, with multiplicative noise."""
+    shape = np.array([0.7, 0.8, 0.9, 1.0, 1.2, 1.5, 0.9])
+    level = rng.lognormal(3.0, 1.5, series)
+    day = (np.arange(length) + rng.integers(0, 7, series)[:, None]) % 7
+    drift = np.exp(np.cumsum(rng.normal(0.0, 0.01, (series, length)), axis=1))
+    return [level[i] * shape[day[i]] * drift[i] * rng.lognormal(0.0, 0.15, length) for i in range(series)]
+
+
+def _level_shift(rng: np.random.Generator) -> List[np.ndarray]:
+    """Random walks whose last 14 days jump up by 30%: the future does not behave like the past."""
+    panel = _random_walks(rng)
+    for values in panel:
+        values[-14:] *= 1.3
+    return panel
+
+
+INTERVAL_SCENARIOS = (
+    ("random_walks", _random_walks, "60 random walks of 200 days"),
+    ("seasonal_trending", _seasonal_trending, "40 series of 160 days with a shared weekly shape and drifting levels"),
+    ("level_shift", _level_shift, "random walks that jump 30% at the start of the forecast: coverage must fail"),
+)
+
+
+def evaluate_interval_coverage(seeds: int = 40, *, methods=("naive", "seasonal_naive", "naive2", "theta"),
+                               base_seed: int = 20261206) -> dict:
+    """Share of true future values inside the delivered 80% and 95% intervals, averaged over seeds.
+
+    The last 14 values of each generated series are hidden, the rest is
+    forecast with ``forecast_panel_with_intervals`` and the hidden values are
+    compared with the intervals.  Also reports the coverage the forecast
+    itself measured on its last past window, which is all a user can see.
+    """
+    from .panel_forecast_intervals import forecast_panel_with_intervals
+
+    report = {"seeds": seeds, "methods": list(methods), "scenarios": []}
+    for offset, (name, generate, description) in enumerate(INTERVAL_SCENARIOS):
+        rng = np.random.default_rng(base_seed + offset)
+        future, checked = {0.8: [], 0.95: []}, {0.8: [], 0.95: []}
+        for index in range(seeds):
+            panel = generate(rng)
+            history, truth = [values[:-14] for values in panel], np.vstack([values[-14:] for values in panel])
+            result = forecast_panel_with_intervals(history, horizon=14, period=7, methods=methods, seed=index)
+            for level in future:
+                bounds = result["intervals"][f"{level:.2f}"]
+                future[level].append(float(np.mean((truth >= bounds["lower"]) & (truth <= bounds["upper"]))))
+                checked[level].append(result["check"]["coverage"][f"{level:.2f}"])
+        report["scenarios"].append({
+            "name": name, "description": description,
+            "future_coverage": {f"{level:.2f}": round(float(np.mean(values)), 3) for level, values in future.items()},
+            "measured_on_last_window": {f"{level:.2f}": round(float(np.mean(values)), 3) for level, values in checked.items()},
+        })
+    return report
+
+
 if __name__ == "__main__":  # pragma: no cover - manual reporting helper
     import json
 
     print(json.dumps(evaluate_panel_forecasts(), indent=2))
+    print(json.dumps(evaluate_interval_coverage(), indent=2))

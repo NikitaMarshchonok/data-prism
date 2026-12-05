@@ -74,8 +74,9 @@ measured against the rules on it.
 
 ## Not yet
 
-* Every dashboard engine still runs on every upload; the route is reported,
-  not used to choose engines. Step 16 runs the panel forecast through it.
+* Only the forecast of many series runs because the router chose it
+  ([PANEL_FORECAST.md](PANEL_FORECAST.md#forecast-in-the-dashboard)); every
+  other dashboard engine still runs on every upload.
 * The confirmed-workflow admission (`vibedash/task_capabilities.py`) still
   decides which jobs can be submitted; `workflow_task` links the two.
 * One question gets one task; follow-up questions and several tasks in one
