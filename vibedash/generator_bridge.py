@@ -37,6 +37,7 @@ from .segment_time_engine import SegmentTimeEngine
 from .anomaly_segmentation_engine import AnomalySegmentationEngine
 from .readiness_engine import DatasetReadinessEngine
 from .decision_brief import build_decision_brief
+from .data_profile import safe_profile_data
 from .findings import collect_findings
 
 
@@ -203,6 +204,7 @@ def generate_dashboard_data(
         }
         result["decision_brief"] = build_decision_brief(result, readiness)
         result["findings"] = collect_findings(result, df)
+        result["data_profile"] = safe_profile_data(empty_df, prompt=prompt)
         return result
     
     validated_contract = (
@@ -321,6 +323,12 @@ def generate_dashboard_data(
     }
     result["decision_brief"] = build_decision_brief(result, readiness)
     result["findings"] = collect_findings(result, filtered_df)
+    result["data_profile"] = safe_profile_data(
+        filtered_df,
+        column_profiles=column_profiles,
+        prompt=prompt,
+        confirmed=validated_contract is not None,
+    )
     return result
 
 
