@@ -102,7 +102,8 @@ it with this catalog.
 
 ## Not yet
 
-* No task router: every dashboard engine still runs on every upload.
+* The task router ([TASK_ROUTER.md](TASK_ROUTER.md)) reports a route, but every dashboard engine still runs on
+  every upload.
 * Findings carry no code version or random seeds; the data fingerprint is the
   only provenance.
 * A/B segment differences appear as limitations of the recommendation, not as
