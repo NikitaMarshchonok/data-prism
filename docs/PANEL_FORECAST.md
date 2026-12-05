@@ -3,8 +3,9 @@
 `src/panel_forecast.py` forecasts a panel of series (sales per store, demand
 per product, load per meter) and answers the question a careful forecaster asks
 first: does a learned model beat the simple methods that are notoriously hard
-to beat? It is an evaluation engine (Python and `evaluate_panel_forecast.py`),
-not yet a VibeDash workflow.
+to beat? It runs in the dashboard when a question asks for it (see
+[Forecast in the dashboard](#forecast-in-the-dashboard)) and in Python and
+`evaluate_panel_forecast.py`.
 
 ## Methods
 
@@ -109,9 +110,77 @@ python evaluate_panel_forecast.py --csv Walmart.csv --series Store --time Date -
 
 M4 files: `Dataset/Train` and `Dataset/Test` of github.com/Mcompetitions/M4-methods.
 
+## Forecast in the dashboard
+
+A question such as "what will each store sell in the next 8 weeks?" or
+"спрогнозируй продажи по каждому магазину на месяц вперёд" on a table with one
+row per unit and period is routed here by the [task router](TASK_ROUTER.md).
+`vibedash/panel_forecast_task.py` then:
+
+* **builds the series** from the unit and date columns the
+  [data profile](DATA_PROFILE.md) found, adding up rows that repeat a unit and
+  period. Series with missing periods, or that stop before the last date, are
+  left out and counted;
+* **reads the measure** named in the question; with several measures and none
+  named it asks which one;
+* **reads the horizon** ("next 8 weeks", "через две недели", "tomorrow") in
+  the data's own steps, or uses a default (8 weeks, 14 days, 24 hours, 6
+  months); a horizon too long to be checked on past windows is refused with
+  the longest one that fits;
+* **chooses the method and adds intervals** with
+  `src/panel_forecast_intervals.py`, below.
+
+The result appears on the results page and in the report, with its finding in
+the [result contract](RESULT_CONTRACT.md); the measured coverage of each
+interval is a check of that finding.
+
+### Intervals and the method choice
+
+1. The last 2 to 4 windows of the horizon are forecast from the history before
+   each, with every simple method and the global model.
+2. The global model is used only when it is reliably more accurate than the
+   best simple method over those windows (the bootstrap rule above);
+   otherwise the best simple method is used.
+3. **Split conformal intervals** (Vovk et al. 2005; Lei et al. 2018): for each
+   step ahead, the chosen method's absolute errors in the windows, divided by
+   each series' MASE scale, form the calibration set. The interval is the
+   forecast plus or minus the `ceil((n + 1) * level)`-th smallest scaled error
+   times the series' scale. Widths never shrink with the step ahead. With too
+   few errors for a level the interval is left open, and a data set without
+   negative values gets bounds cut at zero.
+4. **A check the user sees**: steps 2 and 3 are first done without the last
+   window, which is then forecast as if it were the future; its coverage
+   ("the 80% interval held 78%") is reported. Then everything is redone with
+   all windows for the real future.
+
+The coverage is marginal: about 80% of future values across series and steps,
+not 80% for each series, and only if the coming periods behave like the
+recent windows. `src.panel_forecast_quality.evaluate_interval_coverage` hides
+the last 14 days of synthetic panels and checks the delivered intervals
+against them (40 seeds, simple methods; offering the global model too, on 8
+seeds, changed coverage by at most 0.015, and the model was never chosen on
+these panels):
+
+| Panel | 80% interval held | 95% interval held | Last-window check showed |
+| --- | --- | --- | --- |
+| 60 random walks | 80.5% | 95.2% | 80.1% / 95.0% |
+| 40 seasonal series with drifting levels | 84.8% | 97.0% | 84.7% / 97.4% |
+| Random walks that jump 30% when the forecast starts | 5.5% | 16.2% | 79.6% / 94.9% |
+
+The intervals are right on random walks and somewhat wide on seasonal
+series. The last row is the limit of any interval learned from the past: a
+break at the forecast start is invisible to the check. The report says so in
+the finding's limitations.
+
+While building this, the global model failed on series shorter than its
+season (for example 28 weeks with a 52-week season): a lag missing in every
+training row reached the tree binning. Such columns are now dropped based on
+the training rows.
+
 ## Not implemented
 
-Prediction intervals and probabilistic scores; calendar and holiday features
-from dates; external drivers (price, promotion); hierarchical reconciliation
-(store totals equal the sum of products); intermittent-demand methods (many
-zeros); per-dataset tuning; a VibeDash workflow for uploading a panel.
+Probabilistic scores (pinball loss, interval score) and intervals per series;
+calendar and holiday features from dates; external drivers (price,
+promotion); hierarchical reconciliation (store totals equal the sum of
+products); intermittent-demand methods (many zeros); per-dataset tuning;
+forecasts of more than 1,000 series in the dashboard.

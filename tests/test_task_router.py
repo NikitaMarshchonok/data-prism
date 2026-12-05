@@ -77,7 +77,7 @@ class RouteRulesTest(unittest.TestCase):
     def test_routes_name_engines_and_where_they_run(self):
         route = route_task(_profile("retail_store_weeks"), "Forecast each store")
         self.assertEqual([engine["name"] for engine in route["engines"]], ["panel_forecast"])
-        self.assertEqual(route["engines"][0]["availability"], "python")
+        self.assertEqual(route["engines"][0]["availability"], "dashboard")
         self.assertEqual(route_task(_profile("saas_daily_metrics"), "")["workflow_task"], "descriptive_analysis")
 
     def test_unsupported_data_offers_what_the_data_can_answer(self):

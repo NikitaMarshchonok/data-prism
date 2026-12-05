@@ -344,15 +344,15 @@ def global_forecast(panel: Sequence[np.ndarray], horizon: int, settings: GlobalS
     features, targets, distance = _training_windows(panel, cutoffs, horizon, settings, rng)
     if targets.size < 200:
         raise ValueError("too little history to train one model on all series")
-    # Lags older than any history (short series) are missing everywhere; trees cannot bin them.
-    columns = ~np.all(np.isnan(features), axis=0)
-    features = features[:, columns]
     # Early stopping on the most recent targets only: a random validation split
     # would score windows that overlap the training windows in time.
     recent = distance < horizon
     if recent.sum() < 50 or (~recent).sum() < 150:
         recent = np.zeros(distance.size, dtype=bool)
         recent[np.argsort(distance, kind="stable")[: max(50, distance.size // 10)]] = True
+    # Lags older than any history (short series) are missing in every fitted row; trees cannot bin them.
+    columns = ~np.all(np.isnan(features[~recent]), axis=0)
+    features = features[:, columns]
     model = HistGradientBoostingRegressor(
         loss="absolute_error",
         learning_rate=settings.learning_rate,

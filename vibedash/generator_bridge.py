@@ -39,6 +39,7 @@ from .readiness_engine import DatasetReadinessEngine
 from .decision_brief import build_decision_brief
 from .data_profile import safe_profile_data
 from .findings import collect_findings
+from .panel_forecast_task import safe_run_panel_forecast
 from .task_router import safe_route_task
 
 
@@ -324,7 +325,6 @@ def generate_dashboard_data(
         "structural_dependencies": structural_dependencies,
     }
     result["decision_brief"] = build_decision_brief(result, readiness)
-    result["findings"] = collect_findings(result, filtered_df)
     result["data_profile"] = safe_profile_data(
         filtered_df,
         column_profiles=column_profiles,
@@ -332,6 +332,11 @@ def generate_dashboard_data(
         confirmed=validated_contract is not None,
     )
     result["task_route"] = safe_route_task(result["data_profile"], prompt)
+    route = result["task_route"]
+    if route.get("task") == "forecast_panel" and route.get("status") == "routed":
+        # The first engine run because the router chose it; the others still run on every upload.
+        result["panel_forecast"] = safe_run_panel_forecast(filtered_df, result["data_profile"], prompt)
+    result["findings"] = collect_findings(result, filtered_df)
     return result
 
 
