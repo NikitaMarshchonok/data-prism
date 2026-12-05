@@ -24,8 +24,63 @@ def _ratio_text(value: Any, interval: Any) -> str:
 
 # --------------------------------------------------------------- prediction
 
+_SCHEME_TEXT = {"random": "random rows", "group": "unseen units", "time": "the latest rows"}
+
+
+def _prediction_v2_findings(report: Mapping[str, Any]) -> List[Finding]:
+    """``src.model_selection.select_model`` report -> one finding."""
+    engine, task = "predict", "predict"
+    status = report.get("status")
+    if status != "ok":
+        reason = {"needs_target": "blocked"}.get(str(status), "error")
+        return [unanswered(engine, task, reason, str(report.get("summary") or ""), source="prediction")]
+    holdout = report.get("holdout") or {}
+    supported = bool(report.get("supported"))
+    checks = [Check(f"validated on {_SCHEME_TEXT.get(str(report.get('scheme')), 'held-out rows')}", "passed",
+                    str(report.get("scheme_reason") or ""))]
+    if holdout.get("p_value") is not None:
+        checks.append(Check("holdout permutation test against the baseline", "passed" if supported else "warning",
+                            f"p = {float(holdout['p_value']):.3f}"))
+    calibration = report.get("calibration")
+    if calibration and report.get("model") != "baseline":
+        after = float(calibration.get("holdout_ece_after", 0.0))
+        checks.append(Check("probabilities match observed rates on the holdout",
+                            "passed" if after <= 0.05 else "warning",
+                            f"calibration error {after:.3f}; {calibration.get('reason')}"))
+    threshold = report.get("threshold")
+    if threshold:
+        checks.append(Check("decision threshold from the costs of errors",
+                            "passed" if threshold.get("source") == "costs" else "warning",
+                            f"threshold {float(threshold['value']):.2f} ({threshold.get('reason')})"))
+    if report.get("target_source") == "question":
+        checks.append(Check("target confirmed by a person", "warning", "the target was read from the question"))
+    reduction = None
+    if holdout.get("baseline"):
+        reduction = 1 - float(holdout["model"]) / float(holdout["baseline"])
+    return [Finding(
+        engine=engine, task=task, status="answered",
+        verdict="better" if supported else "no_reliable_difference",
+        evidence="moderate" if supported else "none",
+        headline=str(report.get("summary")), kind=str(report.get("task_type") or "prediction"),
+        subject=(str(report.get("target")),),
+        effect=Effect.build(reduction, "relative",
+                            f"holdout {holdout.get('metric')} reduction against the baseline (positive is better)")
+        if supported else None,
+        baseline="naive baseline (class shares or mean)",
+        checks=tuple(checks),
+        limitations=("A model that predicts well is not a model of causes: features are not levers.",
+                     "Scores hold for data like the holdout; check again when the data changes."),
+        action=("Use the model to rank or estimate similar rows at the stated threshold, and compare with actual "
+                "outcomes as they arrive." if supported else
+                "Do not base decisions on a model: none predicts reliably better than the baseline."),
+        source="prediction",
+    )]
+
+
 def prediction_findings(report: Mapping[str, Any]) -> List[Finding]:
-    """``src.ml_predictor.predict_target`` report -> one finding."""
+    """Prediction report (``src.model_selection`` v2 or ``src.ml_predictor`` v1) -> one finding."""
+    if isinstance(report, Mapping) and report.get("contract") == "prediction-v2":
+        return _prediction_v2_findings(report)
     engine, task = "predict", "predict"
     if not isinstance(report, Mapping) or report.get("status") != "ok":
         notes = (report or {}).get("evaluation_notes") or [] if isinstance(report, Mapping) else []

@@ -181,12 +181,14 @@ PASSPORTS: Tuple[Passport, ...] = (
     Passport(
         name="predict", title="Prediction of a target column per row", task="predict", data_shapes=("table",),
         questions=("Which customers will churn?", "What price will this house sell for?"),
-        minimum_data="a target column and independent rows",
-        reference="a naive baseline (most frequent class or mean)",
-        checks=("model chosen by cross-validation on training rows", "untouched holdout",
-                "permutation test against the baseline", "leakage and identifier columns dropped"),
-        entry_point="src.ml_predictor:predict_target", adapter="src.core.adapters:prediction_findings",
-        availability="python",
+        minimum_data="a target column and at least 60 rows; at least 10 rows of every class",
+        reference="a naive baseline (class shares or mean)",
+        checks=("validation split by the data: latest rows, unseen units or random rows",
+                "model ladder with the one-standard-error rule on paired folds", "untouched holdout",
+                "permutation test against the baseline", "probability calibration kept only if it helps",
+                "decision threshold from the costs of errors", "leakage and identifier columns dropped"),
+        entry_point="vibedash.prediction_task:run_prediction", adapter="src.core.adapters:prediction_findings",
+        availability="dashboard", report_key="prediction",
     ),
 )
 

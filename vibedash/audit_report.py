@@ -482,6 +482,26 @@ def _panel_forecast_section(panel: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _prediction_section(prediction: Mapping[str, Any]) -> dict[str, Any]:
+    """Prediction per row (model ladder, validation, threshold), when the question asked for one."""
+    status = clean_text(prediction.get("status"), maximum=40)
+    if not status:
+        return {"shown": False}
+    details = []
+    if status == "ok":
+        details.append(clean_text("Model ladder (cross-validated " + str(prediction.get("selection_metric")) + "): " + ", ".join(
+            f"{_mapping(rung).get('title')} {_number_text(_mapping(rung).get('cv_score'))}"
+            + (" (chosen)" if _mapping(rung).get("chosen") else "") for rung in _sequence(prediction.get("ladder"))) + "."))
+        calibration = _mapping(prediction.get("calibration"))
+        if calibration:
+            details.append(clean_text(f"Probabilities: {calibration.get('reason')}."))
+        threshold = _mapping(prediction.get("threshold"))
+        if threshold:
+            details.append(clean_text(f"Decision threshold {_number_text(threshold.get('value'))}: {threshold.get('reason')}."))
+    return {"shown": True, "summary": clean_text(prediction.get("summary")), "details": details,
+            "notes": _text_list(prediction.get("notes"), MAX_NOTES)}
+
+
 def _change_effect_section(change: Mapping[str, Any]) -> dict[str, Any]:
     """The answer to "did the change work?" when the question asked it."""
     status = clean_text(change.get("status"), maximum=40)
@@ -722,6 +742,7 @@ def build_audit_report_context(
         "ab_test": _ab_test_section(_mapping(dashboard.get("ab_test"))),
         "change_effect": _change_effect_section(_mapping(dashboard.get("change_effect"))),
         "panel_forecast": _panel_forecast_section(_mapping(dashboard.get("panel_forecast"))),
+        "prediction": _prediction_section(_mapping(dashboard.get("prediction"))),
         "temporal": _temporal_section(_mapping(dashboard.get("temporal_analysis"))),
         "drivers": _driver_section(_mapping(dashboard.get("driver_analysis"))),
         "statistics": _statistics_section(

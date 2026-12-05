@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 import pandas as pd
 
-from src.core.adapters import panel_forecast_findings, series_forecast_findings
+from src.core.adapters import panel_forecast_findings, prediction_findings, series_forecast_findings
 from src.core.catalog import PASSPORTS
 from src.core.contract import Check, Effect, Finding, bundle, data_fingerprint, unanswered
 
@@ -499,6 +499,7 @@ ADAPTERS: Dict[str, Callable[[Any], List[Finding]]] = {
     "pattern_analysis": pattern_findings,
     "forecast": series_forecast_findings,
     "panel_forecast": panel_forecast_findings,
+    "prediction": prediction_findings,
 }
 
 _PASSPORT_BY_KEY = {passport.report_key: passport for passport in PASSPORTS if passport.report_key}

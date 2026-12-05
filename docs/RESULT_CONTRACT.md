@@ -75,7 +75,8 @@ running the engines and comparing.
   it replaces the readiness report or adds a confirmed forecast, keeping the
   provenance.
 * `src.core.adapters` turns reports of the engines outside the dashboard into
-  findings: `predict_target` (prediction), `evaluate_panel` / `backtest_panel`
+  findings: `predict_target` and `select_model` (prediction, with validation,
+  calibration and threshold checks), `evaluate_panel` / `backtest_panel`
   and the dashboard forecast of every series (many-series forecast, with its
   interval coverage as checks) and the confirmed daily forecast.
 * An adapter that fails produces an `error` finding instead of breaking the
@@ -103,7 +104,7 @@ it with this catalog.
 
 ## Not yet
 
-* The task router ([TASK_ROUTER.md](TASK_ROUTER.md)) runs only the forecast of many series; every other
+* The task router ([TASK_ROUTER.md](TASK_ROUTER.md)) runs only the forecast of many series and the prediction per row; every other
   dashboard engine still runs on every upload.
 * Findings carry no code version or random seeds; the data fingerprint is the
   only provenance.

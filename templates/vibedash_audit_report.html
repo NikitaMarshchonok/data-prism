@@ -186,6 +186,15 @@
     {% set next_section = next_section + 1 %}
     {% endif %}
 
+    {% if report.prediction.shown %}
+    <section>
+        <h2>{{ next_section }}. Prediction per row</h2>
+        <p class="lead"><strong>{{ report.prediction.summary }}</strong></p>
+        {{ technical(report.prediction.details + report.prediction.notes) }}
+    </section>
+    {% set next_section = next_section + 1 %}
+    {% endif %}
+
     {% if report.temporal.shown %}
     <section>
         <h2>{{ next_section }}. Trends over time</h2>

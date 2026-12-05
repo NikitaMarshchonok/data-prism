@@ -242,6 +242,29 @@
         </section>
         {% endif %}
 
+        {% if dashboard_data.prediction %}
+        {% set prediction = dashboard_data.prediction %}
+        <section class="dashboard-section prediction-v2" aria-labelledby="prediction-heading">
+            <div class="section-heading"><div><h2 id="prediction-heading">Prediction of {{ prediction.target or 'a column' }}</h2></div>{% if prediction.status == 'ok' %}<p>{{ prediction.rows }} rows · {{ {'random': 'random rows', 'group': 'unseen units', 'time': 'latest rows'}.get(prediction.scheme) }} held out</p>{% endif %}</div>
+            <p>{{ prediction.summary }}</p>
+            {% if prediction.status == 'ok' %}
+            <article class="table-card"><h3>Model ladder</h3>
+                <p>Each rung is scored on the same {{ prediction.folds }} folds ({{ prediction.selection_metric }}, lower is better). A more complex rung is taken only if it beats the current one by more than one standard error.</p>
+                <div class="table-scroll"><table><thead><tr><th scope="col">Rung</th><th scope="col">Cross-validated {{ prediction.selection_metric }}</th><th scope="col">Chosen</th></tr></thead>
+                <tbody>{% for rung in prediction.ladder %}<tr><th scope="row">{{ rung.title }}</th><td>{{ '%.4g'|format(rung.cv_score) }} ± {{ '%.2g'|format(rung.cv_spread) }}</td><td>{{ 'Yes' if rung.chosen else '' }}</td></tr>{% endfor %}</tbody></table></div>
+            </article>
+            {% if prediction.threshold %}
+            {% set threshold = prediction.threshold %}
+            <article class="table-card"><h3>When to act</h3>
+                <p>Threshold {{ '%.2f'|format(threshold.value) }}: {{ threshold.reason }}. On the holdout it flags {{ '%.0f'|format(threshold.holdout.flagged_share * 100) }}% of rows{% if threshold.holdout.precision is not none %}, {{ '%.0f'|format(threshold.holdout.precision * 100) }}% of them correctly{% endif %}{% if threshold.holdout.recall is not none %}, and finds {{ '%.0f'|format(threshold.holdout.recall * 100) }}% of all positive cases{% endif %}.</p>
+                {% if prediction.calibration %}<p>Probabilities: {{ prediction.calibration.reason }}.</p>{% endif %}
+            </article>
+            {% endif %}
+            {% for note in prediction.notes %}<p role="note">{{ note }}</p>{% endfor %}
+            {% endif %}
+        </section>
+        {% endif %}
+
         {% if dashboard_data.readiness %}
         <section class="dashboard-section" aria-labelledby="readiness-heading">
             <div class="section-heading"><div><span>02</span><h2 id="readiness-heading">Dataset readiness</h2></div><p>{{ dashboard_data.readiness.summary }}</p></div>
