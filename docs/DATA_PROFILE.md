@@ -5,7 +5,7 @@ organised: is there a time axis, do the same stores or patients repeat, is
 there a split into control and treatment, did something switch on at a known
 date? The data profiler (`vibedash/data_profile.py`) answers these questions
 in one place and names the *data shape* and the tasks it allows. The task
-router (next step) will choose engines from this profile.
+router ([TASK_ROUTER.md](TASK_ROUTER.md)) chooses a task with this profile.
 
 The profiler reuses the detectors the engines already use (column roles,
 the repeated-entity detector, the A/B engine's split finder, the change-effect
@@ -42,7 +42,7 @@ switch finder), so it agrees with the engines by construction.
 A/B tests, medicine, banking, sport, education, physics, astronomy, industry
 and a table with Russian column names, each with the shape and facts the
 profiler must find. Every case passes on 15 random seeds; the tests run three
-of them. The task router will reuse these cases.
+of them. The task router's evaluation set asks questions about these tables.
 
 ## Where it appears
 
@@ -53,7 +53,7 @@ profile with an error warning instead of a broken upload.
 ## Not yet
 
 * Engines still find their own time axis, unit and split; the profile only
-  reports them. The router will pass the profile's choices to the engines.
+  reports them. The [task router](TASK_ROUTER.md) reads it to choose a task.
 * A numeric time axis is reported, but trend and forecast engines use only
   calendar dates.
 * Long tables (one row per unit, measure and period) and several tables at

@@ -39,6 +39,7 @@ from .readiness_engine import DatasetReadinessEngine
 from .decision_brief import build_decision_brief
 from .data_profile import safe_profile_data
 from .findings import collect_findings
+from .task_router import safe_route_task
 
 
 MAX_DSL_LENGTH = 1000
@@ -205,6 +206,7 @@ def generate_dashboard_data(
         result["decision_brief"] = build_decision_brief(result, readiness)
         result["findings"] = collect_findings(result, df)
         result["data_profile"] = safe_profile_data(empty_df, prompt=prompt)
+        result["task_route"] = safe_route_task(result["data_profile"], prompt)
         return result
     
     validated_contract = (
@@ -329,6 +331,7 @@ def generate_dashboard_data(
         prompt=prompt,
         confirmed=validated_contract is not None,
     )
+    result["task_route"] = safe_route_task(result["data_profile"], prompt)
     return result
 
 

@@ -100,11 +100,11 @@ def parse_change_dates(prompt: str) -> List[Dict[str, Any]]:
             add(match.start(), int(match[3]), second, first, "day/month/year")
         else:
             add(match.start(), int(match[3]), first, second, "month/day/year")
-    for match in re.finditer(rf"(?<!\d)(\d{{1,2}})\s+{_MONTH_WORD}\.?,?\s+(\d{{4}})", text, re.IGNORECASE):
+    for match in re.finditer(rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_WORD}\.?,?\s+(\d{{4}})", text, re.IGNORECASE):
         month = _MONTHS.get(match[2].lower()[:3])
         if month:
             add(match.start(), int(match[3]), month, int(match[1]), "day month year")
-    for match in re.finditer(rf"{_MONTH_WORD}\.?\s+(\d{{1,2}}),?\s+(\d{{4}})", text, re.IGNORECASE):
+    for match in re.finditer(rf"{_MONTH_WORD}\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}})", text, re.IGNORECASE):
         month = _MONTHS.get(match[1].lower()[:3])
         if month:
             add(match.start(), int(match[3]), month, int(match[2]), "month day, year")
