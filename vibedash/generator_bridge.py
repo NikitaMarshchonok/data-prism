@@ -40,6 +40,7 @@ from .decision_brief import build_decision_brief
 from .data_profile import safe_profile_data
 from .findings import collect_findings
 from .panel_forecast_task import safe_run_panel_forecast
+from .prediction_task import safe_run_prediction
 from .task_router import safe_route_task
 
 
@@ -334,8 +335,10 @@ def generate_dashboard_data(
     result["task_route"] = safe_route_task(result["data_profile"], prompt)
     route = result["task_route"]
     if route.get("task") == "forecast_panel" and route.get("status") == "routed":
-        # The first engine run because the router chose it; the others still run on every upload.
+        # Forecasts and predictions run only when the router chose them; the others run on every upload.
         result["panel_forecast"] = safe_run_panel_forecast(filtered_df, result["data_profile"], prompt)
+    if route.get("task") == "predict" and route.get("status") == "routed":
+        result["prediction"] = safe_run_prediction(filtered_df, result["data_profile"], route, prompt)
     result["findings"] = collect_findings(result, filtered_df)
     return result
 

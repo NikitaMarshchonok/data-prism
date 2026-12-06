@@ -116,7 +116,7 @@ class CatalogTests(unittest.TestCase):
     def test_lookup(self):
         self.assertEqual([item.name for item in catalog.passports_for(task="experiment")], ["ab_test"])
         self.assertIn("panel_forecast", [item.name for item in catalog.passports_for(shape="panel")])
-        self.assertEqual(catalog.passport("predict").availability, "python")
+        self.assertEqual(catalog.passport("predict").availability, "dashboard")
         self.assertEqual(len(catalog.catalog()["engines"]), len(catalog.PASSPORTS))
         with self.assertRaises(KeyError):
             catalog.passport("missing")
