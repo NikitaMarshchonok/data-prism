@@ -686,11 +686,24 @@ def _statistics_section(
     }
 
 
+def _domain_lines(domain: Mapping[str, Any]) -> dict[str, Any] | None:
+    if not domain.get("pack"):
+        return None
+    metrics = []
+    for item in _sequence(domain.get("metrics")):
+        item = _mapping(item)
+        side = {"up": " (higher is better)", "down": " (lower is better)"}.get(str(item.get("direction")), "")
+        metrics.append(f"{item.get('column')}: {item.get('title')}{side}")
+    return {"title": clean_text(domain.get("title"), maximum=80), "metrics": clean_text(" · ".join(metrics)),
+            "questions": [clean_text(_mapping(item).get("text"), maximum=200) for item in _sequence(domain.get("suggestions"))]}
+
+
 def _levels_section(dashboard: Mapping[str, Any]) -> dict[str, Any]:
     """The two-level answer: stored with the analysis, or rebuilt from its findings for older analyses."""
     levels = _mapping(dashboard.get("two_level_report"))
     if not levels and dashboard.get("findings"):
-        levels = safe_build_two_level_report(_mapping(dashboard.get("findings")), _mapping(dashboard.get("task_route")))
+        levels = safe_build_two_level_report(_mapping(dashboard.get("findings")), _mapping(dashboard.get("task_route")),
+                                             _mapping(dashboard.get("domain")))
     appendix = []
     for item in _sequence(levels.get("appendix")):
         if not isinstance(item, Mapping):
@@ -709,12 +722,15 @@ def _levels_section(dashboard: Mapping[str, Any]) -> dict[str, Any]:
         "shown": bool(appendix),
         "headline": clean_text(levels.get("headline"), maximum=300),
         "question_task_title": clean_text(levels.get("question_task_title"), maximum=80),
+        "caution": clean_text(levels.get("caution"), maximum=300),
         "cards": [{**item, "label": label} for key, label in (
+            ("data_checks", "Data check"),
             ("answer", "Answer · " + clean_text(levels.get("question_task_title"), maximum=80)),
             ("highlights", "Also stands out"), ("not_checked", "Not checked"),
         ) for item in _sequence(levels.get(key)) if isinstance(item, Mapping)],
         "data": levels.get("data") if isinstance(levels.get("data"), Mapping) else None,
         "also_checked": clean_text(_mapping(levels.get("also_checked")).get("text")),
+        "domain": _domain_lines(_mapping(levels.get("domain"))),
         "appendix": appendix,
     }
 

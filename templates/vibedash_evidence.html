@@ -84,12 +84,21 @@
         {%- endmacro %}
         <section class="dashboard-section decision-section two-level-answer" aria-labelledby="answer-heading">
             <div class="section-heading"><div><h2 id="answer-heading">{% if levels.question_task %}Answer{% else %}What stands out{% endif %}</h2></div><p>Plain words first; open “For experts” for the numbers behind each one.</p></div>
-            <div class="decision-banner"><div><small>{% if levels.question_task_title %}{{ levels.question_task_title }}{% else %}Overview{% endif %}</small><strong>{{ levels.headline }}</strong></div><span>{{ levels.counts.findings }} results checked</span></div>
+            <div class="decision-banner"><div><small>{% if levels.question_task_title %}{{ levels.question_task_title }}{% else %}Overview{% endif %}</small><strong>{{ levels.headline }}</strong>{% if levels.caution %}<p class="domain-caution" role="alert">{{ levels.caution }}</p>{% endif %}</div><span>{{ levels.counts.findings }} results checked</span></div>
             <div class="decision-grid">
-                {% for item in levels.answer + levels.highlights + levels.not_checked %}{{ level_card(item) }}{% endfor %}
+                {% for item in (levels.data_checks or []) + levels.answer + levels.highlights + levels.not_checked %}{{ level_card(item) }}{% endfor %}
                 {% if levels.data %}{{ level_card(levels.data) }}{% endif %}
             </div>
             {% if levels.also_checked.text %}<p class="guardrail">{{ levels.also_checked.text }}</p>{% endif %}
+            {% if levels.domain %}
+            <div class="domain-reading">
+                <h3>Read as {{ levels.domain.title }} data</h3>
+                <p>{% for metric in levels.domain.metrics %}<span>{{ metric.column }}: {{ metric.title }}{% if metric.direction == 'up' %} (higher is better){% elif metric.direction == 'down' %} (lower is better){% endif %}</span>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+                {% for note in levels.domain.notes %}<p>{{ note }}</p>{% endfor %}
+                {% if levels.domain.suggestions %}<p><strong>Questions this data can answer</strong></p>
+                <ul>{% for question in levels.domain.suggestions %}<li>{{ question.text }}</li>{% endfor %}</ul>{% endif %}
+            </div>
+            {% endif %}
             <details class="expert-detail expert-appendix"><summary>All {{ levels.counts.findings }} results, for experts</summary>
                 <div class="table-scroll"><table><thead><tr><th scope="col">Ref</th><th scope="col">Engine</th><th scope="col">Verdict</th><th scope="col">Evidence</th><th scope="col">Result</th><th scope="col">Effect</th></tr></thead>
                 <tbody>{% for item in levels.appendix %}<tr><th scope="row">{{ item.ref }}</th><td>{{ item.expert.engine }}</td><td>{{ item.verdict | replace('_', ' ') }}</td><td>{{ item.evidence }}</td><td>{{ item.expert.headline }}</td><td>{{ item.expert.effect }}</td></tr>{% endfor %}</tbody></table></div>

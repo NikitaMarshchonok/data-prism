@@ -34,6 +34,7 @@
         <h2>1. Executive summary</h2>
         {% if report.levels.shown %}
         <p class="lead"><strong>{{ report.levels.headline }}</strong></p>
+        {% if report.levels.caution %}<p><strong>{{ report.levels.caution }}</strong></p>{% endif %}
         {% for item in report.levels.cards %}
         <div class="card">
             <small>{{ item.label }}</small>
@@ -44,6 +45,10 @@
         </div>
         {% endfor %}
         {% if report.levels.also_checked %}<p class="muted">{{ report.levels.also_checked }}</p>{% endif %}
+        {% if report.levels.domain %}
+        <p class="muted">Read as {{ report.levels.domain.title }} data: {{ report.levels.domain.metrics }}.</p>
+        {% if report.levels.domain.questions %}<p class="muted">Questions this data can answer: {{ report.levels.domain.questions | join(" · ") }}</p>{% endif %}
+        {% endif %}
         <h3>Priorities</h3>
         <p><strong>{{ report.summary.plain_headline }}</strong></p>
         {% else %}

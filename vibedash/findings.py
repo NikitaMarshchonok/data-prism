@@ -91,6 +91,32 @@ def readiness_findings(report: Mapping[str, Any]) -> List[Finding]:
     )]
 
 
+# --------------------------------------------------------------- domain pack
+
+def domain_findings(report: Mapping[str, Any]) -> List[Finding]:
+    """The domain pack's checks (``src.core.domain_pack``) -> one finding; none when no pack fits."""
+    if not isinstance(report, Mapping) or not report.get("pack"):
+        return []
+    raw = [check for check in report.get("checks") or [] if isinstance(check, Mapping)]
+    if not raw:
+        return []
+    checks = tuple(Check(_text(check.get("title"), "check"), str(check.get("status")), _text(check.get("detail"), ""))
+                   for check in raw)
+    problems = [check for check in raw if check.get("status") in {"warning", "failed"}]
+    failed = any(check.get("status") == "failed" for check in raw)
+    title = _text(report.get("title"), "Domain")
+    headline = (f"{_text(problems[0].get('title'), 'A check of the field needs attention')}." if problems
+                else f"The {title} checks passed.")
+    return [Finding(
+        engine="domain_checks", task="data_readiness", status="answered",
+        verdict="failed" if failed else "passed_with_warnings" if problems else "passed", evidence="exact",
+        headline=headline, kind="domain_checks", subject=tuple(str(item.get("column")) for item in
+                                                               report.get("metrics") or [])[:6],
+        checks=checks, action=_text(problems[0].get("action"), "") if problems else "", source="domain",
+        limitations=(f"Columns were read as {title} metrics from their names; check the reading.",),
+    )]
+
+
 # ------------------------------------------------------------------- insights
 
 _INFERENTIAL = {"relationship", "trend", "statistical-validation"}
@@ -499,6 +525,7 @@ def pattern_findings(report: Mapping[str, Any]) -> List[Finding]:
 
 ADAPTERS: Dict[str, Callable[[Any], List[Finding]]] = {
     "readiness": readiness_findings,
+    "domain": domain_findings,
     "insights": insight_findings,
     "statistical_validation": statistical_findings,
     "temporal_analysis": temporal_findings,

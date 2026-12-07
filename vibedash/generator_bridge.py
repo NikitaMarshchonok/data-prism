@@ -40,6 +40,7 @@ from .decision_brief import build_decision_brief
 from .data_profile import safe_profile_data
 from .findings import collect_findings
 from .two_level_report import safe_build_two_level_report
+from src.core.domain_pack import safe_apply_domain
 from .panel_forecast_task import safe_run_panel_forecast
 from .prediction_task import safe_run_prediction
 from .task_router import safe_route_task
@@ -334,7 +335,8 @@ def generate_dashboard_data(
         prompt=prompt,
         confirmed=validated_contract is not None,
     )
-    result["task_route"] = safe_route_task(result["data_profile"], prompt)
+    result["domain"] = safe_apply_domain(filtered_df, result["data_profile"], prompt)
+    result["task_route"] = safe_route_task(result["data_profile"], prompt, domain=result["domain"])
     route = result["task_route"]
     if route.get("task") == "forecast_panel" and route.get("status") == "routed":
         # Forecasts and predictions run only when the router chose them; the others run on every upload.
@@ -342,7 +344,7 @@ def generate_dashboard_data(
     if route.get("task") == "predict" and route.get("status") == "routed":
         result["prediction"] = safe_run_prediction(filtered_df, result["data_profile"], route, prompt)
     result["findings"] = collect_findings(result, filtered_df)
-    result["two_level_report"] = safe_build_two_level_report(result["findings"], route)
+    result["two_level_report"] = safe_build_two_level_report(result["findings"], route, result["domain"])
     return result
 
 

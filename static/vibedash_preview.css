@@ -195,3 +195,7 @@ code { margin-left:7px; color:var(--accent); }
 .expert-detail dt { color:#c4d4ce; font-weight:600; }
 .expert-detail dd { margin:0; overflow-wrap:anywhere; }
 .expert-appendix { margin-top:16px; }
+.domain-reading { margin-top:14px; padding:14px 16px; border:1px solid var(--border); border-radius:12px; color:var(--muted); font-size:12px; line-height:1.5; }
+.domain-reading h3 { margin:0 0 6px; color:inherit; font-size:13px; }
+.domain-reading ul { margin:4px 0 0; padding-left:18px; }
+.domain-caution { margin:8px 0 0; color:var(--amber); font-size:13px; font-weight:600; }
