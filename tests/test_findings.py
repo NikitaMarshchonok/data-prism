@@ -44,7 +44,7 @@ class ContractTests(unittest.TestCase):
                            effect=Effect.build(0.1, "relative", "lift", [0.05, 0.15]),
                            checks=(Check("split", "passed"),))
         data = json.loads(json.dumps(finding.to_dict(), allow_nan=False))
-        self.assertEqual(data["effect"], {"estimate": 0.1, "scale": "relative", "label": "lift",
+        self.assertEqual(data["effect"], {"estimate": 0.1, "scale": "relative", "label": "lift", "magnitude": None,
                                           "low": 0.05, "high": 0.15, "level": 0.95})
         self.assertEqual(data["contract"], "finding-v1")
 

@@ -133,11 +133,20 @@ def statistical_findings(report: Mapping[str, Any]) -> List[Finding]:
             continue
         effect_size = test.get("effect_size") or {}
         name = str(effect_size.get("name") or "effect size")
-        effect = Effect.build(effect_size.get("value"), _effect_scale(name), name, test.get("confidence_interval"),
-                              (test.get("confidence_interval") or {}).get("level", 0.95))
+        interval = test.get("confidence_interval") or {}
+        # Group tests report the interval of a raw difference next to a standardized effect size;
+        # it is not an interval of that effect size, so the effect carries none.
+        own = isinstance(interval, Mapping) and str(interval.get("parameter") or name) == name
+        effect = Effect.build(effect_size.get("value"), _effect_scale(name), name, interval if own else None,
+                              interval.get("level", 0.95) if own else None, magnitude=effect_size.get("magnitude"))
+        limitations = _texts(test.get("limitations"), 3)
+        if (effect is not None and effect.low is not None and not test.get("significant")
+                and (effect.low > 0 or effect.high < 0)):
+            limitations += ("The interval covers this test alone and excludes zero; after the false discovery "
+                            f"correction across all {len(report.get('tests') or [])} tests the link is not reliable.",)
         common = dict(engine=engine, task=task, status="answered", kind=str(test.get("family") or "test"),
                       subject=_texts(test.get("columns"), 6), effect=effect, baseline="no relationship",
-                      limitations=_texts(test.get("limitations"), 3), source=f"{engine}.tests[{index}]")
+                      limitations=limitations, source=f"{engine}.tests[{index}]")
         title = _text(test.get("title"), "Statistical test")
         if test.get("structural_dependency"):
             findings.append(Finding(verdict="observed", evidence="exact",
@@ -278,7 +287,8 @@ def segment_findings(report: Mapping[str, Any]) -> List[Finding]:
         high, low, grain = test.get("highest_segment"), test.get("lowest_segment"), test.get("grain") or "period"
         common = dict(engine=engine, task=task, status="answered", kind="segment_gap", subject=(measure, column),
                       effect=Effect.build(test.get("gap"), "absolute",
-                                          f"average {measure} per {grain}: {high} minus {low}", test.get("gap_ci")),
+                                          f"average {measure} per {grain}: {high} minus {low}", test.get("gap_ci"),
+                                          magnitude=test.get("magnitude")),
                       baseline="no gap within the same period",
                       limitations=("A consistent gap is not evidence of what causes it.",),
                       source=f"segment_analysis.tests[{index}]")

@@ -39,6 +39,7 @@ from .readiness_engine import DatasetReadinessEngine
 from .decision_brief import build_decision_brief
 from .data_profile import safe_profile_data
 from .findings import collect_findings
+from .two_level_report import safe_build_two_level_report
 from .panel_forecast_task import safe_run_panel_forecast
 from .prediction_task import safe_run_prediction
 from .task_router import safe_route_task
@@ -209,6 +210,7 @@ def generate_dashboard_data(
         result["findings"] = collect_findings(result, df)
         result["data_profile"] = safe_profile_data(empty_df, prompt=prompt)
         result["task_route"] = safe_route_task(result["data_profile"], prompt)
+        result["two_level_report"] = safe_build_two_level_report(result["findings"], result["task_route"])
         return result
     
     validated_contract = (
@@ -340,6 +342,7 @@ def generate_dashboard_data(
     if route.get("task") == "predict" and route.get("status") == "routed":
         result["prediction"] = safe_run_prediction(filtered_df, result["data_profile"], route, prompt)
     result["findings"] = collect_findings(result, filtered_df)
+    result["two_level_report"] = safe_build_two_level_report(result["findings"], route)
     return result
 
 

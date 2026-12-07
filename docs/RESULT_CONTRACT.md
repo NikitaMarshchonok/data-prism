@@ -22,7 +22,7 @@ running the engines and comparing.
 | `headline` | One sentence with the numbers |
 | `kind` | Engine-specific type, such as `trend`, `recommendation`, `metric`, `segment_gap` |
 | `subject` | Columns the finding is about |
-| `effect` | Estimate, interval, interval level, scale (`relative`, `absolute`, `correlation`, `ratio`, `score_difference`, `effect_size`) and a label |
+| `effect` | Estimate, interval, interval level, scale (`relative`, `absolute`, `correlation`, `ratio`, `score_difference`, `effect_size`), a label and, when the engine classified it, a size class (`magnitude`: `negligible`, `small`, `medium`, `large`) |
 | `baseline` | What the result is compared with (control, simple method, no relationship) |
 | `checks` | Per-run checks with `passed`, `warning` or `failed` |
 | `limitations` | What the result does not say |
@@ -66,6 +66,9 @@ running the engines and comparing.
 * `not_answered` goes with every status except `answered`, and only with them.
 * Data-check verdicts are `exact`.
 * An interval has both ends, low before high; estimates are finite numbers.
+* An effect carries only an interval of its own estimate: a group test that
+  reports the interval of the raw mean difference next to Hedges' g gives the
+  effect no interval.
 
 ## Where findings appear
 
@@ -82,8 +85,11 @@ running the engines and comparing.
 * An adapter that fails produces an `error` finding instead of breaking the
   dashboard.
 
-Nothing reads findings yet: the decision brief and the plain-language layer
-still read engine reports directly. They move to findings in later steps.
+The two-level report ([TWO_LEVEL_REPORT.md](TWO_LEVEL_REPORT.md)) is the
+first reader: the answer in plain words and the expert detail, both from the
+same findings. `Finding.from_dict` reads a stored finding back and validates
+it again. The decision brief and the older plain-language explanations still
+read engine reports directly.
 
 ## Engine catalog
 

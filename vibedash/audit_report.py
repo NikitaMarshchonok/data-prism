@@ -36,6 +36,7 @@ from .plain_language import (
     segments_checked,
     temporal_checked,
 )
+from .two_level_report import safe_build_two_level_report
 
 
 REPORT_CONTRACT = "data-audit-report-v1"
@@ -685,6 +686,39 @@ def _statistics_section(
     }
 
 
+def _levels_section(dashboard: Mapping[str, Any]) -> dict[str, Any]:
+    """The two-level answer: stored with the analysis, or rebuilt from its findings for older analyses."""
+    levels = _mapping(dashboard.get("two_level_report"))
+    if not levels and dashboard.get("findings"):
+        levels = safe_build_two_level_report(_mapping(dashboard.get("findings")), _mapping(dashboard.get("task_route")))
+    appendix = []
+    for item in _sequence(levels.get("appendix")):
+        if not isinstance(item, Mapping):
+            continue
+        expert = _mapping(item.get("expert"))
+        checks = [_mapping(check) for check in _sequence(expert.get("checks"))]
+        lines = [f"Effect: {expert.get('effect')}" if expert.get("effect") else "",
+                 f"Compared with: {expert.get('baseline')}" if expert.get("baseline") else "",
+                 *(f"Check {check.get('status')}: {check.get('name')}"
+                   + (f" ({check.get('detail')})" if check.get("detail") else "") for check in checks),
+                 *(f"Limitation: {text}" for text in _sequence(expert.get("limitations"))),
+                 f"Method reference: {expert.get('reference')}" if expert.get("reference") else "",
+                 f"Source: {expert.get('source')}" if expert.get("source") else ""]
+        appendix.append({**item, "lines": [clean_text(line) for line in lines if line]})
+    return {
+        "shown": bool(appendix),
+        "headline": clean_text(levels.get("headline"), maximum=300),
+        "question_task_title": clean_text(levels.get("question_task_title"), maximum=80),
+        "cards": [{**item, "label": label} for key, label in (
+            ("answer", "Answer · " + clean_text(levels.get("question_task_title"), maximum=80)),
+            ("highlights", "Also stands out"), ("not_checked", "Not checked"),
+        ) for item in _sequence(levels.get(key)) if isinstance(item, Mapping)],
+        "data": levels.get("data") if isinstance(levels.get("data"), Mapping) else None,
+        "also_checked": clean_text(_mapping(levels.get("also_checked")).get("text")),
+        "appendix": appendix,
+    }
+
+
 def _plain_headline(brief: Mapping[str, Any]) -> str:
     count = min(len(_sequence(brief.get("priorities"))), MAX_PRIORITIES)
     if count == 0:
@@ -736,6 +770,7 @@ def build_audit_report_context(
             "text": clean_text(brief.get("summary")),
             "guardrail": clean_text(brief.get("guardrail")),
         },
+        "levels": _levels_section(dashboard),
         "priorities": _priorities_section(brief, dashboard),
         "readiness": _readiness_section(readiness),
         "findings": _findings_section(dashboard.get("insights")),

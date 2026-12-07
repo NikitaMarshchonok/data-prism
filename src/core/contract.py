@@ -71,6 +71,9 @@ EVIDENCE = (
 
 CHECK_STATUSES = ("passed", "warning", "failed")
 
+# Size class of an effect, as the engine judged it against its measure's usual cut-offs.
+MAGNITUDES = ("negligible", "small", "medium", "large")
+
 # Verdicts that claim something happened; they need some evidence.
 CLAIMS = frozenset({"better", "worse", "increase", "decrease", "association", "detected", "mixed"})
 CHECK_VERDICTS = frozenset({"passed", "passed_with_warnings", "failed"})
@@ -100,10 +103,16 @@ class Effect:
     low: Optional[float] = None
     high: Optional[float] = None
     level: Optional[float] = None  # interval coverage, such as 0.95
+    magnitude: Optional[str] = None  # negligible, small, medium or large, when the engine classified it
 
     @classmethod
-    def build(cls, estimate: Any, scale: str, label: str, interval: Any = None, level: Any = 0.95) -> Optional["Effect"]:
-        """An effect from raw report values, or None when the estimate is missing or not finite."""
+    def build(cls, estimate: Any, scale: str, label: str, interval: Any = None, level: Any = 0.95,
+              magnitude: Any = None) -> Optional["Effect"]:
+        """An effect from raw report values, or None when the estimate is missing or not finite.
+
+        The interval must be an interval of this estimate: an engine that reports an interval of
+        another quantity (a mean difference next to a standardized effect) passes none.
+        """
         point = _number(estimate)
         if point is None:
             return None
@@ -114,7 +123,8 @@ class Effect:
             low, high = _number(interval[0]), _number(interval[1])
         if low is None or high is None:
             low = high = None
-        return cls(point, scale, label, low, high, _number(level) if low is not None else None)
+        size = str(magnitude) if magnitude in MAGNITUDES else None
+        return cls(point, scale, label, low, high, _number(level) if low is not None else None, size)
 
 
 @dataclass(frozen=True)
@@ -148,6 +158,17 @@ class Finding:
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "Finding":
+        """The finding back from :meth:`to_dict` (as stored in the dashboard data), validated again."""
+        values = dict(data)
+        effect = values.get("effect")
+        values["effect"] = Effect(**effect) if isinstance(effect, Mapping) else None
+        values["checks"] = tuple(Check(**check) for check in values.get("checks") or ())
+        values["subject"] = tuple(values.get("subject") or ())
+        values["limitations"] = tuple(values.get("limitations") or ())
+        return cls(**values)
+
 
 def validate(finding: Finding) -> None:
     """Raise ContractError when a finding breaks the contract."""
@@ -179,6 +200,8 @@ def validate(finding: Finding) -> None:
             raise ContractError("an interval has both ends or neither")
         if effect.low is not None and not (effect.low <= effect.high):
             raise ContractError("an interval runs from low to high")
+        if effect.magnitude is not None and effect.magnitude not in MAGNITUDES:
+            raise ContractError(f"unknown effect magnitude {effect.magnitude!r}")
     for check in finding.checks:
         if check.status not in CHECK_STATUSES:
             raise ContractError(f"unknown check status {check.status!r}")
