@@ -61,6 +61,42 @@
             <span class="evidence-badge">Traceable output</span>
         </section>
 
+        {% if dashboard_data.two_level_report and dashboard_data.two_level_report.appendix %}
+        {% set levels = dashboard_data.two_level_report %}
+        {% macro level_card(item) -%}
+        <article class="decision-card level-card">
+            <div class="decision-card-heading"><span>{{ item.ref }}</span><div><small>{{ item.expert.engine }}</small><h3>{{ item.plain.headline }}</h3></div><em title="{{ item.plain.certainty_note }}">{{ item.plain.certainty }}</em></div>
+            {% if item.plain.meaning %}<p>{{ item.plain.meaning }}</p>{% endif %}
+            {% if item.plain.action or item.plain.caveat %}<div class="decision-guidance">{% if item.plain.action %}<p><strong>What to do</strong>{{ item.plain.action }}</p>{% endif %}{% if item.plain.caveat %}<p><strong>Keep in mind</strong>{{ item.plain.caveat }}</p>{% endif %}</div>{% endif %}
+            {% if not item.verified %}<p role="note">Technical wording: no plain version passed the checks.</p>{% endif %}
+            <details class="expert-detail"><summary>For experts</summary>
+                <dl>
+                    <dt>Result</dt><dd>{{ item.expert.headline }}</dd>
+                    <dt>Verdict · evidence</dt><dd>{{ item.verdict | replace('_', ' ') }} · {{ item.evidence }}</dd>
+                    {% if item.expert.effect %}<dt>Effect</dt><dd>{{ item.expert.effect }}</dd>{% endif %}
+                    {% if item.expert.baseline %}<dt>Compared with</dt><dd>{{ item.expert.baseline }}</dd>{% endif %}
+                    {% for check in item.expert.checks %}<dt>Check: {{ check.status }}</dt><dd>{{ check.name }}{% if check.detail %} ({{ check.detail }}){% endif %}</dd>{% endfor %}
+                    {% for limit in item.expert.limitations %}<dt>Limitation</dt><dd>{{ limit }}</dd>{% endfor %}
+                    <dt>Source</dt><dd>{{ item.expert.source }}</dd>
+                </dl>
+            </details>
+        </article>
+        {%- endmacro %}
+        <section class="dashboard-section decision-section two-level-answer" aria-labelledby="answer-heading">
+            <div class="section-heading"><div><h2 id="answer-heading">{% if levels.question_task %}Answer{% else %}What stands out{% endif %}</h2></div><p>Plain words first; open “For experts” for the numbers behind each one.</p></div>
+            <div class="decision-banner"><div><small>{% if levels.question_task_title %}{{ levels.question_task_title }}{% else %}Overview{% endif %}</small><strong>{{ levels.headline }}</strong></div><span>{{ levels.counts.findings }} results checked</span></div>
+            <div class="decision-grid">
+                {% for item in levels.answer + levels.highlights + levels.not_checked %}{{ level_card(item) }}{% endfor %}
+                {% if levels.data %}{{ level_card(levels.data) }}{% endif %}
+            </div>
+            {% if levels.also_checked.text %}<p class="guardrail">{{ levels.also_checked.text }}</p>{% endif %}
+            <details class="expert-detail expert-appendix"><summary>All {{ levels.counts.findings }} results, for experts</summary>
+                <div class="table-scroll"><table><thead><tr><th scope="col">Ref</th><th scope="col">Engine</th><th scope="col">Verdict</th><th scope="col">Evidence</th><th scope="col">Result</th><th scope="col">Effect</th></tr></thead>
+                <tbody>{% for item in levels.appendix %}<tr><th scope="row">{{ item.ref }}</th><td>{{ item.expert.engine }}</td><td>{{ item.verdict | replace('_', ' ') }}</td><td>{{ item.evidence }}</td><td>{{ item.expert.headline }}</td><td>{{ item.expert.effect }}</td></tr>{% endfor %}</tbody></table></div>
+            </details>
+        </section>
+        {% endif %}
+
         {% if dashboard_data.task_brief %}
         <section class="dashboard-section" aria-labelledby="task-brief-heading">
             <div class="section-heading"><div><h2 id="task-brief-heading">Confirmed task context</h2></div><p>User-confirmed, not independently validated</p></div>

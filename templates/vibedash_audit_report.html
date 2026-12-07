@@ -32,7 +32,23 @@
 
     <section>
         <h2>1. Executive summary</h2>
+        {% if report.levels.shown %}
+        <p class="lead"><strong>{{ report.levels.headline }}</strong></p>
+        {% for item in report.levels.cards %}
+        <div class="card">
+            <small>{{ item.label }}</small>
+            <h3>{{ item.plain.headline }}</h3>
+            {% if item.plain.meaning %}<p>{{ item.plain.meaning }}</p>{% endif %}
+            {% if item.plain.action %}<div class="action"><small>What to do</small>{{ item.plain.action }}</div>{% endif %}
+            <p class="muted meta-line"><span class="tag">{{ item.plain.certainty }}</span>{{ item.plain.caveat }} Expert detail: {{ item.ref }}.</p>
+        </div>
+        {% endfor %}
+        {% if report.levels.also_checked %}<p class="muted">{{ report.levels.also_checked }}</p>{% endif %}
+        <h3>Priorities</h3>
+        <p><strong>{{ report.summary.plain_headline }}</strong></p>
+        {% else %}
         <p class="lead"><strong>{{ report.summary.plain_headline }}</strong></p>
+        {% endif %}
         <p>{{ report.readiness.verdict }}</p>
         {% for item in report.priorities %}
         <div class="card">
@@ -291,6 +307,20 @@
         {% endfor %}
         {% endif %}
     </section>
+
+    {% if report.levels.shown %}
+    <section class="appendix">
+        <h2>Appendix: expert detail</h2>
+        <p>Each result as the analysis produced it. The plain-language text in the summary is written from these same results and is checked so that it adds no number, no cause and no certainty they do not contain.</p>
+        {% for item in report.levels.appendix %}
+        <div class="card">
+            <small>{{ item.ref }} · {{ item.expert.engine }} · {{ item.verdict | replace("_", " ") }} · evidence: {{ item.evidence }}</small>
+            <p>{{ item.expert.headline }}</p>
+            {{ technical(item.lines) }}
+        </div>
+        {% endfor %}
+    </section>
+    {% endif %}
 
     <section class="appendix">
         <h2>Appendix: methodology</h2>

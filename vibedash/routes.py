@@ -75,6 +75,7 @@ try:
     )
     from .decision_brief import build_decision_brief
     from .findings import refresh_findings
+    from .two_level_report import safe_build_two_level_report
     from .forecast_tasks import ForecastTaskError, forecast_task_from_form, run_confirmed_forecast, forecast_audit_view
     from .forecast_plan import (
         review_forecast_plan, MAX_REQUEST_BYTES as FORECAST_PLAN_MAX_BYTES,
@@ -922,6 +923,9 @@ if vibedash_bp:
             readiness,
         )
         dashboard_data['findings'] = refresh_findings(dashboard_data)
+        dashboard_data['two_level_report'] = safe_build_two_level_report(
+            dashboard_data['findings'], dashboard_data.get('task_route'),
+        )
 
         viz_spec_data = viz_spec.model_dump()
         audit_manifest = build_audit_manifest(
