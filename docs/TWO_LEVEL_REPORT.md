@@ -15,6 +15,8 @@ texts drift apart. Here both come from the same findings
 | Part | Contents |
 | --- | --- |
 | `headline` | The answer to the question; without a question, how many things stand out |
+| `caution` | When a check of the field failed, "Check the data first: …" with its headline; empty otherwise |
+| `data_checks` | Checks of the field ([DOMAIN_PACKS.md](DOMAIN_PACKS.md)) that warned or failed, shown before the answer |
 | `answer` | Up to 3 findings of the task the router chose for the question, best supported first; the same sentence is shown once |
 | `highlights` | Up to 4 other claims (a trend, a link, a shift), strongest evidence first; a general test of a column the question already answered is left out |
 | `not_checked` | Tests that were held back or failed, with the reason in plain words |

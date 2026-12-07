@@ -79,6 +79,17 @@ PASSPORTS: Tuple[Passport, ...] = (
         availability="dashboard", report_key="readiness",
     ),
     Passport(
+        name="domain_checks", title="Checks of the field (domain pack)", task="data_readiness",
+        data_shapes=("table", "time_series", "panel", "experiment", "before_after"),
+        questions=("Can I add up these amounts?", "Is my conversion rate computed right?"),
+        minimum_data="a table whose columns a domain pack recognises",
+        reference="the field's rules, written in its domain pack",
+        checks=("amounts in several currencies", "repeated order ids", "impossible values",
+                "rates averaged over rows instead of total over total", "a part larger than its whole"),
+        entry_point="src.core.domain_pack:apply_domain", adapter="vibedash.findings:domain_findings",
+        availability="dashboard", report_key="domain",
+    ),
+    Passport(
         name="insights", title="Evidence-based description", task="describe", data_shapes=("table", "time_series"),
         questions=("What is in my data?", "Give me an overview."),
         minimum_data="a non-empty table",

@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from src.column_semantics import column_terms
 from src.core.catalog import AVAILABILITY, TASKS, passports_for
+from src.core.domain_pack import target_for_question
 
 ROUTE_CONTRACT = "task-route-v1"
 STATUSES = ("routed", "needs_clarification", "not_supported_by_data", "unknown_task")
@@ -41,9 +42,9 @@ def _cues(*patterns: str) -> "re.Pattern[str]":
 
 _HORIZON = _cues(
     r"\bnext\s+(?:\d+\s+)?(?:day|days|week|weeks|month|months|quarter|quarters|year|years|period|periods|runs?|\d+)",
-    r"\btomorrow\b", r"\bcoming\s+(?:days|weeks|months|quarters|years)", r"\bin\s+the\s+next\b", r"\bahead\b(?!\s+of)", r"\boutlook\b", r"\b\d+[\s-]+(?:day|week|month)\s+(?:outlook|forecast|horizon)",
+    r"\btomorrow\b", r"\bcoming\s+(?:days|weeks|months|quarters|years)", r"\bin\s+the\s+next\b", r"\bahead\b(?!\s+(?:of|on|in|at|by)\b)", r"\boutlook\b", r"\b\d+[\s-]+(?:day|week|month)\s+(?:outlook|forecast|horizon)",
     r"\bhorizon\b", r"\brest\s+of\s+the\s+(?:week|month|quarter|year)", r"\bwhat\s+will\s+.+\s+be\b",
-    r"\bзавтра", r"\b[нв]а?\s+следующ", r"\bвперёд|\bвперед", r"\bближайш", r"\bчерез\s+(?:\d+|две|три|неделю|месяц|год|квартал)",
+    r"\bзавтра", r"\b[нв]а?\s+следующ", r"\bвперёд\b|\bвперед\b", r"\bближайш", r"\bчерез\s+(?:\d+|две|три|неделю|месяц|год|квартал)",
     r"\bна\s+\d+\s+(?:дн|недел|месяц)", r"\bна\s+(?:день|неделю|месяц|квартал|год)\b", r"\bкакой\s+будет",
     r"\bсколько\s+(?:будет|продаст|продадут|получим)",
 )
@@ -215,8 +216,13 @@ def _fit(task: str, profile: Mapping[str, Any], target: Optional[str]) -> Tuple[
     return "not_supported_by_data", [f"This task needs data shaped as {', '.join(sorted(allowed))}."], []
 
 
-def route_task(profile: Mapping[str, Any], question: str = "", *, task: Optional[str] = None) -> Dict[str, Any]:
-    """Choose one catalog task for the question and check the data can answer it."""
+def route_task(profile: Mapping[str, Any], question: str = "", *, task: Optional[str] = None,
+               domain: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """Choose one catalog task for the question and check the data can answer it.
+
+    ``domain`` is the recognised domain pack (``src.core.domain_pack``): its words find the outcome a
+    question names in the field's language ("which customers will churn?" -> the churn column).
+    """
     question = str(question or "").strip()
     result: Dict[str, Any] = {
         "contract": ROUTE_CONTRACT, "status": "routed", "task": None, "source": None, "cues": {},
@@ -265,6 +271,12 @@ def route_task(profile: Mapping[str, Any], question: str = "", *, task: Optional
         if target is not None:
             result.update(target=target, target_source="question")
             result["reasons"].append(f"The question names '{target}' as the outcome; confirm it as the target.")
+        elif domain:
+            found = target_for_question(domain, question)
+            if found is not None:
+                result.update(target=found[0], target_source="question")
+                result["reasons"].append(f"The question asks about {found[1]}, which '{found[0]}' records in this "
+                                         "data; confirm it as the target.")
     status, reasons, questions = _fit(chosen, profile, result["target"] if chosen == "predict" else None)
     result.update(task=chosen, status=status, engines=_engines(chosen), workflow_task=WORKFLOW_TASKS.get(chosen))
     result["reasons"].extend(reasons)

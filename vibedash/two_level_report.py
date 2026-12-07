@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 from src.core.catalog import PASSPORTS
 from src.core.contract import CLAIMS, Effect, Finding
+from src.core.domain_pack import directions as _directions
 
 REPORT_CONTRACT = "two-level-report-v1"
 MAX_ANSWER = 3
@@ -243,6 +244,11 @@ _LINK = {"negligible": "very weak", "small": "weak", "medium": "moderate", "larg
 
 
 def _readiness(finding: Finding) -> Tuple[str, str]:
+    if finding.engine == "domain_checks":  # the pack writes its checks in plain words
+        problem = next((check for check in finding.checks if check.status != "passed"), None)
+        meaning = problem.detail if problem is not None and _clean(problem.detail, finding) else ""
+        return (finding.headline if _clean(finding.headline, finding) else "A check of the field needs attention.",
+                meaning)
     if finding.verdict == "passed":
         return "Your data passed the quality checks.", "Nothing in its size, columns, gaps or duplicates stops the analysis."
     warnings = sum(check.status == "warning" for check in finding.checks)
@@ -464,8 +470,16 @@ def _caveat(finding: Finding) -> str:
     return ""
 
 
-def plain_view(finding: Finding) -> Dict[str, str]:
-    """The finding in everyday words (not yet checked)."""
+_GOOD = "That is good for the business."
+_BAD = "That needs attention."
+
+
+def plain_view(finding: Finding, direction: Optional[str] = None) -> Dict[str, str]:
+    """The finding in everyday words (not yet checked).
+
+    ``direction`` is the good direction of the finding's measure from the domain pack ('up' or 'down'):
+    with it, a rise or a fall is also called good or worrying.
+    """
     label, note = _certainty(finding)
     if finding.status != "answered":
         phrase = TASK_WORDS.get(finding.task, ("This part",))[0]
@@ -476,6 +490,9 @@ def plain_view(finding: Finding) -> Dict[str, str]:
                 "action": finding.action if finding.action and _clean(finding.action, finding) else "", "caveat": ""}
     renderer = _RENDERERS.get(finding.task)
     headline, meaning = renderer(finding) if renderer else (finding.headline, "")
+    if direction in {"up", "down"} and finding.verdict in {"increase", "decrease"}:
+        good = (finding.verdict == "increase") == (direction == "up")
+        meaning = f"{meaning} {_GOOD if good else _BAD}".strip()
     action = finding.action if finding.action and _clean(finding.action, finding) else _ACTIONS.get(finding.verdict, "")
     return {"headline": headline, "meaning": meaning, "certainty": label, "certainty_note": note,
             "action": action, "caveat": _caveat(finding)}
@@ -518,9 +535,9 @@ def expert_view(finding: Finding) -> Dict[str, Any]:
     }
 
 
-def two_levels(finding: Finding, ref: str = "") -> Dict[str, Any]:
+def two_levels(finding: Finding, ref: str = "", direction: Optional[str] = None) -> Dict[str, Any]:
     """Plain and expert views of one finding; the plain view only if it passes :func:`plain_problems`."""
-    plain = plain_view(finding)
+    plain = plain_view(finding, direction)
     problems = plain_problems(finding, plain)
     if problems:
         label, note = _certainty(finding)
@@ -570,13 +587,16 @@ def _findings(bundle: Mapping[str, Any]) -> List[Finding]:
     return findings
 
 
-def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None,
+                           domain: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The answer to the question, what else stands out, what was checked and what could not be checked.
 
     Every finding appears once in the expert appendix (``appendix``); the plain sections point to
-    appendix entries by ``ref``.
+    appendix entries by ``ref``.  ``domain`` (the recognised domain pack) says which direction of each
+    measure is good.
     """
     findings = _findings(bundle)
+    good = {column: direction for column, direction in _directions(domain or {}).items()}
     task = _question_task(route)
     order = sorted(range(len(findings)), key=lambda index: (_rank(findings[index]), index))
 
@@ -586,8 +606,12 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         if task and findings[index].task == task and len(answer) < MAX_ANSWER \
                 and plain[index] not in {plain[i] for i in answer}:
             answer.append(index)
-    data = next((i for i in order if findings[i].task == "data_readiness"), None)
-    used = set(answer) | ({data} if data is not None else set())
+    readiness = [i for i in order if findings[i].task == "data_readiness"]
+    data = next((i for i in readiness if findings[i].engine == "readiness"), readiness[0] if readiness else None)
+    # Problems found by the field's own checks are shown, not only counted.
+    data_checks = [i for i in readiness if i != data and i not in answer
+                   and findings[i].verdict in {"passed_with_warnings", "failed"}]
+    used = set(answer) | ({data} if data is not None else set()) | set(data_checks)
     # A general test of a column the question's own design already answered would repeat it, less precisely.
     answered_columns = {column for index in answer for column in findings[index].subject}
     highlights = [i for i in order if i not in used and findings[i].status == "answered"
@@ -599,9 +623,12 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     used |= set(quiet)
     rest = [i for i in order if i not in used]
 
-    sequence = answer + ([data] if data is not None else []) + highlights + blocked + quiet + rest
+    # A problem of the data comes before the answer that stands on it.
+    sequence = data_checks + answer + ([data] if data is not None else []) + highlights + blocked + quiet + rest
     refs = {index: f"E{position + 1}" for position, index in enumerate(sequence)}
-    views = {index: two_levels(findings[index], refs[index]) for index in sequence}
+    views = {index: two_levels(findings[index], refs[index],
+                               good.get(findings[index].subject[0]) if findings[index].subject else None)
+             for index in sequence}
 
     counts: Dict[str, int] = {}
     for index in sorted(quiet, key=lambda i: (_TASK_ORDER.get(findings[i].task, 99), i)):
@@ -619,14 +646,20 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     else:
         headline = "Nothing in this data stands out from normal ups and downs."
 
-    shown = [views[i] for i in answer + highlights + blocked + ([data] if data is not None else [])]
+    failed = [i for i in data_checks if findings[i].verdict == "failed"]
+    caution = f"Check the data first: {views[failed[0]]['plain']['headline']}" if failed else ""
+    shown = [views[i] for i in data_checks + answer + highlights + blocked + ([data] if data is not None else [])]
     return {
         "contract": REPORT_CONTRACT,
         "question_task": task,
         "question_task_title": TASK_WORDS.get(task, (None,))[0] if task else None,
         "headline": headline,
+        "caution": caution,
         "answer": [views[i] for i in answer],
         "data": views[data] if data is not None else None,
+        "data_checks": [views[i] for i in data_checks],
+        "domain": ({"pack": domain.get("pack"), "title": domain.get("title"), "metrics": list(domain.get("metrics") or []),
+                    "notes": list(domain.get("notes") or []), "suggestions": list(domain.get("suggestions") or [])} if domain and domain.get("pack") else None),
         "highlights": [views[i] for i in highlights],
         "not_checked": [views[i] for i in blocked],
         "also_checked": {"text": quiet_text, "refs": [refs[i] for i in quiet], "count": len(quiet)},
@@ -636,12 +669,13 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     }
 
 
-def safe_build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+def safe_build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None,
+                                domain: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """:func:`build_two_level_report` for the dashboard: a failure gives an empty report, not a broken upload."""
     try:
-        return build_two_level_report(bundle, route)
+        return build_two_level_report(bundle, route, domain)
     except Exception as error:  # noqa: BLE001 - the dashboard must still render
-        return {"contract": REPORT_CONTRACT, "error": f"{type(error).__name__}: {error}", "headline": "",
-                "answer": [], "data": None, "highlights": [], "not_checked": [],
+        return {"contract": REPORT_CONTRACT, "error": f"{type(error).__name__}: {error}", "headline": "", "caution": "",
+                "answer": [], "data": None, "data_checks": [], "domain": None, "highlights": [], "not_checked": [],
                 "also_checked": {"text": "", "refs": [], "count": 0}, "appendix": [],
                 "counts": {"findings": 0, "plain_cards": 0, "unverified": 0}}

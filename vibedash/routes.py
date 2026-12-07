@@ -924,7 +924,7 @@ if vibedash_bp:
         )
         dashboard_data['findings'] = refresh_findings(dashboard_data)
         dashboard_data['two_level_report'] = safe_build_two_level_report(
-            dashboard_data['findings'], dashboard_data.get('task_route'),
+            dashboard_data['findings'], dashboard_data.get('task_route'), dashboard_data.get('domain'),
         )
 
         viz_spec_data = viz_spec.model_dump()

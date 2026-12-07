@@ -30,7 +30,10 @@ with explicit rules, not a language model: it picks one task from the
    ran at the same time. A change effect needs its date or an on/off column.
    A prediction needs a target: a confirmed one, or the column the question
    names ("which clients will default" names `default`; it still needs
-   confirming).
+   confirming). When a domain pack reads the table, the field's words count
+   too: "which customers will churn" or "кто из клиентов уйдёт" finds the
+   column the pack reads as churn, here `Churn` or `churned`
+   ([DOMAIN_PACKS.md](DOMAIN_PACKS.md)).
 
 ## The route
 
