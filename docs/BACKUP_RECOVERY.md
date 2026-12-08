@@ -20,8 +20,13 @@ runtime-state/
 ├── uploads/                      # Temporary input files
 ├── sessions/vibedash/            # Stored dashboard results
 ├── exports/vibedash/             # Generated exports, when present
+├── privacy/pseudonym.key         # Key of the codes that replace personal data: a secret
+├── audit/audit-log.jsonl         # Hash-chained audit log
 └── reports/                      # Reports, when present
 ```
+
+A backup holds the pseudonym key, so protect it like the data; without the key,
+a restored server gives new codes to the same people ([PRIVACY.md](PRIVACY.md)).
 
 The job database is required; other components may be absent. This tool does not
 silently collect the repository's legacy split layout (`data/`, `tmp/`, and

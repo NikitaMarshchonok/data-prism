@@ -244,6 +244,11 @@ _LINK = {"negligible": "very weak", "small": "weak", "medium": "moderate", "larg
 
 
 def _readiness(finding: Finding) -> Tuple[str, str]:
+    if finding.engine == "privacy":  # its own sentences are plain; the risk of re-identification is the meaning
+        risk = next((check.detail for check in finding.checks if check.name.startswith("rows that can point")), "")
+        meaning = risk if risk and _clean(risk, finding) and risk not in finding.headline else ""
+        return (finding.headline if _clean(finding.headline, finding) else "Personal data was found in the table.",
+                meaning)
     if finding.engine == "domain_checks":  # the pack writes its checks in plain words
         problem = next((check for check in finding.checks if check.status != "passed"), None)
         meaning = problem.detail if problem is not None and _clean(problem.detail, finding) else ""

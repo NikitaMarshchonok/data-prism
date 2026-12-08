@@ -15,7 +15,7 @@ import time
 CONTRACT = 'data-prism-runtime-backup-v1'
 STATE_ROOTS = frozenset({
     'uploads', 'reports', 'baselines', 'jobs', 'drift', 'accounts', 'sessions',
-    'exports', 'identity',
+    'exports', 'identity', 'privacy', 'audit',
 })
 DATABASES = {
     'jobs/analysis_jobs.sqlite3': {'analysis_jobs'},

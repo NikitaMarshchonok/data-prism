@@ -43,6 +43,8 @@ from src.data_drift import (
 from src.drift_store import DriftStore
 from src.observability import configure_observability
 from src.runtime_storage import evaluate_runtime_storage_contract
+from src.core import audit_log
+from src.core import privacy as data_privacy
 from markupsafe import Markup
 import markdown as md
 
@@ -60,6 +62,8 @@ def resolve_runtime_paths(base_dir, state_dir=None):
             'drift_store': str(state_path / 'drift' / 'drift_history.sqlite3'),
             'analysis_jobs': str(state_path / 'jobs' / 'analysis_jobs.sqlite3'),
             'account_store': str(state_path / 'accounts' / 'accounts.sqlite3'),
+            'privacy': str(state_path / 'privacy'),
+            'audit_log': str(state_path / 'audit' / 'audit-log.jsonl'),
         }
     return {
         'state': str(base_path),
@@ -69,6 +73,8 @@ def resolve_runtime_paths(base_dir, state_dir=None):
         'drift_store': str(base_path / 'data' / 'drift' / 'drift_history.sqlite3'),
         'analysis_jobs': str(base_path / 'data' / 'jobs' / 'analysis_jobs.sqlite3'),
         'account_store': str(base_path / 'data' / 'accounts' / 'accounts.sqlite3'),
+        'privacy': str(base_path / 'data' / 'privacy'),
+        'audit_log': str(base_path / 'data' / 'audit' / 'audit-log.jsonl'),
     }
 
 
@@ -84,6 +90,8 @@ BASELINE_FOLDER = runtime_paths['baselines']
 DRIFT_STORE_PATH = runtime_paths['drift_store']
 ANALYSIS_JOB_STORE_PATH = runtime_paths['analysis_jobs']
 ACCOUNT_STORE_PATH = runtime_paths['account_store']
+PRIVACY_DIR = runtime_paths['privacy']
+AUDIT_LOG_PATH = runtime_paths['audit_log']
 IMAGE_FOLDER = 'images'
 
 # ✅ Создаём папки, если их нет
@@ -94,6 +102,8 @@ for runtime_directory in (
     os.path.dirname(DRIFT_STORE_PATH),
     os.path.dirname(ANALYSIS_JOB_STORE_PATH),
     os.path.dirname(ACCOUNT_STORE_PATH),
+    PRIVACY_DIR,
+    os.path.dirname(AUDIT_LOG_PATH),
 ):
     os.makedirs(runtime_directory, exist_ok=True)
 
@@ -193,6 +203,19 @@ app.config['MAX_ROWS_PREVIEW'] = positive_int_env(
     maximum=1000000,
 )
 app.config['DATA_PRISM_API_KEY'] = os.getenv('DATA_PRISM_API_KEY')
+# Personal data: masked when a table is read (``report`` only says where it is); a wrong value stops start-up.
+app.config['DATA_PRISM_PII_POLICY'] = data_privacy.policy()
+app.config['DATA_PRISM_PSEUDONYM_KEY_SOURCE'] = (
+    'environment' if os.getenv('DATA_PRISM_PSEUDONYM_KEY', '').strip() else 'state directory'
+)
+app.config['DATA_PRISM_PSEUDONYM_KEY_BYTES'] = data_privacy.pseudonym_key(PRIVACY_DIR)
+# Nothing leaves the server for an outside language model unless the operator turns it on.
+app.config['DATA_PRISM_EXTERNAL_AI'] = safe_bool_env('DATA_PRISM_EXTERNAL_AI', False)
+# Pages load their chart library from this server instead of a CDN (a network without internet).
+app.config['DATA_PRISM_OFFLINE_ASSETS'] = safe_bool_env('DATA_PRISM_OFFLINE_ASSETS', False)
+app.config['DATA_PRISM_AUDIT_LOG_PATH'] = AUDIT_LOG_PATH
+app.config['DATA_PRISM_AUDIT_REQUIRED'] = safe_bool_env('DATA_PRISM_AUDIT_REQUIRED', False)
+audit_log.configure(AUDIT_LOG_PATH, required=app.config['DATA_PRISM_AUDIT_REQUIRED'])
 app.config['MAX_CONTENT_LENGTH'] = (
     positive_int_env('MAX_UPLOAD_MB', 100, maximum=10240) * 1024 * 1024
 )
@@ -310,6 +333,7 @@ def readinesscheck():
         'drift_history': Path(app.config['DRIFT_STORE_PATH']).parent,
         'analysis_jobs': Path(app.config['VIBEDASH_JOB_STORE_PATH']).parent,
         'account_store': Path(app.config['VIBEDASH_ACCOUNT_STORE_PATH']).parent,
+        'audit_log': Path(app.config['DATA_PRISM_AUDIT_LOG_PATH']).parent,
     }
     for label, directory in directories.items():
         if not directory.is_dir() or not os.access(directory, os.W_OK | os.X_OK):
@@ -345,6 +369,13 @@ def readinesscheck():
             if key not in {'issues', 'warnings'}
         },
         'forecast_model_storage': forecast_model_storage,
+        'privacy': {
+            'personal_data_policy': app.config.get('DATA_PRISM_PII_POLICY', 'mask'),
+            'pseudonym_key': app.config.get('DATA_PRISM_PSEUDONYM_KEY_SOURCE'),
+            'external_ai': 'on' if app.config.get('DATA_PRISM_EXTERNAL_AI') else 'off',
+            'audit_log': {**audit_log.head(),
+                          'required': bool(app.config.get('DATA_PRISM_AUDIT_REQUIRED'))},
+        },
         'version': app.config['SERVICE_VERSION'],
     }), 200 if not issues else 503
 

@@ -117,6 +117,47 @@ def domain_findings(report: Mapping[str, Any]) -> List[Finding]:
     )]
 
 
+def privacy_findings(report: Mapping[str, Any]) -> List[Finding]:
+    """Personal data found (and replaced) when the table was read (``src.core.privacy``); none when there is none."""
+    if not isinstance(report, Mapping):
+        return []
+    from src.core.privacy import describe_risk
+
+    columns = [item for item in report.get("columns") or [] if isinstance(item, Mapping)]
+    redacted = [item for item in report.get("redacted") or [] if isinstance(item, Mapping)]
+    risk_text = describe_risk(report.get("reidentification"))
+    if not columns and not redacted and not risk_text:
+        return []
+    masked = report.get("policy") == "mask"
+    checks = [Check(f"'{item.get('column')}' holds {item.get('title')}", "warning", _text(item.get("action"), ""))
+              for item in columns]
+    checks += [Check(f"'{item.get('column')}' contains personal data inside the text", "warning",
+                     f"{item.get('cells')} entries, {_text(item.get('action'), '')}") for item in redacted]
+    if risk_text:
+        checks.append(Check("rows that can point to one person", "warning", risk_text))
+    if columns or redacted:
+        headline = _text(report.get("summary"), "Personal data was found in the table.")
+        action = ("Nothing to do for the analysis: each value got the same code everywhere, so counts and "
+                  "repeats still work." if masked else
+                  "Remove or replace these columns before you share the data or the results.")
+    else:
+        headline = "Some rows can point to one person through a combination of their columns."
+        action = ""
+    if risk_text:
+        action = (action + " " if action else "") + ("Before sharing the rows, coarsen those columns: ages in "
+                                                     "bands, only the first part of a postcode.")
+    return [Finding(
+        engine="privacy", task="data_readiness", status="answered", verdict="passed_with_warnings",
+        evidence="exact", headline=headline, kind="personal_data",
+        subject=tuple(str(item.get("column")) for item in columns + redacted)[:6], checks=tuple(checks),
+        action=action, source="privacy",
+        limitations=("A code stands for one value; whoever holds the key can check a guess, so coded data still "
+                     "counts as personal data.",
+                     "Columns are found by their names and the shape of their values; a name in an oddly named "
+                     "column can be missed."),
+    )]
+
+
 # ------------------------------------------------------------------- insights
 
 _INFERENTIAL = {"relationship", "trend", "statistical-validation"}
@@ -526,6 +567,7 @@ def pattern_findings(report: Mapping[str, Any]) -> List[Finding]:
 ADAPTERS: Dict[str, Callable[[Any], List[Finding]]] = {
     "readiness": readiness_findings,
     "domain": domain_findings,
+    "privacy": privacy_findings,
     "insights": insight_findings,
     "statistical_validation": statistical_findings,
     "temporal_analysis": temporal_findings,

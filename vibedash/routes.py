@@ -49,6 +49,8 @@ try:
         read_table,
     )
     from src.row_selection import select_rows
+    from src.core import audit_log
+    from src.core.privacy import protect as protect_personal_data
     from src.forecasting import validate_forecast_date
     from .spec import create_saas_demo_viz_spec, parse_prompt_to_viz_spec
     from .generator_bridge import generate_dashboard_data as bridge_generate_dashboard_data
@@ -575,11 +577,80 @@ if vibedash_bp:
         return name[:255] if Path(name).stem and Path(name).suffix else ''
 
 
+    def _privacy_key():
+        from src.core.privacy import _PROCESS_KEY
+
+        return current_app.config.get('DATA_PRISM_PSEUDONYM_KEY_BYTES') or _PROCESS_KEY
+
+
     def _read_vibedash_table(source, *, nrows=None, max_columns=None):
-        """Read any supported upload and report how it was interpreted."""
+        """Read any supported upload, replace personal data, and report how it was interpreted.
+
+        Every VibeDash read (preflight, queued job, comparison, forecast)
+        passes here, so no engine, report, saved session or language model
+        sees a raw e-mail, phone or card number.  The codes are keyed, so the
+        preflight and the worker get the same table.  A failure of the
+        privacy step fails the read: an unchecked table is not analysed.
+        """
         result = read_table(source, nrows=nrows, max_columns=max_columns)
+        result.frame, result.report['privacy'] = protect_personal_data(
+            result.frame,
+            key=_privacy_key(),
+            mode=current_app.config.get('DATA_PRISM_PII_POLICY', 'mask'),
+        )
         result.report['summary'] = describe_read(result.report)
         return result
+
+
+    def _keep_only_masked_upload(upload_path, frame, privacy_report):
+        """Replace the stored upload by the masked table, so raw personal data is not kept at rest.
+
+        Runs after the analysis has read the file; the audit manifest keeps
+        the hash of the file as it was received.  Written beside the upload
+        and renamed over it, so a reader sees one whole file or the other.
+        """
+        if not isinstance(privacy_report, Mapping) or not privacy_report.get('masked'):
+            return False
+        temporary = upload_path.with_name(upload_path.name + '.masked')
+        descriptor = os.open(
+            temporary,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0),
+            0o600,
+        )
+        try:
+            with os.fdopen(descriptor, 'w', encoding='utf-8', newline='') as handle:
+                frame.to_csv(handle, index=False)
+            os.replace(temporary, upload_path)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
+        return True
+
+
+    def _audit(event, details=None, *, scope_id=None):
+        """Record a fact (never data values) in the deployment's audit log."""
+        from src.core.audit_log import actor_id
+
+        audit_log.record(event, actor=actor_id(scope_id, _privacy_key()), details=details)
+
+
+    def _privacy_audit_view(report):
+        if not isinstance(report, Mapping):
+            return None
+        kinds = {}
+        for item in report.get('columns') or []:
+            kinds[item['kind']] = kinds.get(item['kind'], 0) + 1
+        risk = report.get('reidentification') or {}
+        return {
+            'policy': report.get('policy'),
+            'columns': [
+                {'column': item['column'], 'kind': item['kind'], 'action': item.get('action')}
+                for item in (report.get('columns') or [])[:50]
+            ],
+            'personal_data_kinds': kinds,
+            'cells_cut_from_text': sum(int(item.get('cells', 0)) for item in report.get('redacted') or []),
+            'rows_below_k': risk.get('rows_below_k'),
+        }
 
 
     def _load_vibedash_table(source, *, nrows=None, max_columns=None):
@@ -905,6 +976,7 @@ if vibedash_bp:
         )
         dashboard_data['readiness'] = readiness
         dashboard_data['input_report'] = dict(table.report, row_selection=row_selection)
+        dashboard_data['privacy'] = table.report.get('privacy')
         if task_brief is not None:
             dashboard_data['task_brief'] = task_brief
         if payload.get('analysis_kind') == 'daily_forecast' or payload.get('forecast_task') is not None:
@@ -949,6 +1021,9 @@ if vibedash_bp:
             audit_manifest['forecast'] = forecast_audit_view(dashboard_data['forecast'])
         if task_brief is not None:
             audit_manifest['task_brief'] = task_brief_audit_view(task_brief)
+        privacy_view = _privacy_audit_view(table.report.get('privacy'))
+        if privacy_view is not None:
+            audit_manifest['privacy'] = privacy_view
         session_id = str(uuid.uuid4())
         session_data = {
             'viz_spec': viz_spec_data,
@@ -972,6 +1047,18 @@ if vibedash_bp:
         )
         if not persisted:
             raise RuntimeError('VibeDash session could not be persisted.')
+        _keep_only_masked_upload(upload_path, source_df, table.report.get('privacy'))
+        route = dashboard_data.get('task_route') or {}
+        _audit('analysis_completed', {
+            'session': session_id,
+            'run': run_id,
+            'dataset_sha256': audit_manifest['dataset']['content_sha256'],
+            'rows': int(len(df)),
+            'columns': int(len(df.columns)),
+            'task': route.get('task'),
+            'demo': bool(demo_dataset),
+            'privacy': {key: value for key, value in (privacy_view or {}).items() if key != 'columns'},
+        }, scope_id=owner_scope)
         return {
             'session_id': session_id,
             'session_data': session_data,
@@ -1736,6 +1823,7 @@ if vibedash_bp:
             # account-owned fields or implementation details.
             return _account_export_error(_account_export_failure_status(error))
 
+        _audit('account_exported', {'security_events': len(security_events)}, scope_id=scope_id)
         response = make_response(serialized)
         _set_account_export_headers(response, account_id=account['id'])
         return response
@@ -1824,6 +1912,7 @@ if vibedash_bp:
                 status=400,
             )
 
+        _audit('account_deleted', {}, scope_id=scope_id)
         _rotate_vibedash_identity()
         _auth_csrf_token()
         _decision_csrf_token()
@@ -3313,6 +3402,7 @@ if vibedash_bp:
                 lambda _connection: save_export(single_file_html, session_id),
             )
             
+            _audit('result_exported', {'session': session_id, 'format': 'html'}, scope_id=owner_scope)
             # Отправляем файл пользователю
             return send_file(filepath, as_attachment=True, 
                             download_name=f"vibedash_export_{session_id}.html")
@@ -3393,6 +3483,9 @@ if vibedash_bp:
             response.headers['Content-Disposition'] = (
                 f'attachment; filename="data-audit-report-{session_id[:8]}.pdf"'
             )
+        _audit('report_downloaded', {
+            'session': session_id, 'format': 'html' if request.args.get('format') == 'html' else 'pdf',
+        }, scope_id=_analysis_scope_id())
         response.headers['Cache-Control'] = 'private, no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
@@ -3402,6 +3495,18 @@ if vibedash_bp:
             "style-src-attr 'none'; img-src data:; font-src 'none'; base-uri 'none'; "
             "form-action 'none'; object-src 'none'; frame-ancestors 'none';"
         )
+        return response
+
+
+    @vibedash_bp.get('/assets/plotly.min.js')
+    def plotly_asset():
+        """The chart library from the installed plotly package, for servers without internet access."""
+        from plotly.offline import get_plotlyjs
+
+        response = make_response(get_plotlyjs())
+        response.headers['Content-Type'] = 'application/javascript; charset=utf-8'
+        response.headers['Cache-Control'] = 'public, max-age=86400'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
         return response
 
 

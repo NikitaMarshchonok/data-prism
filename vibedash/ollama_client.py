@@ -7,6 +7,11 @@ import json
 from typing import Optional
 
 
+def _base_url() -> str:
+    """The local model server: on the same machine, or a service of the same deployment (OLLAMA_URL)."""
+    return os.getenv('OLLAMA_URL', 'http://localhost:11434').rstrip('/')
+
+
 def ollama_generate(model: str, system_prompt: str, user_prompt: str) -> Optional[str]:
     """
     Генерирует ответ через локальный Ollama
@@ -15,7 +20,7 @@ def ollama_generate(model: str, system_prompt: str, user_prompt: str) -> Optiona
         return None
     
     try:
-        url = "http://localhost:11434/api/generate"
+        url = f"{_base_url()}/api/generate"
         payload = {
             "model": model,
             "prompt": f"System: {system_prompt}\n\nUser: {user_prompt}",
@@ -39,7 +44,7 @@ def ollama_generate(model: str, system_prompt: str, user_prompt: str) -> Optiona
 def is_ollama_available() -> bool:
     """Проверяет доступность Ollama сервера"""
     try:
-        response = requests.get("http://localhost:11434/api/tags", timeout=5)
+        response = requests.get(f"{_base_url()}/api/tags", timeout=5)
         return response.status_code == 200
     except:
         return False

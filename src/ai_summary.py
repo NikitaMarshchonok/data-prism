@@ -49,6 +49,9 @@ import pandas as pd
 from openai import OpenAI
 from dotenv import load_dotenv
 
+from src.core import audit_log
+from src.core.privacy import mask_preview
+
 load_dotenv()
 
 
@@ -60,8 +63,18 @@ def _openai_client():
     return OpenAI(api_key=api_key)
 
 
+def external_ai_enabled() -> bool:
+    """Rows leave the server for an outside model only when the operator turned it on."""
+    return os.getenv("DATA_PRISM_EXTERNAL_AI", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def generate_ai_summary_openai(df: pd.DataFrame, max_rows=4) -> str:
-    preview = df.head(max_rows).iloc[:, :6].to_string(index=False)
+    if not external_ai_enabled():
+        return ("AI summary is off: this server sends no data to outside language models "
+                "(set DATA_PRISM_EXTERNAL_AI=on and OPENAI_API_KEY to allow it).")
+    # Personal data is replaced before anything leaves; detection looks at more rows than are sent.
+    sent = mask_preview(df.iloc[:200, :6]).head(max_rows)
+    preview = sent.to_string(index=False)
     num_rows, num_cols = df.shape
 
     prompt = (
@@ -83,6 +96,10 @@ def generate_ai_summary_openai(df: pd.DataFrame, max_rows=4) -> str:
         client = _openai_client()
         if client is None:
             return "⚠️ AI summary is unavailable because OPENAI_API_KEY is not configured."
+        audit_log.record("external_ai_request", details={
+            "destination": "OpenAI", "model": "gpt-3.5-turbo", "purpose": "dataset summary",
+            "rows_sent": int(len(sent)), "columns_sent": int(sent.shape[1]),
+        })
         response = client.chat.completions.create(
             model="gpt-3.5-turbo",  # или gpt-4, если доступен
             messages=[
