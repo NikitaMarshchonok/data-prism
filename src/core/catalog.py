@@ -90,6 +90,17 @@ PASSPORTS: Tuple[Passport, ...] = (
         availability="dashboard", report_key="domain",
     ),
     Passport(
+        name="privacy", title="Personal data check", task="data_readiness",
+        data_shapes=("table", "time_series", "panel", "experiment", "before_after"),
+        questions=("Is there personal data in my table?", "Can I share these results?"),
+        minimum_data="any table",
+        reference="direct identifiers by name and value shape (Luhn, mod-97); k-anonymity of quasi-identifiers",
+        checks=("e-mails, phones, card and account numbers, ids, names, addresses", "dates of birth",
+                "personal data inside free text", "rows unique on sex, age, postcode and similar columns"),
+        entry_point="src.core.privacy:protect", adapter="vibedash.findings:privacy_findings",
+        availability="dashboard", report_key="privacy",
+    ),
+    Passport(
         name="insights", title="Evidence-based description", task="describe", data_shapes=("table", "time_series"),
         questions=("What is in my data?", "Give me an overview."),
         minimum_data="a non-empty table",

@@ -1,0 +1,54 @@
+# Data Prism on your own server. Nothing leaves it: personal data is masked when a table is read,
+# no outside language model is called, charts load from this server, and every analysis, report
+# and deletion is written to a hash-chained audit log on the state volume.
+#
+# First start (once):
+#   cp .env.onprem.example .env            # then fill in the secrets
+#   docker compose -f docker-compose.onprem.yml build
+#   docker compose -f docker-compose.onprem.yml run --rm data-prism \
+#       python runtime_state.py initialize --state-dir /var/lib/data-prism
+#   # put the printed state_id into .env as DATA_PRISM_EXPECTED_STATE_ID, then:
+#   docker compose -f docker-compose.onprem.yml up -d
+#
+# Optional local language model (it receives the question and column names, never rows):
+#   docker compose -f docker-compose.onprem.yml --profile llm up -d
+#   and set USE_OLLAMA=true in .env
+#
+# See docs/ON_PREM.md.
+services:
+  data-prism:
+    build: .
+    image: data-prism:onprem
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5001:5001"  # put your TLS reverse proxy in front; do not publish on 0.0.0.0
+    environment:
+      DATA_PRISM_DEPLOYMENT_PROFILE: production
+      DATA_PRISM_STATE_DURABILITY: persistent
+      DATA_PRISM_STATE_DIR: /var/lib/data-prism
+      DATA_PRISM_EXPECTED_STATE_ID: ${DATA_PRISM_EXPECTED_STATE_ID:-}
+      FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:?set FLASK_SECRET_KEY in .env}
+      DATA_PRISM_PSEUDONYM_KEY: ${DATA_PRISM_PSEUDONYM_KEY:-}
+      DATA_PRISM_PII_POLICY: ${DATA_PRISM_PII_POLICY:-mask}
+      DATA_PRISM_EXTERNAL_AI: "off"
+      DATA_PRISM_OFFLINE_ASSETS: "true"
+      DATA_PRISM_AUDIT_REQUIRED: "true"
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      USE_OLLAMA: ${USE_OLLAMA:-false}
+      OLLAMA_URL: http://ollama:11434
+      VIBEDASH_RETENTION_HOURS: ${VIBEDASH_RETENTION_HOURS:-24}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      LOG_FORMAT: json
+    volumes:
+      - data-prism-state:/var/lib/data-prism
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["llm"]
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+
+volumes:
+  data-prism-state:
+  ollama-models:

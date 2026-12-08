@@ -2,6 +2,10 @@
 
 This guide describes the repository's current single-instance deployment shape. It does not claim multi-region or high-availability operation.
 
+To run Data Prism on your own server, with no data leaving it, see
+[ON_PREM.md](ON_PREM.md); personal data handling and the audit log are in
+[PRIVACY.md](PRIVACY.md).
+
 ## Render Blueprint
 
 The root `render.yaml` defines a Docker web service with:

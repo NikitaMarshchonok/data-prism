@@ -88,7 +88,7 @@ running the engines and comparing.
 The two-level report ([TWO_LEVEL_REPORT.md](TWO_LEVEL_REPORT.md)) is the
 first reader: the answer in plain words and the expert detail, both from the
 same findings. The checks of a domain pack ([DOMAIN_PACKS.md](DOMAIN_PACKS.md))
-come in as one finding of the `domain_checks` engine, task `data_readiness`. `Finding.from_dict` reads a stored finding back and validates
+come in as one finding of the `domain_checks` engine, task `data_readiness`, and so does the personal data check ([PRIVACY.md](PRIVACY.md)), engine `privacy`. `Finding.from_dict` reads a stored finding back and validates
 it again. The decision brief and the older plain-language explanations still
 read engine reports directly.
 
