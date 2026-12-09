@@ -126,3 +126,14 @@ input:focus-visible { border-color: var(--accent); outline: 3px solid rgba(114, 
     .recovery-actions { display: none; }
     .recovery-code-list code, h1 { color: black; }
 }
+.pricing-shell, .legal-shell { max-width: 1040px; }
+.plan-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 8px 0 28px; }
+.plan-card { border: 1px solid var(--border); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; }
+.plan-card h2 { margin: 0; font-size: 18px; }
+.plan-card ul { color: var(--muted); padding-left: 18px; margin: 10px 0 0; flex: 1; }
+.plan-card .button { display: inline-block; text-align: center; text-decoration: none; }
+.plan-price { font-size: 26px; font-weight: 700; margin: 8px 0 0; }
+.plan-current { border-color: var(--accent); }
+.faq dt { font-weight: 700; margin-top: 16px; }
+.faq dd { color: var(--muted); margin: 4px 0 0; }
+.plan-usage { margin: 6px 0 0; }

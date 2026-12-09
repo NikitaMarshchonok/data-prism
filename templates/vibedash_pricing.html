@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Data Prism plans: a personal data scientist for your tables, priced by the number of analyses a month.">
+    <title>Pricing · Data Prism</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='vibedash_account.css') }}">
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="Data Prism home">
+            <span class="brand-mark" aria-hidden="true">DP</span>
+            <span>Data Prism</span>
+        </a>
+        <nav aria-label="Pricing navigation">
+            <a href="{{ url_for('vibedash.index') }}">Workspace</a>
+            {% if account %}<a href="{{ url_for('vibedash.account_settings') }}">Account</a>{% else %}<a href="{{ url_for('vibedash.login') }}">Sign in</a>{% endif %}
+        </nav>
+    </header>
+    <main class="settings-shell pricing-shell">
+        <section class="settings-card" aria-labelledby="pricing-title">
+            <p class="eyebrow">Pricing</p>
+            <h1 id="pricing-title">A data scientist for your tables, by the month.</h1>
+            <p class="intro">Upload a table, ask a question in your own words. Data Prism picks the method, checks it against a baseline and answers in plain words, with the expert detail one click away. Every plan has every engine; plans differ in how many analyses you run a month and whether reports carry our note.</p>
+            {% with flashed_messages = get_flashed_messages(with_categories=true) %}{% for category, message in flashed_messages %}
+                <div class="notice {% if category == 'error' %}notice-error{% else %}notice-info{% endif %}" role="{% if category == 'error' %}alert{% else %}status{% endif %}">{{ message }}</div>
+            {% endfor %}{% endwith %}
+            <div class="plan-grid">
+                {% for plan in plans %}
+                <article class="plan-card{% if allowance and allowance.plan == plan.id %} plan-current{% endif %}" aria-labelledby="plan-{{ plan.id }}">
+                    <h2 id="plan-{{ plan.id }}">{{ plan.title }}</h2>
+                    <p class="plan-price">{{ plan.price }}</p>
+                    <ul>{% for line in plan.summary %}<li>{{ line }}</li>{% endfor %}</ul>
+                    {% if allowance and allowance.plan == plan.id %}
+                        <p class="form-help">Your plan · {{ allowance.used }} of {{ allowance.limit }} analyses used this month</p>
+                    {% elif plan.id in checkout_plans %}
+                        {% if account %}
+                        <form method="post" action="{{ url_for('vibedash.billing_checkout', plan=plan.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
+                            <button type="submit" class="button button-primary">Choose {{ plan.title }}</button>
+                        </form>
+                        {% else %}
+                        <a class="button button-secondary" href="{{ url_for('vibedash.register') }}">Create an account to upgrade</a>
+                        {% endif %}
+                    {% endif %}
+                </article>
+                {% endfor %}
+            </div>
+            {% if not billing_enabled %}<p class="form-help">Paid plans are not sold on this server; every analysis is available without limits.</p>{% endif %}
+            <h2>Questions</h2>
+            <dl class="faq">
+                <dt>What counts as an analysis?</dt><dd>One completed upload-and-question. Opening a saved result, downloading its report or running the built-in demo does not count. The count starts again on the first day of each month (UTC).</dd>
+                <dt>What happens to my data?</dt><dd>Personal data (e-mails, phones, card numbers, names) is replaced with codes the moment a table is read. Results are deleted after {{ retention_hours }} hours unless you keep them in your account. See the <a href="{{ url_for('vibedash.privacy_policy') }}">privacy policy</a>.</dd>
+                <dt>Who takes the payment?</dt><dd>Lemon Squeezy, our reseller and merchant of record, takes the card, adds the sales tax or VAT of your country and sends the invoice. We never see the card number. You can cancel at any time; the plan stays until the end of the paid month.</dd>
+                <dt>Can it run on our own server?</dt><dd>Yes: one Docker container on your server, with no data leaving it. Write to us for a licence.</dd>
+            </dl>
+            <p class="form-help"><a href="{{ url_for('vibedash.terms') }}">Terms</a> · <a href="{{ url_for('vibedash.privacy_policy') }}">Privacy policy</a>{% if contact_email %} · <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% endif %}</p>
+        </section>
+    </main>
+</body>
+</html>

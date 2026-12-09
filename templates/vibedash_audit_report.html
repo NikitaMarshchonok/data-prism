@@ -340,6 +340,7 @@
         {% if report.summary.guardrail %}<p class="guardrail">{{ report.summary.guardrail }}</p>{% endif %}
         <h3 class="audit-heading">Audit trail</h3>
         <p class="audit-line">Report: {{ report.contract }} · Generated: {{ report.generated_at }}{% if report.audit.analysis_contract %} · Analysis: {{ report.audit.analysis_contract }}{% endif %}{% if report.audit.engine_version %} · Engine: {{ report.audit.engine_version }}{% endif %}{% if report.audit.analyzed_rows is not none %} · Rows analyzed: {{ report.audit.analyzed_rows }}{% if report.audit.truncated %} (truncated){% endif %}{% endif %}{% if report.audit.content_sha256 %}<br>Dataset SHA-256: {{ report.audit.content_sha256 }}{% endif %}</p>
+        {% if plan_note %}<p class="audit-line plan-note">{{ plan_note }}</p>{% endif %}
         <p class="disclaimer">This report describes patterns in the supplied data. {% if report.ab_test.shown and report.ab_test.results %}Apart from the experiment comparison, where users were assigned at random, it{% elif report.change_effect.shown and report.change_effect.results %}Apart from the estimate of the change, which holds only under the assumptions listed above, it{% else %}It{% endif %} does not establish causation and is not a guarantee of future results. Confirm business definitions and data accuracy before making decisions.</p>
     </section>
 </main>

@@ -16,6 +16,7 @@
         <nav aria-label="Account navigation">
             <a href="{{ url_for('vibedash.index') }}">Workspace</a>
             <a href="{{ url_for('vibedash.analysis_history') }}">History</a>
+            <a href="{{ url_for('vibedash.pricing') }}">Pricing</a>
         </nav>
     </header>
 
@@ -42,7 +43,19 @@
                     <dt>Email</dt>
                     <dd>{{ account.email }}</dd>
                 </div>
+                {% if allowance %}
+                <div>
+                    <dt>Plan</dt>
+                    <dd>{{ allowance.title }}: {{ allowance.used }} of {{ allowance.limit }} analyses used this month</dd>
+                </div>
+                {% endif %}
             </dl>
+            {% if allowance %}
+            <p class="form-help plan-usage">
+                <a href="{{ url_for('vibedash.pricing') }}">Compare plans</a>
+                {% if subscription_active and portal_url %} · <a href="{{ portal_url }}" rel="noopener">Manage or cancel the subscription</a>{% endif %}
+            </p>
+            {% endif %}
 
             <form method="post" action="{{ url_for('vibedash.account_password') }}" class="password-form">
                 <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">

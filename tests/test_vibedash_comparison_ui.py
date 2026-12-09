@@ -25,6 +25,9 @@ def _ui_app():
         "vibedash.analysis_history": "/vibedash/history",
         "vibedash.decision_cases": "/vibedash/decisions",
         "vibedash.forget_pilot_metrics": "/vibedash/pilot/forget",
+        "vibedash.pricing": "/vibedash/pricing",
+        "vibedash.terms": "/vibedash/terms",
+        "vibedash.privacy_policy": "/vibedash/privacy-policy",
         "upload_file": "/upload",
     }
     for endpoint, path in endpoint_paths.items():
