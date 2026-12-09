@@ -39,7 +39,8 @@ AUDIT_CONTRACT = "audit-log-v1"
 GENESIS = "0" * 64
 EVENTS = {
     "analysis_completed", "analysis_failed", "report_downloaded", "result_exported", "external_ai_request",
-    "account_exported", "account_deleted", "audit_exported",
+    "account_exported", "account_deleted", "audit_exported", "checkout_started", "plan_changed",
+    "analysis_refused_limit",
 }
 _MAX_DETAIL = 2000
 

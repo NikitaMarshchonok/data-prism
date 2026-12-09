@@ -45,6 +45,7 @@ from src.observability import configure_observability
 from src.runtime_storage import evaluate_runtime_storage_contract
 from src.core import audit_log
 from src.core import privacy as data_privacy
+from vibedash.billing import BillingSettings
 from markupsafe import Markup
 import markdown as md
 
@@ -64,6 +65,7 @@ def resolve_runtime_paths(base_dir, state_dir=None):
             'account_store': str(state_path / 'accounts' / 'accounts.sqlite3'),
             'privacy': str(state_path / 'privacy'),
             'audit_log': str(state_path / 'audit' / 'audit-log.jsonl'),
+            'billing_store': str(state_path / 'billing' / 'billing.sqlite3'),
         }
     return {
         'state': str(base_path),
@@ -75,6 +77,7 @@ def resolve_runtime_paths(base_dir, state_dir=None):
         'account_store': str(base_path / 'data' / 'accounts' / 'accounts.sqlite3'),
         'privacy': str(base_path / 'data' / 'privacy'),
         'audit_log': str(base_path / 'data' / 'audit' / 'audit-log.jsonl'),
+        'billing_store': str(base_path / 'data' / 'billing' / 'billing.sqlite3'),
     }
 
 
@@ -92,6 +95,7 @@ ANALYSIS_JOB_STORE_PATH = runtime_paths['analysis_jobs']
 ACCOUNT_STORE_PATH = runtime_paths['account_store']
 PRIVACY_DIR = runtime_paths['privacy']
 AUDIT_LOG_PATH = runtime_paths['audit_log']
+BILLING_STORE_PATH = runtime_paths['billing_store']
 IMAGE_FOLDER = 'images'
 
 # ✅ Создаём папки, если их нет
@@ -216,6 +220,11 @@ app.config['DATA_PRISM_OFFLINE_ASSETS'] = safe_bool_env('DATA_PRISM_OFFLINE_ASSE
 app.config['DATA_PRISM_AUDIT_LOG_PATH'] = AUDIT_LOG_PATH
 app.config['DATA_PRISM_AUDIT_REQUIRED'] = safe_bool_env('DATA_PRISM_AUDIT_REQUIRED', False)
 audit_log.configure(AUDIT_LOG_PATH, required=app.config['DATA_PRISM_AUDIT_REQUIRED'])
+# Paid plans (Lemon Squeezy). Without these settings nothing is limited; half-set settings stop start-up.
+app.config['DATA_PRISM_BILLING'] = BillingSettings.from_environment()
+app.config['DATA_PRISM_BILLING_STORE_PATH'] = BILLING_STORE_PATH
+app.config['DATA_PRISM_OPERATOR_NAME'] = os.getenv('DATA_PRISM_OPERATOR_NAME', '').strip()
+app.config['DATA_PRISM_CONTACT_EMAIL'] = os.getenv('DATA_PRISM_CONTACT_EMAIL', '').strip()
 app.config['MAX_CONTENT_LENGTH'] = (
     positive_int_env('MAX_UPLOAD_MB', 100, maximum=10240) * 1024 * 1024
 )
@@ -369,6 +378,10 @@ def readinesscheck():
             if key not in {'issues', 'warnings'}
         },
         'forecast_model_storage': forecast_model_storage,
+        'billing': (
+            'lemon squeezy' if app.config.get('DATA_PRISM_BILLING') and app.config['DATA_PRISM_BILLING'].enabled
+            else 'off'
+        ),
         'privacy': {
             'personal_data_policy': app.config.get('DATA_PRISM_PII_POLICY', 'mask'),
             'pseudonym_key': app.config.get('DATA_PRISM_PSEUDONYM_KEY_SOURCE'),

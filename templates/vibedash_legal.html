@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ title }} · Data Prism</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='vibedash_account.css') }}">
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="Data Prism home">
+            <span class="brand-mark" aria-hidden="true">DP</span>
+            <span>Data Prism</span>
+        </a>
+        <nav aria-label="Legal navigation">
+            <a href="{{ url_for('vibedash.pricing') }}">Pricing</a>
+            <a href="{{ url_for('vibedash.terms') }}">Terms</a>
+            <a href="{{ url_for('vibedash.privacy_policy') }}">Privacy</a>
+        </nav>
+    </header>
+    <main class="settings-shell legal-shell">
+        <article class="settings-card" aria-labelledby="legal-title">
+            <p class="eyebrow">Last updated {{ updated }}</p>
+            <h1 id="legal-title">{{ title }}</h1>
+            {% if operator %}<p class="intro">This service is run by {{ operator }}{% if contact_email %}; write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% endif %}.</p>{% elif contact_email %}<p class="intro">Questions: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.</p>{% endif %}
+            {% for heading, paragraphs in sections %}
+            <h2>{{ heading }}</h2>
+            {% for paragraph in paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
+            {% endfor %}
+        </article>
+    </main>
+</body>
+</html>

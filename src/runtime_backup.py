@@ -15,12 +15,13 @@ import time
 CONTRACT = 'data-prism-runtime-backup-v1'
 STATE_ROOTS = frozenset({
     'uploads', 'reports', 'baselines', 'jobs', 'drift', 'accounts', 'sessions',
-    'exports', 'identity', 'privacy', 'audit',
+    'exports', 'identity', 'privacy', 'audit', 'billing',
 })
 DATABASES = {
     'jobs/analysis_jobs.sqlite3': {'analysis_jobs'},
     'drift/drift_history.sqlite3': {'drift_runs', 'drift_alerts'},
     'accounts/accounts.sqlite3': {'accounts', 'login_throttle'},
+    'billing/billing.sqlite3': {'subscriptions', 'webhook_events', 'usage'},
 }
 MAX_FILES = 20000
 MAX_BYTES = 2 * 1024 ** 3
