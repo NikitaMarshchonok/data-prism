@@ -67,6 +67,8 @@ def build_analysis_context(
         "source": source,
         "focus_columns": focus,
         "group_columns": groups,
+        # Named categories that hold numbers (goals, defects): a question may mean them as a measure.
+        "numeric_group_columns": [name for name in groups if by_name.get(name, {}).get("is_numeric")],
         "time_columns": [name for name in mentioned if by_name.get(name, {}).get("role") == "temporal"],
         "excluded_columns": [name for name in names if name in excluded],
     }

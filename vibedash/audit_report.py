@@ -703,7 +703,7 @@ def _levels_section(dashboard: Mapping[str, Any]) -> dict[str, Any]:
     levels = _mapping(dashboard.get("two_level_report"))
     if not levels and dashboard.get("findings"):
         levels = safe_build_two_level_report(_mapping(dashboard.get("findings")), _mapping(dashboard.get("task_route")),
-                                             _mapping(dashboard.get("domain")))
+                                             _mapping(dashboard.get("domain")), _mapping(dashboard.get("analysis_context")))
     appendix = []
     for item in _sequence(levels.get("appendix")):
         if not isinstance(item, Mapping):

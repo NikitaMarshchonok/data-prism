@@ -51,15 +51,6 @@ try:
     from src.row_selection import select_rows
     from src.core import audit_log
     from src.core.privacy import protect as protect_personal_data
-    from .billing import (
-        PLANS,
-        BillingError,
-        BillingSettings,
-        BillingStore,
-        checkout_url as billing_checkout_url,
-        verify_signature as verify_billing_signature,
-    )
-    from . import legal
     from src.forecasting import validate_forecast_date
     from .spec import create_saas_demo_viz_spec, parse_prompt_to_viz_spec
     from .generator_bridge import generate_dashboard_data as bridge_generate_dashboard_data
@@ -643,40 +634,6 @@ if vibedash_bp:
         audit_log.record(event, actor=actor_id(scope_id, _privacy_key()), details=details)
 
 
-    def _billing_store():
-        """The plan and usage store, or ``None`` when this server sells no plans (nothing is limited)."""
-        settings = current_app.config.get('DATA_PRISM_BILLING') or BillingSettings()
-        if not settings.enabled:
-            return None
-        application = current_app._get_current_object()
-        store = application.extensions.get('vibedash_billing_store')
-        if store is None:
-            store = BillingStore(current_app.config['DATA_PRISM_BILLING_STORE_PATH'])
-            application.extensions['vibedash_billing_store'] = store
-        return store
-
-
-    def _allowance(scope_id):
-        store = _billing_store()
-        return store.allowance(scope_id) if store is not None and scope_id else None
-
-
-    def _limit_reached(scope_id, demo_dataset=''):
-        """The allowance when this scope has used its analyses for the month; demos never count."""
-        if demo_dataset:
-            return None
-        allowance = _allowance(scope_id)
-        if allowance is None or allowance['allowed']:
-            return None
-        _audit('analysis_refused_limit', {'plan': allowance['plan'], 'used': allowance['used']}, scope_id=scope_id)
-        return allowance
-
-
-    def _limit_message(allowance):
-        return (f"You have used all {allowance['limit']} analyses of the {allowance['title']} plan this month. "
-                "Upgrade on the pricing page, or wait for the first of next month.")
-
-
     def _privacy_audit_view(report):
         if not isinstance(report, Mapping):
             return None
@@ -1043,6 +1000,7 @@ if vibedash_bp:
         dashboard_data['findings'] = refresh_findings(dashboard_data)
         dashboard_data['two_level_report'] = safe_build_two_level_report(
             dashboard_data['findings'], dashboard_data.get('task_route'), dashboard_data.get('domain'),
+            dashboard_data.get('analysis_context'),
         )
 
         viz_spec_data = viz_spec.model_dump()
@@ -1497,34 +1455,6 @@ if vibedash_bp:
         _decision_csrf_token()
         flash('You are signed out. Guest analyses remain browser-scoped.', 'success')
         return redirect(url_for('vibedash.index'))
-
-
-    def _account_billing_view(account):
-        """Plan, usage and portal link for the account page; empty when this server sells no plans."""
-        store = _billing_store()
-        if store is None:
-            return {'allowance': None, 'subscription_active': False, 'portal_url': ''}
-        try:
-            scope = account_scope_id(account['id'], current_app.secret_key)
-            subscription = store.subscription(scope)
-            allowance = store.allowance(scope)
-        except Exception:
-            current_app.logger.warning('Billing state unavailable', extra={'event': 'billing_state_unavailable'})
-            return {'allowance': None, 'subscription_active': False, 'portal_url': ''}
-        return {
-            'allowance': allowance,
-            'subscription_active': _subscription_active(subscription),
-            'portal_url': _billing_settings().portal_url,
-        }
-
-
-    def _subscription_active(subscription):
-        """A subscription that will charge again: deleting the account must not leave it running."""
-        return bool(subscription) and subscription.get('status') in {'on_trial', 'active', 'past_due'}
-
-
-    def _billing_settings():
-        return current_app.config.get('DATA_PRISM_BILLING') or BillingSettings()
 
 
     def _render_account_settings(account, *, error=None, success=None, status=200,
@@ -3612,93 +3542,6 @@ if vibedash_bp:
         return response
 
 
-    @vibedash_bp.get('/pricing')
-    def pricing():
-        """Plans, this month's usage and the buttons that start a checkout."""
-        account = _current_account()
-        settings = _billing_settings()
-        return render_template(
-            'vibedash_pricing.html',
-            plans=list(PLANS.values()),
-            allowance=_allowance(_analysis_scope_id()),
-            checkout_plans=set(settings.checkout_urls) if settings.enabled else set(),
-            account=account,
-            auth_csrf_token=_auth_csrf_token(),
-            billing_enabled=settings.enabled,
-            retention_hours=current_app.config['VIBEDASH_RETENTION_HOURS'],
-            contact_email=current_app.config.get('DATA_PRISM_CONTACT_EMAIL', ''),
-        )
-
-
-    @vibedash_bp.post('/billing/checkout/<plan>')
-    def billing_checkout(plan):
-        """Send a signed-in account to the hosted checkout, carrying a reference only this server can sign."""
-        account = _current_account()
-        if account is None:
-            flash('Create an account or sign in first: a plan belongs to an account.', 'error')
-            return redirect(url_for('vibedash.register'))
-        if not _valid_auth_csrf_token(request.form.get('csrf_token')):
-            flash('This form has expired. Please try again.', 'error')
-            return redirect(url_for('vibedash.pricing'))
-        settings = _billing_settings()
-        if not settings.enabled:
-            flash('Paid plans are not offered on this server.', 'error')
-            return redirect(url_for('vibedash.pricing'))
-        scope = account_scope_id(account['id'], current_app.secret_key)
-        try:
-            target = billing_checkout_url(settings, plan, scope, current_app.secret_key, account.get('email') or '')
-        except BillingError as error:
-            flash(str(error), 'error')
-            return redirect(url_for('vibedash.pricing'))
-        _audit('checkout_started', {'plan': plan}, scope_id=scope)
-        return redirect(target, code=303)
-
-
-    @vibedash_bp.post('/billing/webhook')
-    def billing_webhook():
-        """Subscription events from Lemon Squeezy: signed body, applied once, older updates never win."""
-        settings = _billing_settings()
-        store = _billing_store()
-        if store is None:
-            return jsonify({'error': 'Billing is not configured on this server.'}), 404
-        body = request.get_data(cache=False)
-        if not verify_billing_signature(body, request.headers.get('X-Signature'), settings.signing_secret):
-            current_app.logger.warning('Billing webhook signature refused', extra={'event': 'billing_webhook_refused'})
-            return jsonify({'error': 'Invalid signature.'}), 401
-        try:
-            result = store.apply_webhook(body, settings, current_app.secret_key)
-        except BillingError as error:
-            # A signed but unusable event: answering 4xx makes the sender retry and shows it in its log.
-            current_app.logger.warning('Billing webhook not applied', extra={'event': 'billing_webhook_rejected',
-                                                                           'reason': str(error)})
-            return jsonify({'error': str(error)}), 400
-        if result.get('applied'):
-            _audit('plan_changed', {'event': result['event'], 'plan': result['plan'], 'status': result['status']},
-                   scope_id=result['scope'])
-        return jsonify({'ok': True, 'applied': bool(result.get('applied')), 'reason': result.get('reason', '')})
-
-
-    def _render_legal(title, sections):
-        return render_template(
-            'vibedash_legal.html',
-            title=title,
-            updated=legal.UPDATED,
-            operator=legal.operator(current_app.config),
-            contact_email=current_app.config.get('DATA_PRISM_CONTACT_EMAIL', ''),
-            sections=sections,
-        )
-
-
-    @vibedash_bp.get('/terms')
-    def terms():
-        return _render_legal('Terms of service', legal.terms(current_app.config))
-
-
-    @vibedash_bp.get('/privacy-policy')
-    def privacy_policy():
-        return _render_legal('Privacy policy', legal.privacy(current_app.config))
-
-
     @vibedash_bp.get('/assets/plotly.min.js')
     def plotly_asset():
         """The chart library from the installed plotly package, for servers without internet access."""
@@ -3778,3 +3621,15 @@ if vibedash_bp:
                 extra={'event': 'vibedash_chat_analysis_failed'},
             )
             return jsonify({'error': 'Analysis is unavailable.'}), 500
+
+
+if vibedash_bp:
+    # The billing screen; imported last because it uses the identity helpers above.
+    from .billing_routes import (  # noqa: E402
+        _account_billing_view,
+        _allowance,
+        _billing_store,
+        _limit_message,
+        _limit_reached,
+        _subscription_active,
+    )

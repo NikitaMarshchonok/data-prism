@@ -122,6 +122,7 @@ profile and are follow-up integrations.
 | `vibedash/decision_brief.py` | Deterministic ranking of evidence, decision risk, and next actions | Autonomous business decisions |
 | `vibedash/decision_cases.py` | Session-scoped evidence snapshots, decision commitments, outcomes, and bounded retention | Identity, collaboration, or causal attribution |
 | `vibedash/account_export.py` | In-memory, bounded serialization of account-owned job and decision-case metadata | Raw datasets, prompts, filenames, schema/session data, global pilot metrics, or durable export artifacts |
+| `vibedash/billing_routes.py` | The billing screen moved out of `routes.py`: monthly limits, pricing, checkout, the signed payment webhook, terms and privacy policy | Identity (taken from `routes.py`) or payment processing (left to the merchant of record) |
 | `vibedash/accounts.py` | Pilot credentials, login throttling, one-time recovery-code hashes, schema migration, and password-derived session revocation | Email delivery, identity verification, enterprise SSO, or support-side account recovery |
 | `vibedash/pilot_metrics.py` | Opt-in lifecycle measurement, bounded retention, feedback, and read-only aggregate reports | Customer identity, source rows, or proof of demand |
 | `src/runtime_backup.py` and `runtime_backup.py` | Offline bounded snapshots, integrity verification, and fail-closed restore into a new directory | Hosting persistence, encryption, authenticity, scheduling, or account recovery |
