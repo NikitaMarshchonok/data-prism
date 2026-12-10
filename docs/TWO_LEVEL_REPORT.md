@@ -15,9 +15,10 @@ texts drift apart. Here both come from the same findings
 | Part | Contents |
 | --- | --- |
 | `headline` | The answer to the question; without a question, how many things stand out |
-| `caution` | When a check of the field failed, "Check the data first: …" with its headline; empty otherwise |
+| `caution` | When a check of the field failed, "Check the data first: …" with its headline; otherwise, when the answer leaves out a column the question names, a sentence that says so (and, for a number column read as a category, how to fix it); empty otherwise |
 | `data_checks` | Checks of the field ([DOMAIN_PACKS.md](DOMAIN_PACKS.md)) that warned or failed, shown before the answer |
-| `answer` | Up to 3 findings of the task the router chose for the question, best supported first; the same sentence is shown once |
+| `answer` | Up to 3 findings of the task the router chose for the question: about the columns the question names first (see below), then best supported first; the same sentence is shown once |
+| `question_columns` | The columns the question names that the answer must be about (`analysis_context`) |
 | `highlights` | Up to 4 other claims (a trend, a link, a shift), strongest evidence first; a general test of a column the question already answered is left out |
 | `not_checked` | Tests that were held back or failed, with the reason in plain words |
 | `also_checked` | One sentence for everything that showed nothing: "We also checked 6 links between columns and 3 trends: none stands out from normal ups and downs." |
@@ -80,6 +81,46 @@ a promotion), 10 seeds each, 130 runs:
 Tests (`tests/test_two_level_report.py`) also check that the checks catch
 injected faults: a cause claimed for a link, "definitely", "r = 0.60,
 p < 0.001", a percentage that is not in the finding, the wrong direction.
+
+## The answer follows the question
+
+"Why did revenue change?" used to be answered with the largest effect of
+the routed task, whatever its column: a table with customer ages and revenue
+got "The latest change in age (+5.1%) is within its usual range" as the
+answer. The engines already put the named measure first; the report sorted
+it away. Now the report reads the analysis focus (`analysis_context`, the
+columns the question names, or the confirmed target):
+
+* findings about the named measures form the answer, in the order the
+  question names them, those that also cover a named group first ("revenue
+  by channel" before "revenue"); the other measures of the same check move
+  to the rest of the report;
+* a named category is a place to look ("by channel"), not a missing measure;
+* in a question about how something moves (latest change, trend, forecast,
+  unusual values) a named column that holds numbers but was read as a
+  category ("goals", 0 to 7) counts as asked;
+* when nothing in the answer is about a named column, `caution` says so
+  above the answer, and how to fix it when the column was read as a
+  category.
+
+Measured with `vibedash/question_focus_cases.py`: 6 fields (shop, SaaS,
+clinic, sport, factory, a Russian shop), 3 kinds of question (latest change,
+trend, difference between groups) in English and Russian, 2 named measures
+each, 3 seeds, 216 questions, all routed and answered. In each table another
+column has the larger recent change.
+
+| | First answer about the named measure | Another column answered, nothing said |
+| --- | --- | --- |
+| Before (largest effect first) | 72 of 216 (33%) | 144 |
+| Now | 186 of 216 (86%) | 0 |
+
+The 30 others are counts with few values ("goals", "defects") that the
+profiler reads as categories, so no engine measures them; each of these
+answers says so and asks to mark the column as a measure in the data check.
+The same pass found that a number column named "patients" was taken for
+patient ids (rows "repeat the same patients"); an entity noun only in the
+plural on a number column is now read as a count, while "patient" and
+"patient_id" stay ids.
 
 ## A bug the second level found
 

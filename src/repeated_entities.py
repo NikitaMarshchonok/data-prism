@@ -178,8 +178,9 @@ def _candidate(
     entity_count = int(series.nunique(dropna=True))
     if entity_count < 2 or present / entity_count < MIN_ROWS_PER_ENTITY:
         return None
-    named = _named_like_entity(column)
     numeric = pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series)
+    # "patients" holding numbers is a count of patients; an id column is named "patient" or "patient_id".
+    named = _named_like_entity(column) and not (numeric and _plural_entity_name(column))
     if requested:
         reason = "requested"
     elif role == "identifier":
@@ -210,6 +211,13 @@ def _named_like_entity(column: Any) -> bool:
     normalized = {term for term in terms if not (term.endswith("s") and len(term) > 3)} | singular
     entity_words = normalized & ENTITY_TERMS
     return bool(entity_words) and not (normalized - ENTITY_TERMS - _IDENTITY_WORDS)
+
+
+def _plural_entity_name(column: Any) -> bool:
+    """An entity noun only in the plural ("patients", "num_patients"): a count, not an id."""
+    terms = column_terms(column)
+    plural = {term for term in terms if term.endswith("s") and term[:-1] in ENTITY_TERMS}
+    return bool(plural) and not (terms & ENTITY_TERMS)
 
 
 def _integer_like(series: pd.Series) -> bool:

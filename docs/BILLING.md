@@ -7,8 +7,8 @@ pays the store owner out. Data Prism never sees a card number and only
 learns, through a signed webhook, which plan an account has.
 
 Code: `vibedash/billing.py` (plans, settings, the store, the webhook),
-`vibedash/legal.py` (terms and privacy policy), routes in
-`vibedash/routes.py`, tests in `tests/test_billing.py`.
+`vibedash/legal.py` (terms and privacy policy), the screen and the limit
+helpers in `vibedash/billing_routes.py`, tests in `tests/test_billing.py`.
 
 ## Plans
 

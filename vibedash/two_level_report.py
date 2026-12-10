@@ -592,13 +592,66 @@ def _findings(bundle: Mapping[str, Any]) -> List[Finding]:
     return findings
 
 
+# Questions about how one measure moves; a named column is then meant as a measure.
+_MEASURE_TASKS = {"change_drivers", "trends", "forecast_series", "anomalies"}
+
+
+def _question_columns(context: Optional[Mapping[str, Any]], task: Optional[str]) -> Tuple[List[str], List[str]]:
+    """What the question asks about: (columns the answer must be about, named groups).
+
+    The measures the question names come first (or the confirmed target). A question about how
+    something moves (``_MEASURE_TASKS``) also means a named column that holds numbers but was read as a
+    category ("goals"); other questions without a named measure ("do teams differ?") are about the
+    named categories themselves.
+    """
+    context = context or {}
+    if context.get("source") not in {"explicit_columns", "confirmed_target"}:
+        return [], []
+    groups = [str(column) for column in context.get("group_columns") or []]
+    measures = [str(column) for column in context.get("focus_columns") or [] if str(column) not in groups]
+    if task in _MEASURE_TASKS:
+        numbers = [str(column) for column in context.get("numeric_group_columns") or []]
+        return measures + [column for column in numbers if column not in measures], groups
+    return (measures or groups), groups
+
+
+def _names(columns: Sequence[str]) -> str:
+    quoted = [f"\u201c{column}\u201d" for column in columns]
+    return quoted[0] if len(quoted) == 1 else ", ".join(quoted[:-1]) + " and " + quoted[-1]
+
+
+def _scope_note(asked: Sequence[str], answer: Sequence[Finding], numeric_groups: Sequence[str]) -> str:
+    """Say so when the answer leaves out a column the question names, and why when we know."""
+    if not asked or not answer:
+        return ""
+    missing = [column for column in asked if not any(column in finding.subject for finding in answer)]
+    if not missing:
+        return ""
+    one = len(missing) == 1
+    if len(missing) == len(asked):
+        text = (f"The question asks about {_names(missing)}, but this check has no result about "
+                f"{'it' if one else 'them'}; the answer below is about other columns.")
+    else:
+        text = f"This check has no result about {_names(missing)}."
+    numbers = [column for column in missing if column in set(numeric_groups)]
+    if numbers:
+        alone = len(numbers) == 1
+        text += (f" {_names(numbers)} {'holds' if alone else 'hold'} numbers but {'was' if alone else 'were'} read as "
+                 f"a category; mark {'it' if alone else 'them'} as a measure in the data check to analyse "
+                 f"{'it' if alone else 'them'}.")
+    return text
+
+
 def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None,
-                           domain: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                           domain: Optional[Mapping[str, Any]] = None,
+                           context: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The answer to the question, what else stands out, what was checked and what could not be checked.
 
     Every finding appears once in the expert appendix (``appendix``); the plain sections point to
     appendix entries by ``ref``.  ``domain`` (the recognised domain pack) says which direction of each
-    measure is good.
+    measure is good.  ``context`` (the analysis focus) names the measures the question asks about: the
+    answer holds findings about them, and the other measures of the same check move to the rest of the
+    report, so "why did revenue change?" is never answered with another column.
     """
     findings = _findings(bundle)
     good = {column: direction for column, direction in _directions(domain or {}).items()}
@@ -606,11 +659,26 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     order = sorted(range(len(findings)), key=lambda index: (_rank(findings[index]), index))
 
     plain = {index: plain_view(findings[index])["headline"] for index in order}
+    asked, named_groups = _question_columns(context, task)
+    candidates = [index for index in order if task and findings[index].task == task]
+    about = [index for index in candidates if set(asked) & set(findings[index].subject)]
+    if about:
+        # Most of what the question names first (revenue by channel before revenue alone), then the
+        # order the question names it in, then the usual rank (``order`` is stable underneath).
+        position = {column: rank for rank, column in enumerate(asked)}
+
+        def closeness(index: int) -> Tuple[int, int, int]:
+            subject = set(findings[index].subject)
+            return (-len(subject & set(asked)), -len(subject & set(named_groups)),
+                    min(position.get(column, len(asked)) for column in subject))
+
+        candidates = sorted(about, key=closeness)
     answer: List[int] = []
-    for index in order:  # the same sentence twice (a readout and its primary metric) is shown once
-        if task and findings[index].task == task and len(answer) < MAX_ANSWER \
-                and plain[index] not in {plain[i] for i in answer}:
+    for index in candidates:  # the same sentence twice (a readout and its primary metric) is shown once
+        if len(answer) < MAX_ANSWER and plain[index] not in {plain[i] for i in answer}:
             answer.append(index)
+    scope_note = _scope_note(asked, answer and [findings[i] for i in answer],
+                             [str(column) for column in (context or {}).get("numeric_group_columns") or []])
     readiness = [i for i in order if findings[i].task == "data_readiness"]
     data = next((i for i in readiness if findings[i].engine == "readiness"), readiness[0] if readiness else None)
     # Problems found by the field's own checks are shown, not only counted.
@@ -652,12 +720,13 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         headline = "Nothing in this data stands out from normal ups and downs."
 
     failed = [i for i in data_checks if findings[i].verdict == "failed"]
-    caution = f"Check the data first: {views[failed[0]]['plain']['headline']}" if failed else ""
+    caution = f"Check the data first: {views[failed[0]]['plain']['headline']}" if failed else scope_note
     shown = [views[i] for i in data_checks + answer + highlights + blocked + ([data] if data is not None else [])]
     return {
         "contract": REPORT_CONTRACT,
         "question_task": task,
         "question_task_title": TASK_WORDS.get(task, (None,))[0] if task else None,
+        "question_columns": asked,
         "headline": headline,
         "caution": caution,
         "answer": [views[i] for i in answer],
@@ -675,10 +744,11 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
 
 
 def safe_build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None,
-                                domain: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                                domain: Optional[Mapping[str, Any]] = None,
+                                context: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """:func:`build_two_level_report` for the dashboard: a failure gives an empty report, not a broken upload."""
     try:
-        return build_two_level_report(bundle, route, domain)
+        return build_two_level_report(bundle, route, domain, context)
     except Exception as error:  # noqa: BLE001 - the dashboard must still render
         return {"contract": REPORT_CONTRACT, "error": f"{type(error).__name__}: {error}", "headline": "", "caution": "",
                 "answer": [], "data": None, "data_checks": [], "domain": None, "highlights": [], "not_checked": [],

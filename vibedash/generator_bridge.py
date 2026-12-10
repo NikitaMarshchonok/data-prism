@@ -344,7 +344,8 @@ def generate_dashboard_data(
     if route.get("task") == "predict" and route.get("status") == "routed":
         result["prediction"] = safe_run_prediction(filtered_df, result["data_profile"], route, prompt)
     result["findings"] = collect_findings(result, filtered_df)
-    result["two_level_report"] = safe_build_two_level_report(result["findings"], route, result["domain"])
+    result["two_level_report"] = safe_build_two_level_report(result["findings"], route, result["domain"],
+                                                             result.get("analysis_context"))
     return result
 
 
