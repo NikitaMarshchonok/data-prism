@@ -90,15 +90,22 @@ def configure_observability(app: Flask) -> None:
 
     level_name = os.getenv("LOG_LEVEL", "INFO").upper()
     level = getattr(logging, level_name, logging.INFO)
-    app.logger.setLevel(level)
+    # The logger passes INFO events on, so metrics (src/operations.py) see every request and job;
+    # LOG_LEVEL decides what the output handler prints.
+    app.logger.setLevel(min(level, logging.INFO))
 
     if os.getenv("LOG_FORMAT", "text").lower() == "json":
         handler = logging.StreamHandler(sys.stdout)
         handler.addFilter(RequestContextFilter(version))
         handler.setFormatter(JsonLogFormatter())
+        handler.setLevel(level)
         app.logger.handlers.clear()
         app.logger.addHandler(handler)
         app.logger.propagate = False
+    else:
+        from flask.logging import default_handler
+
+        default_handler.setLevel(level)
 
     @app.before_request
     def start_request_observation() -> None:

@@ -8,7 +8,10 @@ from pathlib import Path
 
 from flask import (
     Flask,
+    g,
+    got_request_exception,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -42,6 +45,7 @@ from src.data_drift import (
 )
 from src.drift_store import DriftStore
 from src.observability import configure_observability
+from src.operations import Alerter, AlertSettings, Operations, OperationsLogHandler
 from src.runtime_storage import evaluate_runtime_storage_contract
 from src.core import audit_log
 from src.core import privacy as data_privacy
@@ -230,6 +234,25 @@ app.config['MAX_CONTENT_LENGTH'] = (
 )
 configure_observability(app)
 
+# Metrics, the availability objective and alerts, all fed by the structured log records above.
+operations = Operations(Alerter(AlertSettings.from_environment(), logger=app.logger))
+app.extensions['data_prism_operations'] = operations
+app.logger.addHandler(OperationsLogHandler(operations))
+
+
+def _record_unhandled_error(sender, exception, **_extra):
+    """One structured event per unhandled error: the type and route, never the message (it can hold data)."""
+    sender.logger.error('Unhandled error', extra={
+        'event': 'unhandled_error',
+        'http_route': request.url_rule.rule if request.url_rule else 'unmatched',
+        'request_id': g.get('request_id', ''),
+        'service_version': sender.config.get('SERVICE_VERSION', ''),
+        'errors': type(exception).__name__,
+    })
+
+
+got_request_exception.connect(_record_unhandled_error, app)
+
 # Регистрируем VibeDash Blueprint
 from vibedash import vibedash_bp
 from src.monitoring_api import monitoring_api_bp
@@ -389,8 +412,44 @@ def readinesscheck():
             'audit_log': {**audit_log.head(),
                           'required': bool(app.config.get('DATA_PRISM_AUDIT_REQUIRED'))},
         },
+        'operations': {'alerts': operations.alerter.settings.channels or 'off'},
         'version': app.config['SERVICE_VERSION'],
     }), 200 if not issues else 503
+
+
+@app.get('/metrics')
+def metrics():
+    """Prometheus metrics for the operator; needs the monitoring key (DATA_PRISM_API_KEY) as a bearer token."""
+    import secrets as _secrets
+
+    expected = app.config.get('DATA_PRISM_API_KEY')
+    if not isinstance(expected, str) or len(expected) < 32:
+        return jsonify({'error': 'Metrics are disabled until DATA_PRISM_API_KEY (32+ characters) is set.'}), 503
+    header = request.headers.get('Authorization', '')
+    provided = header[7:].strip() if header.lower().startswith('bearer ') else request.headers.get('X-API-Key', '')
+    if not provided or not _secrets.compare_digest(provided, expected):
+        return jsonify({'error': 'A valid monitoring key is required.'}), 401
+    gauges = {}
+    try:
+        from vibedash.analysis_jobs import AnalysisJobStore
+
+        counts = AnalysisJobStore(app.config['VIBEDASH_JOB_STORE_PATH']).status_counts()
+        gauges['data_prism_analysis_jobs'] = ('Analysis jobs kept in the job store, by status.',
+                                              [({'status': status}, count) for status, count in counts.items()])
+    except Exception:
+        app.logger.warning('Job counts unavailable for metrics', extra={'event': 'metrics_jobs_unavailable'})
+    objective = operations.monitor.status()
+    gauges['data_prism_slo_objective'] = ('Availability objective: share of user requests without a server error.',
+                                          [({}, objective['objective'])])
+    gauges['data_prism_slo_burn_rate'] = (
+        'How many times faster than allowed the error budget is spent (empty when the window has too few requests).',
+        [({'window': window}, objective[key]) for window, key in (('1h', 'burn_rate_1h'), ('5m', 'burn_rate_5m'))
+         if objective[key] is not None])
+    gauges['data_prism_build_info'] = ('The running version.', [({'version': app.config['SERVICE_VERSION']}, 1)])
+    response = make_response(operations.telemetry.render(gauges))
+    response.headers['Content-Type'] = 'text/plain; version=0.0.4; charset=utf-8'
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @app.route('/', methods=['GET', 'POST'])

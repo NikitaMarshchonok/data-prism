@@ -1,0 +1,79 @@
+name: Deploy check
+
+# Runs only when the repository variable DATA_PRISM_URL is set (Settings → Secrets and variables →
+# Actions → Variables), for example https://data-prism.onrender.com. See docs/OPERATIONS.md.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-check-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  after-deploy:
+    name: New version is live and healthy
+    if: >-
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.conclusion == 'success'
+      && vars.DATA_PRISM_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BASE_URL: ${{ vars.DATA_PRISM_URL }}
+      EXPECTED_REVISION: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Check out the merged revision
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the HTTP client
+        run: python -m pip install "requests>=2.31,<3"
+
+      - name: Wait for the deploy, then run the release check
+        # The host deploys after CI passes; give it up to 20 minutes to serve the new revision.
+        run: |
+          python release_check.py \
+            --base-url "$BASE_URL" \
+            --expected-revision "$EXPECTED_REVISION" \
+            --wait-for-revision 1200
+
+  uptime:
+    name: Service answers and is ready
+    if: >-
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      && vars.DATA_PRISM_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      BASE_URL: ${{ vars.DATA_PRISM_URL }}
+    steps:
+      - name: Ask /readyz, three tries (a sleeping free instance needs a minute to wake)
+        run: |
+          status=000
+          for attempt in 1 2 3; do
+            status=$(curl --silent --output ready.json --write-out '%{http_code}' --max-time 70 "$BASE_URL/readyz" || true)
+            if [ "$status" = "200" ]; then
+              echo "Ready on attempt $attempt."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::$BASE_URL/readyz answered $status after 3 attempts"
+          cat ready.json 2>/dev/null || true
+          exit 1

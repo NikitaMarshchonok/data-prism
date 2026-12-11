@@ -12,6 +12,7 @@ import json
 import re
 import secrets
 import sys
+import time
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -95,6 +96,41 @@ def _request(
     except requests.RequestException as error:
         return None, f"{error.__class__.__name__}: request failed"
     return response, None
+
+
+def wait_for_revision(
+    base_url: str,
+    expected_revision: str,
+    *,
+    wait_seconds: float,
+    interval: float = 15.0,
+    timeout: float = 30.0,
+    session: requests.Session | None = None,
+    sleep=time.sleep,
+    clock=time.monotonic,
+) -> tuple[bool, str | None]:
+    """Poll ``/healthz`` until it reports the expected revision; a deploy takes minutes after the merge.
+
+    Returns (matched, last observed version). Errors while the old instance stops are expected and retried.
+    """
+    target = normalize_base_url(base_url)
+    expected = normalize_revision(expected_revision)
+    if wait_seconds < 0 or wait_seconds > 3600:
+        raise ReleaseCheckInputError("Waiting must be between 0 and 3600 seconds.")
+    client = session or requests.Session()
+    deadline = clock() + wait_seconds
+    observed: str | None = None
+    while True:
+        response, _error = _request(client, f"{target}/healthz", request_id=f"release-wait-{secrets.token_hex(4)}",
+                                    timeout=timeout)
+        if response is not None and response.status_code == 200:
+            payload, _ = _json_object(response)
+            observed = str((payload or {}).get("version") or "") or observed
+            if observed and revisions_match(expected, observed):
+                return True, observed
+        if clock() + interval > deadline:
+            return False, observed
+        sleep(interval)
 
 
 def _json_object(response: requests.Response) -> tuple[dict[str, Any] | None, str | None]:
@@ -340,6 +376,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Require verified production state and configured forecast model retention.",
     )
     parser.add_argument(
+        "--wait-for-revision",
+        type=float,
+        default=0.0,
+        metavar="SECONDS",
+        help="Before checking, wait up to this long for the deploy to serve the expected revision.",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         dest="json_output",
@@ -352,6 +395,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.wait_for_revision:
+            matched, observed = wait_for_revision(args.base_url, args.expected_revision,
+                                                  wait_seconds=args.wait_for_revision)
+            print(f"Deployed revision after waiting: {observed or 'unknown'}"
+                  f" ({'matches' if matched else 'does not match'} the expected revision)", file=sys.stderr)
         report = verify_release(
             args.base_url,
             args.expected_revision,

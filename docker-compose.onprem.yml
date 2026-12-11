@@ -39,6 +39,10 @@ services:
       VIBEDASH_RETENTION_HOURS: ${VIBEDASH_RETENTION_HOURS:-24}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
       LOG_FORMAT: json
+      # Empty by default: alerts are the only outbound calls they would add (docs/OPERATIONS.md).
+      DATA_PRISM_ALERT_TELEGRAM_TOKEN: ${DATA_PRISM_ALERT_TELEGRAM_TOKEN:-}
+      DATA_PRISM_ALERT_TELEGRAM_CHAT: ${DATA_PRISM_ALERT_TELEGRAM_CHAT:-}
+      DATA_PRISM_ALERT_WEBHOOK_URL: ${DATA_PRISM_ALERT_WEBHOOK_URL:-}
     volumes:
       - data-prism-state:/var/lib/data-prism
 

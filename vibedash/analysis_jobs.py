@@ -349,6 +349,14 @@ class AnalysisJobStore:
                 mark_stage(connection, normalized_id, 'failed_at', timestamp)
         return cursor.rowcount == 1
 
+    def status_counts(self) -> Dict[str, int]:
+        """Jobs by status, for the metrics endpoint: a growing queue means the worker is stuck or too slow."""
+        counts = {status: 0 for status in ("queued", "running", "completed", "failed")}
+        with self._connection() as connection:
+            for row in connection.execute("SELECT status, COUNT(*) AS jobs FROM analysis_jobs GROUP BY status"):
+                counts[row["status"]] = int(row["jobs"])
+        return counts
+
     def fail_stale_running(self, timeout_seconds: int) -> int:
         """Fail stale running jobs, preserving the historical int API."""
         return len(self.fail_stale_running_jobs(timeout_seconds))

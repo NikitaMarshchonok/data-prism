@@ -124,7 +124,7 @@ ownership are left for normal retention cleanup. Local copies/downloads and
 historical offline backups are not erased by the request, and a free-host
 restart or redeploy can remove state earlier than the application workflow.
 
-For paying customers follow [PAID_HOSTING.md](PAID_HOSTING.md) and [BILLING.md](BILLING.md).
+For paying customers follow [PAID_HOSTING.md](PAID_HOSTING.md) and [BILLING.md](BILLING.md); alerts, metrics and what to do in an incident are in [OPERATIONS.md](OPERATIONS.md).
 
 For single-instance persistent monitoring, upgrade to a paid service and attach a disk at:
 
