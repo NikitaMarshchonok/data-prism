@@ -3633,3 +3633,5 @@ if vibedash_bp:
         _limit_reached,
         _subscription_active,
     )
+    # Product analytics: counts which page answered how, after the routes above (no route code changes).
+    from . import product_tracking  # noqa: E402,F401

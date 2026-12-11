@@ -57,6 +57,24 @@ def terms(config: Mapping) -> List[Section]:
     ]
 
 
+def _product_analytics(config: Mapping) -> List[Section]:
+    settings = config.get("DATA_PRISM_PRODUCT_ANALYTICS") or {}
+    if not settings.get("enabled"):
+        return []
+    return [("Product analytics", [
+        "To learn where people get stuck, we count which steps a browser reaches: opening the first screen, "
+        "checking a table, starting an analysis, getting a result, downloading or exporting it, viewing prices "
+        "and starting a plan. Each record holds only the step's name from a fixed list, the date and time, and "
+        "a label such as demo or upload, under a random code kept in a cookie (dp_visitor, 90 days). Never "
+        "file names, column names, questions, values, e-mail or IP addresses.",
+        "We may show two versions of a page to compare them; which one you see is decided from the same code.",
+        "Records are deleted after 90 days and are never shared or sold. Browsers that send Global Privacy "
+        "Control or Do Not Track, and automated clients, are not counted. You can turn it off below; that also "
+        "deletes what was counted for your browser. Deleting your account does the same for the browser you "
+        "delete it from.",
+    ])]
+
+
 def privacy(config: Mapping) -> List[Section]:
     retention = config.get("VIBEDASH_RETENTION_HOURS", 24)
     external = bool(config.get("DATA_PRISM_EXTERNAL_AI"))
@@ -68,6 +86,7 @@ def privacy(config: Mapping) -> List[Section]:
             "Lemon Squeezy, not by us.",
             "Server logs: technical events without the content of your data.",
         ]),
+        *_product_analytics(config),
         ("Personal data inside your tables", [
             "When a table is read, e-mail addresses, phone numbers, card and bank account numbers, IP addresses, "
             "national id numbers, names and street addresses are replaced with codes, and dates of birth are "

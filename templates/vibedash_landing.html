@@ -64,13 +64,14 @@
                     Profile data quality, validate statistical signals, explore anomalies,
                     and turn findings into a monitoring-ready dashboard—without hiding the evidence.
                 </p>
-                <div class="hero-actions">
-                    <a class="button button-primary" href="#workspace">Analyze your data</a>
+                {% set landing_variant = product_variant('landing_demo_first') if product_variant is defined else None %}
+                <div class="hero-actions{% if landing_variant == 'demo_first' %} demo-first{% endif %}">
+                    <a class="button {{ 'button-secondary' if landing_variant == 'demo_first' else 'button-primary' }}" href="#workspace">Analyze your data</a>
                     <form id="demo-form" method="POST" action="{{ url_for('vibedash.preview') }}">
                         <input type="hidden" name="csrf_token" value="{{ pilot_csrf_token }}">
                         <input type="hidden" name="demo_dataset" value="saas_growth">
                         <input type="hidden" name="prompt" value="{{ demo_prompt }}">
-                        <button class="button button-secondary demo-submit" id="demo-submit" type="submit" aria-describedby="demo-loading-status">
+                        <button class="button {{ 'button-primary' if landing_variant == 'demo_first' else 'button-secondary' }} demo-submit" id="demo-submit" type="submit" aria-describedby="demo-loading-status">
                             <span id="demo-submit-label">Run the live demo</span>
                             <span id="demo-submit-arrow" aria-hidden="true">→</span>
                         </button>
@@ -370,6 +371,7 @@
                 <button class="button button-secondary" type="submit">Delete this {{ 'pilot account’s' if account else 'browser’s' }} pilot measurements</button>
             </form>
             <p>This deletes measurement records only, not your analyses or decision cases. Future runs are still opt-in.</p>
+            <p>Separately from this, the service counts which steps a browser reaches (for example: first screen, result, report downloaded) under a random code, with no data values; see <a href="{{ url_for('vibedash.privacy_policy') }}#product-analytics">Privacy</a> to turn it off.</p>
         </details>
 
         <section class="capabilities" id="capabilities">

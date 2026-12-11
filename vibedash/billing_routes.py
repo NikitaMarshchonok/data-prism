@@ -155,9 +155,10 @@ def billing_webhook():
     return jsonify({'ok': True, 'applied': bool(result.get('applied')), 'reason': result.get('reason', '')})
 
 
-def _render_legal(title, sections):
+def _render_legal(title, sections, *, analytics_controls=False):
     return render_template(
         'vibedash_legal.html',
+        analytics_controls=analytics_controls,
         title=title,
         updated=legal.UPDATED,
         operator=legal.operator(current_app.config),
@@ -173,4 +174,4 @@ def terms():
 
 @vibedash_bp.get('/privacy-policy')
 def privacy_policy():
-    return _render_legal('Privacy policy', legal.privacy(current_app.config))
+    return _render_legal('Privacy policy', legal.privacy(current_app.config), analytics_controls=True)
