@@ -44,6 +44,7 @@ the owner's decision.
    `lemon squeezy`, `privacy.external_ai` is `off`.
 9. Do one test purchase in test mode (see BILLING.md), then switch the store
    to live mode.
+10. Turn on alerts and the deploy check: [OPERATIONS.md](OPERATIONS.md).
 
 ## Backups
 
