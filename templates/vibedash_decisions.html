@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang or 'en' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Evidence-linked decisions and measured outcomes for this Data Prism VibeDash scope.">
-    <title>Decision cases · Data Prism</title>
+    <meta name="description" content="{{ _('Evidence-linked decisions and measured outcomes for this Data Prism VibeDash scope.') }}">
+    <title>{{ _('Decision cases · Data Prism') }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -12,105 +12,106 @@
 </head>
 <body>
     <div class="page-glow" aria-hidden="true"></div>
-    <nav class="topbar" aria-label="Decision navigation">
-        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="Data Prism home">
-            <span class="brand-mark" aria-hidden="true">DP</span>
-            <span>Data Prism</span>
+    <nav class="topbar" aria-label="{{ _('Decision navigation') }}">
+        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="{{ _('Data Prism home') }}">
+            <span class="brand-mark" aria-hidden="true">{{ _('DP') }}</span>
+            <span>{{ _('Data Prism') }}</span>
         </a>
         <div class="nav-actions">
-            <span class="scope-label"><span></span> This VibeDash scope</span>
-            <a class="button button-secondary" href="{{ url_for('vibedash.analysis_history') }}">Analysis history</a>
-            <a class="button button-secondary" href="{{ url_for('vibedash.index') }}">New analysis</a>
+            <span class="scope-label"><span></span> {{ _('This VibeDash scope') }}</span>
+            <a class="button button-secondary" href="{{ url_for('vibedash.analysis_history') }}">{{ _('Analysis history') }}</a>
+            <a class="button button-secondary" href="{{ url_for('vibedash.index') }}">{{ _('New analysis') }}</a>
         </div>
+        {% include '_language_switch.html' %}
     </nav>
 
     <main class="decision-shell">
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
-            <section class="flash-stack" aria-label="Notifications">
-                {% for category, message in messages %}<div class="flash-message flash-{{ category }}">{{ message }}</div>{% endfor %}
+            <section class="flash-stack" aria-label="{{ _('Notifications') }}">
+                {% for category, message in messages %}<div class="flash-message flash-{{ category }}">{{ _(message) }}</div>{% endfor %}
             </section>
             {% endif %}
         {% endwith %}
 
         <header class="decision-header">
             <div>
-                <div class="eyebrow">Evidence to outcome</div>
-                <h1>Decision cases</h1>
-                <p>Track whether an evidence-backed recommendation produced the result expected before the action was taken.</p>
+                <div class="eyebrow">{{ _('Evidence to outcome') }}</div>
+                <h1>{{ _('Decision cases') }}</h1>
+                <p>{{ _('Track whether an evidence-backed recommendation produced the result expected before the action was taken.') }}</p>
             </div>
             <aside class="retention-note">
-                <strong>Bounded persistence</strong>
-                <span>Closed cases are retained for up to {{ retention_days }} days. Active cases remain until closed.</span>
+                <strong>{{ _('Bounded persistence') }}</strong>
+                <span>{{ _('Closed cases are retained for up to {retention_days} days. Active cases remain until closed.', retention_days=retention_days) }}</span>
             </aside>
         </header>
 
         <section class="outcome-summary" aria-labelledby="outcome-summary-heading">
             <header class="summary-heading">
                 <div>
-                    <div class="eyebrow">Retained scope snapshot</div>
-                    <h2 id="outcome-summary-heading">Decision outcomes</h2>
+                    <div class="eyebrow">{{ _('Retained scope snapshot') }}</div>
+                    <h2 id="outcome-summary-heading">{{ _('Decision outcomes') }}</h2>
                 </div>
-                <p>Current retained cases only. Outcomes are self-reported observations, not causal proof.</p>
+                <p>{{ _('Current retained cases only. Outcomes are self-reported observations, not causal proof.') }}</p>
             </header>
             <div class="summary-grid">
-                <article><span>Retained cases</span><strong>{{ outcome_summary.retained_cases }}</strong><small>current scope</small></article>
-                <article><span>Evaluated outcome</span><strong>{{ outcome_summary.evaluated_cases }}</strong><small>validated + invalidated statuses</small></article>
-                <article><span>Target validated</span><strong>{{ outcome_summary.validated_cases }}</strong><small>{% if outcome_summary.validation_share_among_evaluated is not none %}{{ (outcome_summary.validation_share_among_evaluated * 100)|round|int }}% of measured results{% else %}no measured results yet{% endif %}</small></article>
-                <article><span>Target invalidated</span><strong>{{ outcome_summary.invalidated_cases }}</strong><small>learning, not failure</small></article>
-                <article><span>Still tracking</span><strong>{{ outcome_summary.tracking_cases }}</strong><small>follow-up pending</small></article>
-                <article><span>Cancelled</span><strong>{{ outcome_summary.cancelled_cases }}</strong><small>excluded from validation share</small></article>
+                <article><span>{{ _('Retained cases') }}</span><strong>{{ outcome_summary.retained_cases }}</strong><small>{{ _('current scope') }}</small></article>
+                <article><span>{{ _('Evaluated outcome') }}</span><strong>{{ outcome_summary.evaluated_cases }}</strong><small>{{ _('validated + invalidated statuses') }}</small></article>
+                <article><span>{{ _('Target validated') }}</span><strong>{{ outcome_summary.validated_cases }}</strong><small>{% if outcome_summary.validation_share_among_evaluated is not none %}{{ _('{value}% of measured results', value=(outcome_summary.validation_share_among_evaluated * 100)|round|int) }}{% else %}{{ _('no measured results yet') }}{% endif %}</small></article>
+                <article><span>{{ _('Target invalidated') }}</span><strong>{{ outcome_summary.invalidated_cases }}</strong><small>{{ _('learning, not failure') }}</small></article>
+                <article><span>{{ _('Still tracking') }}</span><strong>{{ outcome_summary.tracking_cases }}</strong><small>{{ _('follow-up pending') }}</small></article>
+                <article><span>{{ _('Cancelled') }}</span><strong>{{ outcome_summary.cancelled_cases }}</strong><small>{{ _('excluded from validation share') }}</small></article>
             </div>
             <aside class="value-summary">
                 <div>
-                    <small>Optional value signals · last {{ pilot_value_summary.cohort_days }} days</small>
-                    <strong>Your scoped, opted-in analysis feedback</strong>
+                    <small>{{ _('Optional value signals · last {cohort_days} days', cohort_days=pilot_value_summary.cohort_days) }}</small>
+                    <strong>{{ _('Your scoped, opted-in analysis feedback') }}</strong>
                     {% if pilot_value_summary.value_feedback_responses %}
-                    <p>{{ pilot_value_summary.value_feedback_responses }} complete value response{% if pilot_value_summary.value_feedback_responses != 1 %}s{% endif %} from {{ pilot_value_summary.completed_opted_in_analyses }} completed opted-in analysis run{% if pilot_value_summary.completed_opted_in_analyses != 1 %}s{% endif %}.</p>
+                    <p>{{ plural(pilot_value_summary.value_feedback_responses, '{count} complete value response', '{count} complete value responses') }} {{ plural(pilot_value_summary.completed_opted_in_analyses, 'from {count} completed opted-in analysis run', 'from {count} completed opted-in analysis runs') }}.</p>
                     {% else %}
-                    <p>No complete value response is retained for this scope. Missing feedback is not interpreted as zero time saved or no intent.</p>
+                    <p>{{ _('No complete value response is retained for this scope. Missing feedback is not interpreted as zero time saved or no intent.') }}</p>
                     {% endif %}
                 </div>
                 <div class="value-groups">
-                    <div><span>Perceived time saved</span><ul><li>None <b>{{ pilot_value_summary.perceived_time_saved.none }}</b></li><li>&lt;15 min <b>{{ pilot_value_summary.perceived_time_saved.under_15_minutes }}</b></li><li>15–30 min <b>{{ pilot_value_summary.perceived_time_saved['15_to_30_minutes'] }}</b></li><li>30–60 min <b>{{ pilot_value_summary.perceived_time_saved['30_to_60_minutes'] }}</b></li><li>&gt;60 min <b>{{ pilot_value_summary.perceived_time_saved.over_60_minutes }}</b></li></ul></div>
-                    <div><span>Next-cycle intent</span><ul><li>Yes <b>{{ pilot_value_summary.next_cycle_intent.yes }}</b></li><li>Maybe <b>{{ pilot_value_summary.next_cycle_intent.maybe }}</b></li><li>No <b>{{ pilot_value_summary.next_cycle_intent.no }}</b></li></ul></div>
+                    <div><span>{{ _('Perceived time saved') }}</span><ul><li>{{ _('None') }} <b>{{ pilot_value_summary.perceived_time_saved.none }}</b></li><li>{{ _('<15 min') }} <b>{{ pilot_value_summary.perceived_time_saved.under_15_minutes }}</b></li><li>{{ _('15–30 min') }} <b>{{ pilot_value_summary.perceived_time_saved['15_to_30_minutes'] }}</b></li><li>{{ _('30–60 min') }} <b>{{ pilot_value_summary.perceived_time_saved['30_to_60_minutes'] }}</b></li><li>{{ _('>60 min') }} <b>{{ pilot_value_summary.perceived_time_saved.over_60_minutes }}</b></li></ul></div>
+                    <div><span>{{ _('Next-cycle intent') }}</span><ul><li>{{ _('Yes') }} <b>{{ pilot_value_summary.next_cycle_intent.yes }}</b></li><li>{{ _('Maybe') }} <b>{{ pilot_value_summary.next_cycle_intent.maybe }}</b></li><li>{{ _('No') }} <b>{{ pilot_value_summary.next_cycle_intent.no }}</b></li></ul></div>
                 </div>
             </aside>
-            <aside class="receipt-download" aria-label="Portable pilot evidence receipt">
+            <aside class="receipt-download" aria-label="{{ _('Portable pilot evidence receipt') }}">
                 <div>
-                    <small>Portable aggregate</small>
-                    <strong>Keep a privacy-safe pilot receipt</strong>
-                    <p>Download the current scope's counts and fixed-choice signals before temporary hosting state expires. The receipt excludes identifiers, decision text, datasets, filenames, and account details; it remains self-reported evidence, not proof of causality or demand.</p>
+                    <small>{{ _('Portable aggregate') }}</small>
+                    <strong>{{ _('Keep a privacy-safe pilot receipt') }}</strong>
+                    <p>{{ _('Download the current scope\'s counts and fixed-choice signals before temporary hosting state expires. The receipt excludes identifiers, decision text, datasets, filenames, and account details; it remains self-reported evidence, not proof of causality or demand.') }}</p>
                 </div>
                 <form method="post" action="{{ url_for('vibedash.pilot_evidence_receipt') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button class="button button-secondary" type="submit">Download pilot receipt</button>
+                    <button class="button button-secondary" type="submit">{{ _('Download pilot receipt') }}</button>
                 </form>
             </aside>
         </section>
 
-        <nav class="queue-tabs" aria-label="Decision review queue">
-            <a href="{{ url_for('vibedash.decision_cases', view='active') }}" {% if queue_view == 'active' %}aria-current="page"{% endif %}>Active <span>{{ queue_counts.active }}</span></a>
-            <a href="{{ url_for('vibedash.decision_cases', view='overdue') }}" {% if queue_view == 'overdue' %}aria-current="page"{% endif %}>Overdue <span>{{ queue_counts.overdue }}</span></a>
-            <a href="{{ url_for('vibedash.decision_cases', view='today') }}" {% if queue_view == 'today' %}aria-current="page"{% endif %}>Today <span>{{ queue_counts.today }}</span></a>
-            <a href="{{ url_for('vibedash.decision_cases', view='upcoming') }}" {% if queue_view == 'upcoming' %}aria-current="page"{% endif %}>Next {{ queue_window_days }} days <span>{{ queue_counts.upcoming }}</span></a>
-            <a href="{{ url_for('vibedash.decision_cases', view='closed') }}" {% if queue_view == 'closed' %}aria-current="page"{% endif %}>Closed <span>{{ queue_counts.closed }}</span></a>
-            <a href="{{ url_for('vibedash.decision_cases', view='all') }}" {% if queue_view == 'all' %}aria-current="page"{% endif %}>All <span>{{ queue_counts.all }}</span></a>
+        <nav class="queue-tabs" aria-label="{{ _('Decision review queue') }}">
+            <a href="{{ url_for('vibedash.decision_cases', view='active') }}" {% if queue_view == 'active' %}aria-current="page"{% endif %}>{{ _('Active') }} <span>{{ queue_counts.active }}</span></a>
+            <a href="{{ url_for('vibedash.decision_cases', view='overdue') }}" {% if queue_view == 'overdue' %}aria-current="page"{% endif %}>{{ _('Overdue') }} <span>{{ queue_counts.overdue }}</span></a>
+            <a href="{{ url_for('vibedash.decision_cases', view='today') }}" {% if queue_view == 'today' %}aria-current="page"{% endif %}>{{ _('Today') }} <span>{{ queue_counts.today }}</span></a>
+            <a href="{{ url_for('vibedash.decision_cases', view='upcoming') }}" {% if queue_view == 'upcoming' %}aria-current="page"{% endif %}>{{ _('Next {queue_window_days} days', queue_window_days=queue_window_days) }} <span>{{ queue_counts.upcoming }}</span></a>
+            <a href="{{ url_for('vibedash.decision_cases', view='closed') }}" {% if queue_view == 'closed' %}aria-current="page"{% endif %}>{{ _('Closed') }} <span>{{ queue_counts.closed }}</span></a>
+            <a href="{{ url_for('vibedash.decision_cases', view='all') }}" {% if queue_view == 'all' %}aria-current="page"{% endif %}>{{ _('All') }} <span>{{ queue_counts.all }}</span></a>
         </nav>
 
         {% if decision_cases %}
         <div class="decision-layout {% if not selected_case %}list-only{% endif %}">
-            <section class="case-list" aria-label="Tracked decisions">
+            <section class="case-list" aria-label="{{ _('Tracked decisions') }}">
                 {% for case in decision_cases %}
                 {% set source = case.evidence_snapshot.priority %}
                 <a class="case-row status-{{ case.status }} timing-{{ case.review_state }} {% if selected_case and selected_case.id == case.id %}is-selected{% endif %}" href="{{ url_for('vibedash.decision_case_detail', case_id=case.id, view=queue_view) }}">
                     <div class="case-row-heading">
-                        <span>Priority 0{{ case.priority }}</span>
+                        <span>{{ _('Priority 0{priority}', priority=case.priority) }}</span>
                         <em>{{ case.status }}</em>
                     </div>
                     <h2>{{ source.title }}</h2>
                     <p>{{ case.decision }}</p>
-                    <div class="case-meta"><span>{{ case.owner }}</span><span>Review {{ case.review_label }}</span><strong>{{ case.timing_label }}</strong></div>
+                    <div class="case-meta"><span>{{ case.owner }}</span><span>{{ _('Review {review_label}', review_label=case.review_label) }}</span><strong>{{ case.timing_label }}</strong></div>
                 </a>
                 {% endfor %}
             </section>
@@ -120,93 +121,93 @@
             {% set priority = source.priority %}
             <article class="case-detail status-{{ selected_case.status }}">
                 <header class="detail-heading">
-                    <div><small>Case {{ selected_case.short_id }}</small><h2>{{ priority.title }}</h2></div>
+                    <div><small>{{ _('Case {short_id}', short_id=selected_case.short_id) }}</small><h2>{{ priority.title }}</h2></div>
                     <span>{{ selected_case.status }}</span>
                 </header>
 
                 <section class="source-panel">
-                    <div class="panel-label">Evidence captured before the decision</div>
+                    <div class="panel-label">{{ _('Evidence captured before the decision') }}</div>
                     <p>{{ priority.finding }}</p>
                     {% if priority.evidence %}<ul>{% for item in priority.evidence %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
                     <div class="source-meta">
-                        <span>{{ priority.confidence }} support</span>
-                        <span>{{ source.analysis_contract or 'Analysis contract unavailable' }}</span>
+                        <span>{{ _('{confidence} support', confidence=priority.confidence) }}</span>
+                        <span>{{ source.analysis_contract or _('Analysis contract unavailable') }}</span>
                     </div>
                 </section>
 
-                <section class="commitment-grid" aria-label="Decision commitment">
-                    <div class="wide"><small>Decision to test</small><strong>{{ selected_case.decision }}</strong></div>
-                    <div><small>Owner</small><strong>{{ selected_case.owner }}</strong></div>
-                    <div><small>Review date</small><strong>{{ selected_case.review_label }}{% if selected_case.overdue %} · overdue{% endif %}</strong></div>
-                    <div><small>Success metric</small><strong>{{ selected_case.success_metric }}</strong></div>
-                    <div><small>Target outcome</small><strong>{{ selected_case.target_outcome }}</strong></div>
+                <section class="commitment-grid" aria-label="{{ _('Decision commitment') }}">
+                    <div class="wide"><small>{{ _('Decision to test') }}</small><strong>{{ selected_case.decision }}</strong></div>
+                    <div><small>{{ _('Owner') }}</small><strong>{{ selected_case.owner }}</strong></div>
+                    <div><small>{{ _('Review date') }}</small><strong>{{ selected_case.review_label }}{% if selected_case.overdue %} {{ _('· overdue') }}{% endif %}</strong></div>
+                    <div><small>{{ _('Success metric') }}</small><strong>{{ selected_case.success_metric }}</strong></div>
+                    <div><small>{{ _('Target outcome') }}</small><strong>{{ selected_case.target_outcome }}</strong></div>
                 </section>
 
                 {% if selected_case.status == 'tracking' %}
-                <section class="review-reminder" aria-label="Review reminder">
+                <section class="review-reminder" aria-label="{{ _('Review reminder') }}">
                     <div>
-                        <small>Keep the follow-up</small>
-                        <strong>Add the {{ selected_case.review_label }} review to your calendar</strong>
-                        <span>The download stays in this browser flow; Data Prism does not contact a calendar provider.</span>
+                        <small>{{ _('Keep the follow-up') }}</small>
+                        <strong>{{ _('Add the {review_label} review to your calendar', review_label=selected_case.review_label) }}</strong>
+                        <span>{{ _('The download stays in this browser flow; Data Prism does not contact a calendar provider.') }}</span>
                     </div>
-                    <a class="button button-secondary" href="{{ url_for('vibedash.decision_case_review_calendar', case_id=selected_case.id) }}" download>Download .ics reminder</a>
+                    <a class="button button-secondary" href="{{ url_for('vibedash.decision_case_review_calendar', case_id=selected_case.id) }}" download>{{ _('Download .ics reminder') }}</a>
                 </section>
                 {% endif %}
 
                 {% if selected_case.outcome_measurement %}
-                <section class="measurement-result" aria-label="Retained outcome measurement">
-                    <div><small>Baseline</small><strong>{{ selected_case.outcome_measurement.baseline_value }} {{ selected_case.outcome_measurement.unit }}</strong></div>
-                    <div><small>Observed</small><strong>{{ selected_case.outcome_measurement.observed_value }} {{ selected_case.outcome_measurement.unit }}</strong></div>
-                    <div><small>Change</small><strong>{{ selected_case.outcome_measurement.delta_value }} {{ selected_case.outcome_measurement.unit }}{% if selected_case.outcome_measurement.relative_change_percent is not none %} · {% if selected_case.outcome_measurement.relative_change_percent > 0 %}+{% endif %}{{ selected_case.outcome_measurement.relative_change_percent }}%{% endif %}</strong></div>
-                    <div><small>Observation period</small><strong>{{ selected_case.outcome_measurement.period_start }} → {{ selected_case.outcome_measurement.period_end }}</strong></div>
+                <section class="measurement-result" aria-label="{{ _('Retained outcome measurement') }}">
+                    <div><small>{{ _('Baseline') }}</small><strong>{{ selected_case.outcome_measurement.baseline_value }} {{ selected_case.outcome_measurement.unit }}</strong></div>
+                    <div><small>{{ _('Observed') }}</small><strong>{{ selected_case.outcome_measurement.observed_value }} {{ selected_case.outcome_measurement.unit }}</strong></div>
+                    <div><small>{{ _('Change') }}</small><strong>{{ selected_case.outcome_measurement.delta_value }} {{ selected_case.outcome_measurement.unit }}{% if selected_case.outcome_measurement.relative_change_percent is not none %} · {% if selected_case.outcome_measurement.relative_change_percent > 0 %}+{% endif %}{{ selected_case.outcome_measurement.relative_change_percent }}%{% endif %}</strong></div>
+                    <div><small>{{ _('Observation period') }}</small><strong>{{ selected_case.outcome_measurement.period_start }} → {{ selected_case.outcome_measurement.period_end }}</strong></div>
                 </section>
                 {% endif %}
 
                 <form class="outcome-form" method="post" action="{{ url_for('vibedash.update_decision_case_outcome', case_id=selected_case.id) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <div class="form-heading"><small>Measured result</small><h3>What happened after the decision?</h3></div>
+                    <div class="form-heading"><small>{{ _('Measured result') }}</small><h3>{{ _('What happened after the decision?') }}</h3></div>
                     <div class="outcome-main-fields">
-                        <label>Status
+                        <label>{{ _('Status') }}
                             <select name="status" required>
-                                <option value="tracking" {% if selected_case.status == 'tracking' %}selected{% endif %}>Still tracking</option>
-                                <option value="validated" {% if selected_case.status == 'validated' %}selected{% endif %}>Target validated</option>
-                                <option value="invalidated" {% if selected_case.status == 'invalidated' %}selected{% endif %}>Target invalidated</option>
-                                <option value="cancelled" {% if selected_case.status == 'cancelled' %}selected{% endif %}>Decision cancelled</option>
+                                <option value="tracking" {% if selected_case.status == 'tracking' %}selected{% endif %}>{{ _('Still tracking') }}</option>
+                                <option value="validated" {% if selected_case.status == 'validated' %}selected{% endif %}>{{ _('Target validated') }}</option>
+                                <option value="invalidated" {% if selected_case.status == 'invalidated' %}selected{% endif %}>{{ _('Target invalidated') }}</option>
+                                <option value="cancelled" {% if selected_case.status == 'cancelled' %}selected{% endif %}>{{ _('Decision cancelled') }}</option>
                             </select>
                         </label>
-                        <label>Observed result and limitations
-                            <textarea name="actual_outcome" maxlength="1200" rows="4" placeholder="Explain what happened, the metric definition, and important limitations.">{{ selected_case.actual_outcome }}</textarea>
+                        <label>{{ _('Observed result and limitations') }}
+                            <textarea name="actual_outcome" maxlength="1200" rows="4" placeholder="{{ _('Explain what happened, the metric definition, and important limitations.') }}">{{ selected_case.actual_outcome }}</textarea>
                         </label>
                     </div>
                     <fieldset class="measurement-fields">
-                        <legend>Comparable outcome measurement</legend>
-                        <p>Required for validated or invalidated outcomes. Use plain decimal values and one shared unit; Data Prism calculates the change but does not claim causality.</p>
+                        <legend>{{ _('Comparable outcome measurement') }}</legend>
+                        <p>{{ _('Required for validated or invalidated outcomes. Use plain decimal values and one shared unit; Data Prism calculates the change but does not claim causality.') }}</p>
                         <div class="measurement-grid">
-                            <label>Baseline value
+                            <label>{{ _('Baseline value') }}
                                 <input name="baseline_value" inputmode="decimal" maxlength="40" placeholder="42" value="{{ selected_case.outcome_measurement.baseline_value or '' }}">
                             </label>
-                            <label>Observed value
+                            <label>{{ _('Observed value') }}
                                 <input name="observed_value" inputmode="decimal" maxlength="40" placeholder="48" value="{{ selected_case.outcome_measurement.observed_value or '' }}">
                             </label>
-                            <label>Unit
-                                <input name="outcome_unit" maxlength="40" placeholder="percent" value="{{ selected_case.outcome_measurement.unit or '' }}">
+                            <label>{{ _('Unit') }}
+                                <input name="outcome_unit" maxlength="40" placeholder="{{ _('percent') }}" value="{{ selected_case.outcome_measurement.unit or '' }}">
                             </label>
-                            <label>Observation start
+                            <label>{{ _('Observation start') }}
                                 <input name="observation_start" type="date" value="{{ selected_case.outcome_measurement.period_start or '' }}">
                             </label>
-                            <label>Observation end
+                            <label>{{ _('Observation end') }}
                                 <input name="observation_end" type="date" value="{{ selected_case.outcome_measurement.period_end or '' }}">
                             </label>
                         </div>
                     </fieldset>
-                    <button class="button button-primary" type="submit">Update outcome</button>
+                    <button class="button button-primary" type="submit">{{ _('Update outcome') }}</button>
                 </form>
 
                 <footer class="case-footer">
-                    <div><span>Dataset fingerprint</span><code>{{ source.dataset_sha256 or 'Unavailable' }}</code></div>
+                    <div><span>{{ _('Dataset fingerprint') }}</span><code>{{ source.dataset_sha256 or _('Unavailable') }}</code></div>
                     <div class="case-footer-actions">
-                        <a href="{{ url_for('vibedash.decision_case_report', case_id=selected_case.id) }}" download>Download case report ↓</a>
-                        <a href="{{ url_for('vibedash.analysis_job_result', job_id=selected_case.job_id) }}">Open source analysis →</a>
+                        <a href="{{ url_for('vibedash.decision_case_report', case_id=selected_case.id) }}" download>{{ _('Download case report ↓') }}</a>
+                        <a href="{{ url_for('vibedash.analysis_job_result', job_id=selected_case.job_id) }}">{{ _('Open source analysis →') }}</a>
                     </div>
                 </footer>
             </article>
@@ -215,23 +216,23 @@
         {% elif queue_counts.all %}
         <section class="empty-state filtered-empty">
             <span class="empty-icon" aria-hidden="true">✓</span>
-            <h2>No decisions in this queue</h2>
-            <p>There are no decision cases matching this review window. Open the active queue or show every retained case.</p>
+            <h2>{{ _('No decisions in this queue') }}</h2>
+            <p>{{ _('There are no decision cases matching this review window. Open the active queue or show every retained case.') }}</p>
             <div class="empty-actions">
-                <a class="button button-primary" href="{{ url_for('vibedash.decision_cases', view='active') }}">Open active queue</a>
-                <a class="button button-secondary" href="{{ url_for('vibedash.decision_cases', view='all') }}">Show all cases</a>
+                <a class="button button-primary" href="{{ url_for('vibedash.decision_cases', view='active') }}">{{ _('Open active queue') }}</a>
+                <a class="button button-secondary" href="{{ url_for('vibedash.decision_cases', view='all') }}">{{ _('Show all cases') }}</a>
             </div>
         </section>
         {% else %}
         <section class="empty-state">
             <span class="empty-icon" aria-hidden="true">↗</span>
-            <h2>No decisions are being tracked</h2>
-            <p>Complete an analysis, choose a Decision Brief priority, and define its owner, success metric, target, and review date.</p>
-            <a class="button button-primary" href="{{ url_for('vibedash.index') }}">Run an analysis</a>
+            <h2>{{ _('No decisions are being tracked') }}</h2>
+            <p>{{ _('Complete an analysis, choose a Decision Brief priority, and define its owner, success metric, target, and review date.') }}</p>
+            <a class="button button-primary" href="{{ url_for('vibedash.index') }}">{{ _('Run an analysis') }}</a>
         </section>
         {% endif %}
 
-        <p class="privacy-note">Decision cases contain bounded evidence summaries and audit fingerprints, not source dataset rows. Do not enter personal, secret, or regulated information in case fields.</p>
+        <p class="privacy-note">{{ _('Decision cases contain bounded evidence summaries and audit fingerprints, not source dataset rows. Do not enter personal, secret, or regulated information in case fields.') }}</p>
     </main>
 </body>
 </html>

@@ -9,6 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from src.column_semantics import profile_dataframe_columns
 from src.semantic_contract import infer_semantic_contract, profiles_from_semantic_contract
@@ -151,6 +152,7 @@ class TemporalInferenceGuardrailTests(unittest.TestCase):
 
     def test_html_templates_and_export_show_reason_and_escape_metadata(self):
         app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(app)
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
         report = StatisticalValidationEngine(_frame()).analyze()

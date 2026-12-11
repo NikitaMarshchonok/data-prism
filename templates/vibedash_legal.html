@@ -1,51 +1,52 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ lang or 'en' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ title }} · Data Prism</title>
+    <title>{{ _('{title} · Data Prism', title=title) }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='vibedash_account.css') }}">
 </head>
 <body>
     <header class="site-header">
-        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="Data Prism home">
-            <span class="brand-mark" aria-hidden="true">DP</span>
-            <span>Data Prism</span>
+        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="{{ _('Data Prism home') }}">
+            <span class="brand-mark" aria-hidden="true">{{ _('DP') }}</span>
+            <span>{{ _('Data Prism') }}</span>
         </a>
-        <nav aria-label="Legal navigation">
-            <a href="{{ url_for('vibedash.pricing') }}">Pricing</a>
-            <a href="{{ url_for('vibedash.terms') }}">Terms</a>
-            <a href="{{ url_for('vibedash.privacy_policy') }}">Privacy</a>
+        <nav aria-label="{{ _('Legal navigation') }}">
+            <a href="{{ url_for('vibedash.pricing') }}">{{ _('Pricing') }}</a>
+            <a href="{{ url_for('vibedash.terms') }}">{{ _('Terms') }}</a>
+            <a href="{{ url_for('vibedash.privacy_policy') }}">{{ _('Privacy') }}</a>
+            {% include '_language_switch.html' %}
         </nav>
     </header>
     <main class="settings-shell legal-shell">
         <article class="settings-card" aria-labelledby="legal-title">
-            <p class="eyebrow">Last updated {{ updated }}</p>
+            <p class="eyebrow">{{ _('Last updated {updated}', updated=updated) }}</p>
             <h1 id="legal-title">{{ title }}</h1>
-            {% if operator %}<p class="intro">This service is run by {{ operator }}{% if contact_email %}; write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% endif %}.</p>{% elif contact_email %}<p class="intro">Questions: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.</p>{% endif %}
+            {% if operator %}<p class="intro">{{ _('This service is run by {operator}', operator=operator) }}{% if contact_email %}{{ _('; write to') }} <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% endif %}.</p>{% elif contact_email %}<p class="intro">{{ _('Questions:') }} <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.</p>{% endif %}
             {% for heading, paragraphs in sections %}
             <h2>{{ heading }}</h2>
             {% for paragraph in paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
             {% endfor %}
             {% if analytics_controls %}{% set analytics = product_analytics_status() %}
             <section class="analytics-controls" id="product-analytics" aria-labelledby="analytics-title">
-                <h2 id="analytics-title">Product analytics in this browser</h2>
-                {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash flash-{{ category }}" role="status">{{ message }}</p>{% endfor %}{% endwith %}
+                <h2 id="analytics-title">{{ _('Product analytics in this browser') }}</h2>
+                {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash flash-{{ category }}" role="status">{{ _(message) }}</p>{% endfor %}{% endwith %}
                 {% if not analytics.enabled %}
-                <p>This server does not record product analytics.</p>
+                <p>{{ _('This server does not record product analytics.') }}</p>
                 {% elif analytics.opted_out %}
-                <p>Off: you turned it off for this browser.</p>
+                <p>{{ _('Off: you turned it off for this browser.') }}</p>
                 <form method="post" action="{{ url_for('vibedash.analytics_opt_in') }}">
                     <input type="hidden" name="csrf_token" value="{{ analytics.csrf_token }}">
-                    <button class="button button-secondary" type="submit">Turn it back on</button>
+                    <button class="button button-secondary" type="submit">{{ _('Turn it back on') }}</button>
                 </form>
                 {% elif analytics.global_privacy_control or analytics.do_not_track %}
-                <p>Off: your browser asks sites not to track it (Global Privacy Control or Do Not Track), and we follow that.</p>
+                <p>{{ _('Off: your browser asks sites not to track it (Global Privacy Control or Do Not Track), and we follow that.') }}</p>
                 {% else %}
-                <p>On. Turning it off deletes what was counted for this browser and stops counting it.</p>
+                <p>{{ _('On. Turning it off deletes what was counted for this browser and stops counting it.') }}</p>
                 <form method="post" action="{{ url_for('vibedash.analytics_opt_out') }}">
                     <input type="hidden" name="csrf_token" value="{{ analytics.csrf_token }}">
-                    <button class="button button-secondary" type="submit">Turn off product analytics</button>
+                    <button class="button button-secondary" type="submit">{{ _('Turn off product analytics') }}</button>
                 </form>
                 {% endif %}
             </section>

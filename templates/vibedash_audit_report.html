@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang or 'en' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,26 +12,26 @@
 <main class="report">
     <section class="cover">
         <div class="cover-top">
-            <p class="eyebrow">{% if report.prepared_by %}{{ report.prepared_by }}{% else %}Data Prism{% endif %}</p>
+            <p class="eyebrow">{% if report.prepared_by %}{{ report.prepared_by }}{% else %}{{ _('Data Prism') }}{% endif %}</p>
             <h1>{{ report.title }}</h1>
-            <p class="lead">{{ report.dataset.name }}{% if report.dataset.rows is not none %} · {{ "{:,}".format(report.dataset.rows) }} rows{% endif %}{% if report.dataset.columns is not none %} · {{ report.dataset.columns }} columns{% endif %}</p>
-            {% if report.dataset.question %}<p class="muted">Question: {{ report.dataset.question }}</p>{% endif %}
+            <p class="lead">{{ report.dataset.name }}{% if report.dataset.rows is not none %} {{ _('· {value} rows', value="{:,}".format(report.dataset.rows)) }}{% endif %}{% if report.dataset.columns is not none %} {{ _('· {columns} columns', columns=report.dataset.columns) }}{% endif %}</p>
+            {% if report.dataset.question %}<p class="muted">{{ _('Question: {question}', question=report.dataset.question) }}</p>{% endif %}
         </div>
         <div class="cover-meta">
-            <div><small>Prepared for</small><strong>{{ report.prepared_for or "Not specified" }}</strong></div>
-            <div><small>Prepared by</small><strong>{{ report.prepared_by or "Data Prism" }}</strong></div>
-            <div><small>Date</small><strong>{{ report.generated_on }}</strong></div>
-            <div><small>Data readiness</small><strong>{% if report.readiness.score is not none %}{{ report.readiness.score }}/100{% else %}Not assessed{% endif %}</strong></div>
+            <div><small>{{ _('Prepared for') }}</small><strong>{{ report.prepared_for or _("Not specified") }}</strong></div>
+            <div><small>{{ _('Prepared by') }}</small><strong>{{ report.prepared_by or _("Data Prism") }}</strong></div>
+            <div><small>{{ _('Date') }}</small><strong>{{ report.generated_on }}</strong></div>
+            <div><small>{{ _('Data readiness') }}</small><strong>{% if report.readiness.score is not none %}{{ report.readiness.score }}/100{% else %}{{ _('Not assessed') }}{% endif %}</strong></div>
         </div>
     </section>
 
     {% macro technical(lines) -%}
     {%- set lines = lines | select | list -%}
-    {%- if lines %}<div class="technical"><small>Technical detail</small>{% for line in lines %}<p>{{ line }}</p>{% endfor %}</div>{% endif -%}
+    {%- if lines %}<div class="technical"><small>{{ _('Technical detail') }}</small>{% for line in lines %}<p>{{ line }}</p>{% endfor %}</div>{% endif -%}
     {%- endmacro %}
 
     <section>
-        <h2>1. Executive summary</h2>
+        <h2>{{ _('1. Executive summary') }}</h2>
         {% if report.levels.shown %}
         <p class="lead"><strong>{{ report.levels.headline }}</strong></p>
         {% if report.levels.caution %}<p><strong>{{ report.levels.caution }}</strong></p>{% endif %}
@@ -40,16 +40,16 @@
             <small>{{ item.label }}</small>
             <h3>{{ item.plain.headline }}</h3>
             {% if item.plain.meaning %}<p>{{ item.plain.meaning }}</p>{% endif %}
-            {% if item.plain.action %}<div class="action"><small>What to do</small>{{ item.plain.action }}</div>{% endif %}
-            <p class="muted meta-line"><span class="tag">{{ item.plain.certainty }}</span>{{ item.plain.caveat }} Expert detail: {{ item.ref }}.</p>
+            {% if item.plain.action %}<div class="action"><small>{{ _('What to do') }}</small>{{ item.plain.action }}</div>{% endif %}
+            <p class="muted meta-line"><span class="tag">{{ item.plain.certainty }}</span>{{ _('{caveat} Expert detail: {ref}.', caveat=item.plain.caveat, ref=item.ref) }}</p>
         </div>
         {% endfor %}
         {% if report.levels.also_checked %}<p class="muted">{{ report.levels.also_checked }}</p>{% endif %}
         {% if report.levels.domain %}
-        <p class="muted">Read as {{ report.levels.domain.title }} data: {{ report.levels.domain.metrics }}.</p>
-        {% if report.levels.domain.questions %}<p class="muted">Questions this data can answer: {{ report.levels.domain.questions | join(" · ") }}</p>{% endif %}
+        <p class="muted">{{ _('Read as {title} data: {metrics}.', title=report.levels.domain.title, metrics=report.levels.domain.metrics) }}</p>
+        {% if report.levels.domain.questions %}<p class="muted">{{ _('Questions this data can answer: {questions}', questions=report.levels.domain.questions | join(" · ")) }}</p>{% endif %}
         {% endif %}
-        <h3>Priorities</h3>
+        <h3>{{ _('Priorities') }}</h3>
         <p><strong>{{ report.summary.plain_headline }}</strong></p>
         {% else %}
         <p class="lead"><strong>{{ report.summary.plain_headline }}</strong></p>
@@ -57,86 +57,86 @@
         <p>{{ report.readiness.verdict }}</p>
         {% for item in report.priorities %}
         <div class="card">
-            <small>Priority {{ loop.index }}</small>
+            <small>{{ _('Priority {index}', index=loop.index) }}</small>
             {% if item.plain %}
             <h3>{{ item.plain.headline }}</h3>
             <p>{{ item.plain.meaning }}</p>
-            <div class="action"><small>What to do</small>{{ item.plain.action }}</div>
+            <div class="action"><small>{{ _('What to do') }}</small>{{ item.plain.action }}</div>
             <p class="muted meta-line"><span class="tag {{ item.confidence }}">{{ item.confidence_label }}</span></p>
             {{ technical([item.title, item.finding]) }}
             {% else %}
             <h3>{{ item.title }}</h3>
             {% if item.finding %}<p>{{ item.finding }}</p>{% endif %}
-            {% if item.action %}<div class="action"><small>What to do</small>{{ item.action }}</div>{% endif %}
+            {% if item.action %}<div class="action"><small>{{ _('What to do') }}</small>{{ item.action }}</div>{% endif %}
             <p class="muted meta-line"><span class="tag {{ item.confidence }}">{{ item.confidence_label }}</span>{% if item.risk %}{{ item.risk }}{% endif %}</p>
             {% endif %}
         </div>
         {% else %}
-        <p class="muted">No priorities met the evidence threshold for this dataset.</p>
+        <p class="muted">{{ _('No priorities met the evidence threshold for this dataset.') }}</p>
         {% endfor %}
     </section>
 
     <section>
-        <h2>2. Data quality</h2>
+        <h2>{{ _('2. Data quality') }}</h2>
         <div class="verdict {{ report.readiness.tone }}">
             {% if report.readiness.score is not none %}<div class="score">{{ report.readiness.score }}<span>/100</span></div>{% endif %}
             <strong>{{ report.readiness.verdict }}</strong>
-            <span class="muted">{{ report.readiness.passed_count }} checks passed, {{ report.readiness.issue_count }} need attention.</span>
+            <span class="muted">{{ _('{passed_count} checks passed, {issue_count} need attention.', passed_count=report.readiness.passed_count, issue_count=report.readiness.issue_count) }}</span>
         </div>
         {% for issue in report.readiness.issues %}
         <div class="card">
             {% if issue.plain %}
             <h3><span class="tag {{ issue.status }}">{{ issue.status_label }}</span>{{ issue.plain.headline }}</h3>
             <p>{{ issue.plain.meaning }}</p>
-            <div class="action"><small>How to fix</small>{{ issue.plain.action }}</div>
+            <div class="action"><small>{{ _('How to fix') }}</small>{{ issue.plain.action }}</div>
             {{ technical([issue.title ~ ": " ~ issue.description] + issue.evidence) }}
             {% else %}
             <h3><span class="tag {{ issue.status }}">{{ issue.status_label }}</span>{{ issue.title }}</h3>
             {% if issue.description %}<p>{{ issue.description }}</p>{% endif %}
             {% if issue.evidence %}<ul>{% for line in issue.evidence %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
-            {% if issue.recommendation %}<div class="action"><small>How to fix</small>{{ issue.recommendation }}</div>{% endif %}
+            {% if issue.recommendation %}<div class="action"><small>{{ _('How to fix') }}</small>{{ issue.recommendation }}</div>{% endif %}
             {% endif %}
         </div>
         {% endfor %}
-        {% if report.readiness.hidden_issue_count %}<p class="muted">{{ report.readiness.hidden_issue_count }} more issue(s) are listed in the online workspace.</p>{% endif %}
+        {% if report.readiness.hidden_issue_count %}<p class="muted">{{ _('{hidden_issue_count} more issue(s) are listed in the online workspace.', hidden_issue_count=report.readiness.hidden_issue_count) }}</p>{% endif %}
     </section>
 
     <section>
-        <h2>3. Key findings</h2>
+        <h2>{{ _('3. Key findings') }}</h2>
         {% for finding in report.findings %}
         <div class="card">
             {% if finding.plain %}
             <h3>{{ finding.plain.headline }}</h3>
             <p>{{ finding.plain.meaning }}</p>
-            <div class="action"><small>Next step</small>{{ finding.plain.action }}</div>
-            <p class="muted meta-line"><span class="tag {{ finding.confidence }}">{{ finding.confidence_label }}</span>{% if finding.sample_size %}Based on {{ "{:,}".format(finding.sample_size) }} rows.{% endif %}</p>
+            <div class="action"><small>{{ _('Next step') }}</small>{{ finding.plain.action }}</div>
+            <p class="muted meta-line"><span class="tag {{ finding.confidence }}">{{ finding.confidence_label }}</span>{% if finding.sample_size %}{{ _('Based on {value} rows.', value="{:,}".format(finding.sample_size)) }}{% endif %}</p>
             {{ technical([finding.statement] + finding.evidence) }}
             {% else %}
             <h3>{{ finding.title }}</h3>
             <p>{{ finding.statement }}</p>
             {% if finding.evidence %}<ul class="muted">{% for line in finding.evidence %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
-            {% if finding.recommendation %}<div class="action"><small>Next step</small>{{ finding.recommendation }}</div>{% endif %}
-            <p class="muted meta-line"><span class="tag {{ finding.confidence }}">{{ finding.confidence_label }}</span>{% if finding.sample_size %}Based on {{ "{:,}".format(finding.sample_size) }} rows.{% endif %}</p>
+            {% if finding.recommendation %}<div class="action"><small>{{ _('Next step') }}</small>{{ finding.recommendation }}</div>{% endif %}
+            <p class="muted meta-line"><span class="tag {{ finding.confidence }}">{{ finding.confidence_label }}</span>{% if finding.sample_size %}{{ _('Based on {value} rows.', value="{:,}".format(finding.sample_size)) }}{% endif %}</p>
             {% endif %}
         </div>
         {% else %}
-        <p class="muted">No findings met the evidence threshold for this dataset.</p>
+        <p class="muted">{{ _('No findings met the evidence threshold for this dataset.') }}</p>
         {% endfor %}
     </section>
 
     {% set next_section = 4 %}
     {% if report.ab_test.shown %}
     <section>
-        <h2>{{ next_section }}. Which variant won?</h2>
+        <h2>{{ _('{next_section}. Which variant won?', next_section=next_section) }}</h2>
         {% if report.ab_test.plain %}
         <p class="lead"><strong>{{ report.ab_test.plain.headline }}</strong></p>
         <p>{{ report.ab_test.plain.meaning }}</p>
-        <div class="action"><small>What this means for you</small>{{ report.ab_test.plain.action }}</div>
+        <div class="action"><small>{{ _('What this means for you') }}</small>{{ report.ab_test.plain.action }}</div>
         {{ technical([report.ab_test.summary, report.ab_test.split]) }}
         {% elif report.ab_test.summary %}<p>{{ report.ab_test.summary }}</p>{% endif %}
         {% for item in report.ab_test.results %}
         <div class="card">
-            <small>{{ "Decides the test" if item.primary else "Check metric" }} · {{ "Reliable difference" if item.significant else ("Too early to call" if item.pending else "No reliable difference") }}</small>
+            <small>{{ _("Decides the test") if item.primary else _("Check metric") }} · {{ _("Reliable difference") if item.significant else (_("Too early to call") if item.pending else _("No reliable difference")) }}</small>
             {% if item.plain %}
             <h3>{{ item.plain.headline }}</h3>
             <p>{{ item.plain.meaning }}</p>
@@ -148,7 +148,7 @@
         {% endfor %}
         {% for item in report.ab_test.segments %}
         <div class="card">
-            <small>For whom · {{ item.column }} · {{ "Effect differs" if item.differs else "Same effect within noise" }}</small>
+            <small>{{ _('For whom · {column} · {value}', column=item.column, value=_("Effect differs") if item.differs else _("Same effect within noise")) }}</small>
             {% if item.plain %}
             <h3>{{ item.plain.headline }}</h3>
             <p>{{ item.plain.meaning }}</p>
@@ -163,17 +163,17 @@
     {% endif %}
     {% if report.change_effect.shown %}
     <section>
-        <h2>{{ next_section }}. Did the change work?</h2>
+        <h2>{{ _('{next_section}. Did the change work?', next_section=next_section) }}</h2>
         {% if report.change_effect.plain %}
         <p class="lead"><strong>{{ report.change_effect.plain.headline }}</strong></p>
         <p>{{ report.change_effect.plain.meaning }}</p>
-        <div class="action"><small>What this means for you</small>{{ report.change_effect.plain.action }}</div>
+        <div class="action"><small>{{ _('What this means for you') }}</small>{{ report.change_effect.plain.action }}</div>
         {{ technical([report.change_effect.summary]) }}
         {% elif report.change_effect.summary %}<p>{{ report.change_effect.summary }}</p>{% endif %}
         {% if report.change_effect.results | length > 1 %}
         {% for item in report.change_effect.results %}
         <div class="card">
-            <small>{{ "Reliable effect" if item.significant else "No reliable effect" }}</small>
+            <small>{{ _("Reliable effect") if item.significant else _("No reliable effect") }}</small>
             {% if item.plain %}
             <h3>{{ item.plain.headline }}</h3>
             <p>{{ item.plain.meaning }}</p>
@@ -192,15 +192,15 @@
 
     {% if report.panel_forecast.shown %}
     <section>
-        <h2>{{ next_section }}. Forecast for every series</h2>
+        <h2>{{ _('{next_section}. Forecast for every series', next_section=next_section) }}</h2>
         <p class="lead"><strong>{{ report.panel_forecast.summary }}</strong></p>
         {% if report.panel_forecast.rows %}
-        <p>The ranges hold for about that share of values across all series if the coming periods behave like the recent ones; they are not a promise for each series.</p>
+        <p>{{ _('The ranges hold for about that share of values across all series if the coming periods behave like the recent ones; they are not a promise for each series.') }}</p>
         <table>
             <thead><tr><th>{{ report.panel_forecast.unit }}</th><th>{{ report.panel_forecast.first_date }}</th><th>{{ report.panel_forecast.last_date }}</th></tr></thead>
             <tbody>{% for row in report.panel_forecast.rows %}<tr><td>{{ row.unit }}</td><td>{{ row.first }}</td><td>{{ row.last }}</td></tr>{% endfor %}</tbody>
         </table>
-        {% if report.panel_forecast.more %}<p>{{ report.panel_forecast.more }} more series are in the dashboard.</p>{% endif %}
+        {% if report.panel_forecast.more %}<p>{{ _('{more} more series are in the dashboard.', more=report.panel_forecast.more) }}</p>{% endif %}
         {{ technical(report.panel_forecast.details + report.panel_forecast.notes) }}
         {% endif %}
     </section>
@@ -209,12 +209,12 @@
 
     {% if report.series_forecast.shown %}
     <section>
-        <h2>{{ next_section }}. Forecast</h2>
+        <h2>{{ _('{next_section}. Forecast', next_section=next_section) }}</h2>
         <p class="lead"><strong>{{ report.series_forecast.summary }}</strong></p>
         {% if report.series_forecast.rows %}
-        <p>The ranges hold for about that share of values if the coming periods behave like the recent ones; a sudden change breaks them.</p>
+        <p>{{ _('The ranges hold for about that share of values if the coming periods behave like the recent ones; a sudden change breaks them.') }}</p>
         <table>
-            <thead><tr><th>Date</th><th>Forecast</th><th>80% range</th><th>95% range</th></tr></thead>
+            <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Forecast') }}</th><th>{{ _('80% range') }}</th><th>{{ _('95% range') }}</th></tr></thead>
             <tbody>{% for row in report.series_forecast.rows %}<tr><td>{{ row.date }}</td><td>{{ row.point }}</td><td>{{ row.range_80 }}</td><td>{{ row.range_95 }}</td></tr>{% endfor %}</tbody>
         </table>
         {{ technical(report.series_forecast.details + report.series_forecast.notes) }}
@@ -225,7 +225,7 @@
 
     {% if report.prediction.shown %}
     <section>
-        <h2>{{ next_section }}. Prediction per row</h2>
+        <h2>{{ _('{next_section}. Prediction per row', next_section=next_section) }}</h2>
         <p class="lead"><strong>{{ report.prediction.summary }}</strong></p>
         {{ technical(report.prediction.details + report.prediction.notes) }}
     </section>
@@ -234,11 +234,11 @@
 
     {% if report.temporal.shown %}
     <section>
-        <h2>{{ next_section }}. Trends over time</h2>
+        <h2>{{ _('{next_section}. Trends over time', next_section=next_section) }}</h2>
         {% if report.temporal.plain %}
         <p class="lead"><strong>{{ report.temporal.plain.headline }}</strong></p>
         <p>{{ report.temporal.plain.meaning }}</p>
-        <div class="action"><small>What this means for you</small>{{ report.temporal.plain.action }}</div>
+        <div class="action"><small>{{ _('What this means for you') }}</small>{{ report.temporal.plain.action }}</div>
         {{ technical([report.temporal.summary]) }}
         {% elif report.temporal.summary %}<p>{{ report.temporal.summary }}</p>{% endif %}
         {% for item in report.temporal.series %}
@@ -247,20 +247,20 @@
             {% if item.plain %}
             <h3>{{ item.plain.headline }}</h3>
             <p>{{ item.plain.meaning }}</p>
-            <div class="action"><small>Next step</small>{{ item.plain.action }}</div>
+            <div class="action"><small>{{ _('Next step') }}</small>{{ item.plain.action }}</div>
             {% else %}
             <h3>{{ item.column }}</h3>
             {% endif %}
             {% for pattern in item.patterns %}
             <div class="pattern">
                 <p><strong>{{ pattern.headline }}</strong> {{ pattern.meaning }}</p>
-                <div class="action"><small>Next step</small>{{ pattern.action }}</div>
+                <div class="action"><small>{{ _('Next step') }}</small>{{ pattern.action }}</div>
             </div>
             {% endfor %}
             {{ technical([
-                item.grain_label ~ " " ~ item.aggregation ~ " of " ~ item.column ~ (" (per-day rate)" if item.calendar_adjusted else "") ~ ", " ~ (item.period_count or "n/a") ~ " periods from " ~ item.first_period ~ " to " ~ item.last_period ~ ".",
-                "Change over the period: " ~ item.change ~ ", 95% CI " ~ item.interval ~ "; adjusted p " ~ (item.adjusted_p_value | replace("<", "< ") if item.adjusted_p_value.startswith("<") else "= " ~ item.adjusted_p_value) ~ "; autocorrelation variance inflation " ~ item.variance_inflation ~ ".",
-                ("Partial periods excluded: " ~ (item.excluded_edge_periods | join(", ")) ~ ".") if item.excluded_edge_periods else ""
+                item.grain_label ~ " " ~ item.aggregation ~ " " ~ _("of") ~ " " ~ item.column ~ (" " ~ _("(per-day rate)") if item.calendar_adjusted else "") ~ ", " ~ (item.period_count or _("n/a")) ~ " " ~ _("periods from") ~ " " ~ item.first_period ~ " " ~ _("to") ~ " " ~ item.last_period ~ ".",
+                _("Change over the period:") ~ " " ~ item.change ~ ", " ~ _("95% CI") ~ " " ~ item.interval ~ "; " ~ _("adjusted p") ~ " " ~ (item.adjusted_p_value | replace("<", "< ") if item.adjusted_p_value.startswith("<") else "= " ~ item.adjusted_p_value) ~ "; " ~ _("autocorrelation variance inflation") ~ " " ~ item.variance_inflation ~ ".",
+                (_("Partial periods excluded:") ~ " " ~ (item.excluded_edge_periods | join(", ")) ~ ".") if item.excluded_edge_periods else ""
             ] + item.pattern_details) }}
         </div>
         {% endfor %}
@@ -270,7 +270,7 @@
     {% set next_section = next_section + (1 if report.temporal.shown else 0) %}
     {% if report.drivers.shown %}
     <section>
-        <h2>{{ next_section }}. What changed recently, and where</h2>
+        <h2>{{ _('{next_section}. What changed recently, and where', next_section=next_section) }}</h2>
         {% if report.drivers.plain %}
         <p class="lead"><strong>{{ report.drivers.plain.headline }}</strong></p>
         <p>{{ report.drivers.plain.meaning }}</p>
@@ -278,11 +278,11 @@
         {% endif %}
         {% for item in report.drivers.measures %}
         <div class="card">
-            <small>{{ "Changed more than usual" if item.material else "Within the usual range" }}</small>
+            <small>{{ _("Changed more than usual") if item.material else _("Within the usual range") }}</small>
             {% if item.plain %}
             <h3>{{ item.plain.headline }}</h3>
             <p>{{ item.plain.meaning }}</p>
-            <div class="action"><small>Next step</small>{{ item.plain.action }}</div>
+            <div class="action"><small>{{ _('Next step') }}</small>{{ item.plain.action }}</div>
             {% else %}
             <h3>{{ item.column }}</h3>
             {% endif %}
@@ -294,32 +294,32 @@
     {% endif %}
 
     <section>
-        <h2>{{ next_section }}. Statistical validation</h2>
+        <h2>{{ _('{next_section}. Statistical validation', next_section=next_section) }}</h2>
         {% if report.statistics.plain %}
         <p class="lead"><strong>{{ report.statistics.plain.headline }}</strong></p>
         <p>{{ report.statistics.plain.meaning }}</p>
-        <div class="action"><small>What this means for you</small>{{ report.statistics.plain.action }}</div>
+        <div class="action"><small>{{ _('What this means for you') }}</small>{{ report.statistics.plain.action }}</div>
         {{ technical([report.statistics.summary]) }}
         {% elif report.statistics.summary %}<p>{{ report.statistics.summary }}</p>{% endif %}
         {% if report.statistics.tests %}
         <table>
-            <thead><tr><th>Pattern</th><th>Rows</th><th>Adjusted p</th><th>Effect size</th><th>95% CI</th></tr></thead>
+            <thead><tr><th>{{ _('Pattern') }}</th><th>{{ _('Rows') }}</th><th>{{ _('Adjusted p') }}</th><th>{{ _('Effect size') }}</th><th>{{ _('95% CI') }}</th></tr></thead>
             <tbody>
             {% for test in report.statistics.tests %}
-            <tr><td><strong>{{ test.plain or test.title }}</strong><br><span class="muted">{{ test.title }} · {{ test.method }}{% if test.significant %} · significant after correction{% endif %}</span></td><td>{{ test.sample_size or "n/a" }}</td><td>{{ test.adjusted_p_value }}</td><td>{{ test.effect }}</td><td>{{ test.interval }}</td></tr>
+            <tr><td><strong>{{ test.plain or test.title }}</strong><br><span class="muted">{{ test.title }} · {{ test.method }}{% if test.significant %} {{ _('· significant after correction') }}{% endif %}</span></td><td>{{ test.sample_size or "n/a" }}</td><td>{{ test.adjusted_p_value }}</td><td>{{ test.effect }}</td><td>{{ test.interval }}</td></tr>
             {% endfor %}
             </tbody>
         </table>
         {% endif %}
         {% if report.segments.shown %}
-        <h3>Segments compared over time</h3>
+        <h3>{{ _('Segments compared over time') }}</h3>
         {% if report.segments.plain %}<p>{{ report.segments.plain.headline }} {{ report.segments.plain.meaning }}</p>{% endif %}
         {% for item in report.segments.tests %}
         <div class="card">
             {% if item.plain %}
             <h3>{{ item.plain.headline }}</h3>
             <p>{{ item.plain.meaning }}</p>
-            {% if item.significant %}<div class="action"><small>Next step</small>{{ item.plain.action }}</div>{% endif %}
+            {% if item.significant %}<div class="action"><small>{{ _('Next step') }}</small>{{ item.plain.action }}</div>{% endif %}
             {% else %}
             <h3>{{ item.title }}</h3>
             {% endif %}
@@ -331,11 +331,11 @@
 
     {% if report.levels.shown %}
     <section class="appendix">
-        <h2>Appendix: expert detail</h2>
-        <p>Each result as the analysis produced it. The plain-language text in the summary is written from these same results and is checked so that it adds no number, no cause and no certainty they do not contain.</p>
+        <h2>{{ _('Appendix: expert detail') }}</h2>
+        <p>{{ _('Each result as the analysis produced it. The plain-language text in the summary is written from these same results and is checked so that it adds no number, no cause and no certainty they do not contain.') }}</p>
         {% for item in report.levels.appendix %}
         <div class="card">
-            <small>{{ item.ref }} · {{ item.expert.engine }} · {{ item.verdict | replace("_", " ") }} · evidence: {{ item.evidence }}</small>
+            <small>{{ _('{ref} · {engine} · {verdict} · evidence: {evidence}', ref=item.ref, engine=item.expert.engine, verdict=item.verdict | replace("_", " "), evidence=item.evidence) }}</small>
             <p>{{ item.expert.headline }}</p>
             {{ technical(item.lines) }}
         </div>
@@ -344,20 +344,20 @@
     {% endif %}
 
     <section class="appendix">
-        <h2>Appendix: methodology</h2>
-        <p>Every number in this report was computed by deterministic statistical code, and the same file always produces the same findings. No rows of the dataset were sent to a language model.</p>
-        {% if report.statistics.correction %}<p>Multiple-comparison correction: {{ report.statistics.correction }}{% if report.statistics.alpha is not none %} at {{ (report.statistics.alpha * 100) | round(1) }}%{% endif %}. Hypotheses evaluated: {{ report.statistics.candidate_test_count }}.</p>{% endif %}
+        <h2>{{ _('Appendix: methodology') }}</h2>
+        <p>{{ _('Every number in this report was computed by deterministic statistical code, and the same file always produces the same findings. No rows of the dataset were sent to a language model.') }}</p>
+        {% if report.statistics.correction %}<p>{{ _('Multiple-comparison correction: {correction}', correction=report.statistics.correction) }}{% if report.statistics.alpha is not none %} {{ _('at {value}%', value=(report.statistics.alpha * 100) | round(1)) }}{% endif %}{{ _('. Hypotheses evaluated: {candidate_test_count}.', candidate_test_count=report.statistics.candidate_test_count) }}</p>{% endif %}
         {% if report.statistics.methodology_notes %}<ul>{% for note in report.statistics.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
-        {% if report.ab_test.shown and report.ab_test.methodology_notes %}<p>Which variant won:</p><ul>{% for note in report.ab_test.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
-        {% if report.change_effect.shown and report.change_effect.methodology_notes %}<p>Did the change work:</p><ul>{% for note in report.change_effect.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
-        {% if report.drivers.methodology_notes %}<p>What changed recently:</p><ul>{% for note in report.drivers.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
-        {% if report.segments.shown and report.segments.methodology_notes %}<p>Segments compared over time:</p><ul>{% for note in report.segments.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
-        {% if report.temporal.methodology_notes %}<p>Trends over time ({{ report.temporal.correction or "no correction stated" }} across measures):</p><ul>{% for note in report.temporal.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+        {% if report.ab_test.shown and report.ab_test.methodology_notes %}<p>{{ _('Which variant won:') }}</p><ul>{% for note in report.ab_test.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+        {% if report.change_effect.shown and report.change_effect.methodology_notes %}<p>{{ _('Did the change work:') }}</p><ul>{% for note in report.change_effect.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+        {% if report.drivers.methodology_notes %}<p>{{ _('What changed recently:') }}</p><ul>{% for note in report.drivers.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+        {% if report.segments.shown and report.segments.methodology_notes %}<p>{{ _('Segments compared over time:') }}</p><ul>{% for note in report.segments.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+        {% if report.temporal.methodology_notes %}<p>{{ _('Trends over time ({value} across measures):', value=report.temporal.correction or _("no correction stated")) }}</p><ul>{% for note in report.temporal.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
         {% if report.summary.guardrail %}<p class="guardrail">{{ report.summary.guardrail }}</p>{% endif %}
-        <h3 class="audit-heading">Audit trail</h3>
-        <p class="audit-line">Report: {{ report.contract }} · Generated: {{ report.generated_at }}{% if report.audit.analysis_contract %} · Analysis: {{ report.audit.analysis_contract }}{% endif %}{% if report.audit.engine_version %} · Engine: {{ report.audit.engine_version }}{% endif %}{% if report.audit.analyzed_rows is not none %} · Rows analyzed: {{ report.audit.analyzed_rows }}{% if report.audit.truncated %} (truncated){% endif %}{% endif %}{% if report.audit.content_sha256 %}<br>Dataset SHA-256: {{ report.audit.content_sha256 }}{% endif %}</p>
+        <h3 class="audit-heading">{{ _('Audit trail') }}</h3>
+        <p class="audit-line">{{ _('Report: {contract} · Generated: {generated_at}', contract=report.contract, generated_at=report.generated_at) }}{% if report.audit.analysis_contract %} {{ _('· Analysis: {analysis_contract}', analysis_contract=report.audit.analysis_contract) }}{% endif %}{% if report.audit.engine_version %} {{ _('· Engine: {engine_version}', engine_version=report.audit.engine_version) }}{% endif %}{% if report.audit.analyzed_rows is not none %} {{ _('· Rows analyzed: {analyzed_rows}', analyzed_rows=report.audit.analyzed_rows) }}{% if report.audit.truncated %} {{ _('(truncated)') }}{% endif %}{% endif %}{% if report.audit.content_sha256 %}<br>{{ _('Dataset SHA-256: {content_sha256}', content_sha256=report.audit.content_sha256) }}{% endif %}</p>
         {% if plan_note %}<p class="audit-line plan-note">{{ plan_note }}</p>{% endif %}
-        <p class="disclaimer">This report describes patterns in the supplied data. {% if report.ab_test.shown and report.ab_test.results %}Apart from the experiment comparison, where users were assigned at random, it{% elif report.change_effect.shown and report.change_effect.results %}Apart from the estimate of the change, which holds only under the assumptions listed above, it{% else %}It{% endif %} does not establish causation and is not a guarantee of future results. Confirm business definitions and data accuracy before making decisions.</p>
+        <p class="disclaimer">{{ _('This report describes patterns in the supplied data.') }} {% if report.ab_test.shown and report.ab_test.results %}{{ _('Apart from the experiment comparison, where users were assigned at random, it') }}{% elif report.change_effect.shown and report.change_effect.results %}{{ _('Apart from the estimate of the change, which holds only under the assumptions listed above, it') }}{% else %}{{ _('It') }}{% endif %} {{ _('does not establish causation and is not a guarantee of future results. Confirm business definitions and data accuracy before making decisions.') }}</p>
     </section>
 </main>
 </body>

@@ -1,41 +1,42 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang or 'en' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="VibeDash pilot account access.">
-    <title>{{ 'Create a pilot account' if mode == 'register' else ('Recover account' if mode == 'recover' else 'Sign in') }} · Data Prism</title>
+    <meta name="description" content="{{ _('VibeDash pilot account access.') }}">
+    <title>{{ _('{value} · Data Prism', value=_('Create a pilot account') if mode == 'register' else (_('Recover account') if mode == 'recover' else _('Sign in'))) }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='vibedash_auth.css') }}">
 </head>
 <body>
     <main class="auth-shell">
-        <a class="brand" href="{{ url_for('vibedash.index') }}"><span aria-hidden="true">DP</span> Data Prism</a>
+        <a class="brand" href="{{ url_for('vibedash.index') }}"><span aria-hidden="true">{{ _('DP') }}</span> {{ _('Data Prism') }}</a>
+        {% include '_language_switch.html' %}
         <section class="auth-card" aria-labelledby="auth-title">
-            <p class="eyebrow">VibeDash pilot</p>
-            <h1 id="auth-title">{{ 'Create your account' if mode == 'register' else ('Recover your account' if mode == 'recover' else 'Welcome back') }}</h1>
-            <p class="intro">{% if mode == 'recover' %}Use one saved recovery code to set a new password. The complete code set expires after success.{% else %}Use a free pilot account to access your VibeDash analyses from another browser. Free-host storage may reset.{% endif %}</p>
-            {% if error %}<div class="form-error" role="alert">{{ error }}</div>{% endif %}
+            <p class="eyebrow">{{ _('VibeDash pilot') }}</p>
+            <h1 id="auth-title">{{ _('Create your account') if mode == 'register' else (_('Recover your account') if mode == 'recover' else _('Welcome back')) }}</h1>
+            <p class="intro">{% if mode == 'recover' %}{{ _('Use one saved recovery code to set a new password. The complete code set expires after success.') }}{% else %}{{ _('Use a free pilot account to access your VibeDash analyses from another browser. Free-host storage may reset.') }}{% endif %}</p>
+            {% if error %}<div class="form-error" role="alert">{{ _(error) }}</div>{% endif %}
             <form method="post" novalidate>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <label for="email">Email</label>
+                <label for="email">{{ _('Email') }}</label>
                 <input id="email" name="email" type="email" autocomplete="email" required maxlength="254">
                 {% if mode == 'recover' %}
-                    <label for="recovery-code">Recovery code</label>
-                    <input id="recovery-code" name="recovery_code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" pattern="[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){4}" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" required maxlength="24">
-                    <label for="new-password">New password</label>
+                    <label for="recovery-code">{{ _('Recovery code') }}</label>
+                    <input id="recovery-code" name="recovery_code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" pattern="[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){4}" placeholder="{{ _('XXXX-XXXX-XXXX-XXXX-XXXX') }}" required maxlength="24">
+                    <label for="new-password">{{ _('New password') }}</label>
                     <input id="new-password" name="new_password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024">
-                    <label for="new-password-confirmation">Confirm new password</label>
+                    <label for="new-password-confirmation">{{ _('Confirm new password') }}</label>
                     <input id="new-password-confirmation" name="new_password_confirmation" type="password" autocomplete="new-password" required minlength="12" maxlength="1024">
-                    <p class="hint">Use at least 12 characters.</p>
+                    <p class="hint">{{ _('Use at least 12 characters.') }}</p>
                 {% else %}
-                    <label for="password">Password</label>
+                    <label for="password">{{ _('Password') }}</label>
                     <input id="password" name="password" type="password" autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}" required minlength="12" maxlength="1024">
-                    {% if mode == 'register' %}<p class="hint">Use at least 12 characters.</p>{% endif %}
+                    {% if mode == 'register' %}<p class="hint">{{ _('Use at least 12 characters.') }}</p>{% endif %}
                 {% endif %}
-                <button type="submit">{{ 'Create account' if mode == 'register' else ('Reset password' if mode == 'recover' else 'Sign in') }}</button>
+                <button type="submit">{{ _('Create account') if mode == 'register' else (_('Reset password') if mode == 'recover' else _('Sign in')) }}</button>
             </form>
-            <p class="switch">{% if mode == 'register' %}Already have an account? <a href="{{ url_for('vibedash.login') }}">Sign in</a>{% elif mode == 'recover' %}Remembered your password? <a href="{{ url_for('vibedash.login') }}">Sign in</a>{% else %}New to the pilot? <a href="{{ url_for('vibedash.register') }}">Create an account</a><br><a href="{{ url_for('vibedash.recover_account') }}">Use a recovery code</a>{% endif %}</p>
-            <p class="back"><a href="{{ url_for('vibedash.index') }}">← Back to VibeDash</a></p>
+            <p class="switch">{% if mode == 'register' %}{{ _('Already have an account?') }} <a href="{{ url_for('vibedash.login') }}">{{ _('Sign in') }}</a>{% elif mode == 'recover' %}{{ _('Remembered your password?') }} <a href="{{ url_for('vibedash.login') }}">{{ _('Sign in') }}</a>{% else %}{{ _('New to the pilot?') }} <a href="{{ url_for('vibedash.register') }}">{{ _('Create an account') }}</a><br><a href="{{ url_for('vibedash.recover_account') }}">{{ _('Use a recovery code') }}</a>{% endif %}</p>
+            <p class="back"><a href="{{ url_for('vibedash.index') }}">{{ _('← Back to VibeDash') }}</a></p>
         </section>
     </main>
 </body>

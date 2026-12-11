@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from vibedash.audit_report import build_audit_report_context
 from vibedash.decision_brief import build_decision_brief
@@ -213,6 +214,7 @@ class EngineAndProductTests(unittest.TestCase):
         self.assertIn("“Revenue” follows a weekly rhythm: highest on Fridays", headlines[1])
         self.assertEqual(len(revenue["pattern_details"]), 3)
         app = Flask(__name__, template_folder=str(ROOT / "templates"))
+        install_i18n(app)
         with app.test_request_context("/"):
             html = render_template("vibedash_audit_report.html", report=report, report_css="")
         self.assertIn("follows a weekly rhythm", html)
@@ -222,6 +224,7 @@ class EngineAndProductTests(unittest.TestCase):
 
     def test_evidence_page_lists_each_check(self):
         app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(app)
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
         with app.test_request_context("/"):

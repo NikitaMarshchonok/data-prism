@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from src.demo_data import create_saas_growth_demo
 from vibedash.audit_report import build_audit_report_context
@@ -109,6 +110,7 @@ class SegmentTimeIntegrationTests(unittest.TestCase):
         cls.frame = frame
         cls.dashboard = generate_dashboard_data(frame, spec)
         cls.app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(cls.app)
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             cls.app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
 

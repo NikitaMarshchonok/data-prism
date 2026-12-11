@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,7 @@ def _ui_app():
         template_folder=str(ROOT / "templates"),
         static_folder=str(ROOT / "static"),
     )
+    install_i18n(app)
     endpoint_paths = {
         "vibedash.index": "/vibedash/",
         "vibedash.preview": "/vibedash/preview",

@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from scipy import stats
 
@@ -367,6 +368,7 @@ class IntegrationTests(unittest.TestCase):
         spec = parse_prompt_to_viz_spec(cls.prompt, list(frame.columns), dataframe=frame)
         cls.dashboard = generate_dashboard_data(frame, spec, prompt=cls.prompt)
         cls.app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(cls.app)
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             cls.app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
 

@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from src.column_semantics import profile_dataframe_columns
 from src.demo_data import create_saas_growth_demo
@@ -224,6 +225,7 @@ class ReportAndPageTests(unittest.TestCase):
         cls.temporal = generate_dashboard_data(frame, spec)
         cls.cross_sectional = generate_dashboard_data(frame.drop(columns=["Date"]), spec)
         cls.app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(cls.app)
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             cls.app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
 

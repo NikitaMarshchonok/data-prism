@@ -8,6 +8,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from src.analysis_context import build_analysis_context, finding_columns
 from src.column_semantics import profile_dataframe_columns
@@ -230,6 +231,7 @@ class StructuralDependencyTests(unittest.TestCase):
         data = frame().rename(columns={"cnt": "cnt<script>untrusted</script>"})
         insights = EvidenceBasedInsightEngine(data).generate()
         app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[1] / "templates"))
+        install_i18n(app)
         for endpoint in ("analysis_history", "decision_cases", "export", "audit_report", "index"):
             app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
         for template in ("vibedash_evidence.html", "vibedash_preview.html"):

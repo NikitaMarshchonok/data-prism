@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang or 'en' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VibeDash AI - Data Science Assistant</title>
+    <title>{{ _('VibeDash AI - Data Science Assistant') }}</title>
     <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='vibedash.css') }}">
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
@@ -13,13 +13,13 @@
         <!-- Header -->
         <div class="flex justify-between items-center mb-8">
             <div>
-                <h1 class="text-3xl font-bold text-blue-400">🤖 AI Data Science Assistant</h1>
-                <p class="text-gray-300 mt-1">Ask questions about your data and get intelligent analysis</p>
+                <h1 class="text-3xl font-bold text-blue-400">{{ _('🤖 AI Data Science Assistant') }}</h1>
+                <p class="text-gray-300 mt-1">{{ _('Ask questions about your data and get intelligent analysis') }}</p>
             </div>
             <div class="flex space-x-4">
                 <a href="{{ url_for('vibedash.index') }}" 
                    class="px-6 py-2 bg-gray-600 hover:bg-gray-700 text-white font-semibold rounded-lg transition-colors">
-                    ← Back to Upload
+                    {{ _('← Back to Upload') }}
                 </a>
             </div>
         </div>
@@ -32,18 +32,18 @@
                     <div class="bg-gray-800 rounded-lg p-6 h-96 overflow-y-auto" id="chat-messages">
                         <div class="space-y-4">
                             <div class="bg-blue-600 rounded-lg p-3">
-                                <div class="text-sm text-blue-200">AI Assistant</div>
-                                <div class="text-white">Hello! I'm your AI Data Science assistant. Ask me anything about your data:</div>
+                                <div class="text-sm text-blue-200">{{ _('AI Assistant') }}</div>
+                                <div class="text-white">{{ _('Hello! I\'m your AI Data Science assistant. Ask me anything about your data:') }}</div>
                             </div>
                             
                             <div class="bg-gray-700 rounded-lg p-3">
-                                <div class="text-sm text-gray-400">💡 Try asking:</div>
+                                <div class="text-sm text-gray-400">{{ _('💡 Try asking:') }}</div>
                                 <div class="text-sm text-gray-300 mt-1">
-                                    • "What correlations exist in this data?"<br>
-                                    • "Show me trends over time"<br>
-                                    • "Are there any outliers?"<br>
-                                    • "Compare categories"<br>
-                                    • "What's the distribution of values?"
+                                    {{ _('• "What correlations exist in this data?"') }}<br>
+                                    {{ _('• "Show me trends over time"') }}<br>
+                                    {{ _('• "Are there any outliers?"') }}<br>
+                                    {{ _('• "Compare categories"') }}<br>
+                                    {{ _('• "What\'s the distribution of values?"') }}
                                 </div>
                             </div>
                         </div>
@@ -53,11 +53,11 @@
                     <div class="mt-4">
                         <form id="chat-form" class="flex space-x-2">
                             <input type="text" id="question-input" 
-                                   placeholder="Ask about your data..." 
+                                   placeholder="{{ _('Ask about your data...') }}" 
                                    class="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                             <button type="submit" 
                                     class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-colors">
-                                Ask
+                                {{ _('Ask') }}
                             </button>
                         </form>
                     </div>
@@ -66,11 +66,11 @@
                 <!-- Analysis Results -->
                 <div class="lg:col-span-2">
                     <div class="bg-gray-800 rounded-lg p-6">
-                        <h2 class="text-xl font-semibold mb-4 text-blue-300">📊 Analysis Results</h2>
+                        <h2 class="text-xl font-semibold mb-4 text-blue-300">{{ _('📊 Analysis Results') }}</h2>
                         <div id="analysis-results" class="space-y-6">
                             <div class="text-center text-gray-400 py-8">
                                 <div class="text-4xl mb-4">🤖</div>
-                                <div>Ask a question to see AI analysis results</div>
+                                <div>{{ _('Ask a question to see AI analysis results') }}</div>
                             </div>
                         </div>
                     </div>
@@ -80,47 +80,47 @@
 
         <!-- Quick Questions -->
         <div class="max-w-6xl mx-auto mt-8">
-            <h2 class="text-xl font-semibold mb-4 text-blue-300">🚀 Quick Questions</h2>
+            <h2 class="text-xl font-semibold mb-4 text-blue-300">{{ _('🚀 Quick Questions') }}</h2>
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <button onclick="askQuestion('What correlations exist in this data?')" 
                         class="p-4 bg-blue-600 hover:bg-blue-700 rounded-lg text-left transition-colors">
-                    <div class="font-semibold">🔗 Correlations</div>
-                    <div class="text-sm text-blue-200 mt-1">Find relationships between variables</div>
+                    <div class="font-semibold">{{ _('🔗 Correlations') }}</div>
+                    <div class="text-sm text-blue-200 mt-1">{{ _('Find relationships between variables') }}</div>
                 </button>
                 <button onclick="askQuestion('Show me trends over time')" 
                         class="p-4 bg-green-600 hover:bg-green-700 rounded-lg text-left transition-colors">
-                    <div class="font-semibold">📈 Trends</div>
-                    <div class="text-sm text-green-200 mt-1">Analyze time-based patterns</div>
+                    <div class="font-semibold">{{ _('📈 Trends') }}</div>
+                    <div class="text-sm text-green-200 mt-1">{{ _('Analyze time-based patterns') }}</div>
                 </button>
                 <button onclick="askQuestion('Are there any outliers?')" 
                         class="p-4 bg-red-600 hover:bg-red-700 rounded-lg text-left transition-colors">
-                    <div class="font-semibold">🔍 Outliers</div>
-                    <div class="text-sm text-red-200 mt-1">Detect unusual values</div>
+                    <div class="font-semibold">{{ _('🔍 Outliers') }}</div>
+                    <div class="text-sm text-red-200 mt-1">{{ _('Detect unusual values') }}</div>
                 </button>
                 <button onclick="askQuestion('Compare categories')" 
                         class="p-4 bg-purple-600 hover:bg-purple-700 rounded-lg text-left transition-colors">
-                    <div class="font-semibold">⚖️ Comparison</div>
-                    <div class="text-sm text-purple-200 mt-1">Compare different groups</div>
+                    <div class="font-semibold">{{ _('⚖️ Comparison') }}</div>
+                    <div class="text-sm text-purple-200 mt-1">{{ _('Compare different groups') }}</div>
                 </button>
                 <button onclick="askQuestion('Build a prediction model')" 
                         class="p-4 bg-orange-600 hover:bg-orange-700 rounded-lg text-left transition-colors">
-                    <div class="font-semibold">🔮 Predictions</div>
-                    <div class="text-sm text-orange-200 mt-1">ML models and forecasting</div>
+                    <div class="font-semibold">{{ _('🔮 Predictions') }}</div>
+                    <div class="text-sm text-orange-200 mt-1">{{ _('ML models and forecasting') }}</div>
                 </button>
                 <button onclick="askQuestion('Find clusters in the data')" 
                         class="p-4 bg-teal-600 hover:bg-teal-700 rounded-lg text-left transition-colors">
-                    <div class="font-semibold">🎯 Clustering</div>
-                    <div class="text-sm text-teal-200 mt-1">Group similar data points</div>
+                    <div class="font-semibold">{{ _('🎯 Clustering') }}</div>
+                    <div class="text-sm text-teal-200 mt-1">{{ _('Group similar data points') }}</div>
                 </button>
                 <button onclick="askQuestion('Run statistical tests')" 
                         class="p-4 bg-indigo-600 hover:bg-indigo-700 rounded-lg text-left transition-colors">
-                    <div class="font-semibold">📊 Statistics</div>
-                    <div class="text-sm text-indigo-200 mt-1">Significance tests and analysis</div>
+                    <div class="font-semibold">{{ _('📊 Statistics') }}</div>
+                    <div class="text-sm text-indigo-200 mt-1">{{ _('Significance tests and analysis') }}</div>
                 </button>
                 <button onclick="askQuestion('What is the distribution of values?')" 
                         class="p-4 bg-pink-600 hover:bg-pink-700 rounded-lg text-left transition-colors">
-                    <div class="font-semibold">📊 Distribution</div>
-                    <div class="text-sm text-pink-200 mt-1">Analyze data patterns</div>
+                    <div class="font-semibold">{{ _('📊 Distribution') }}</div>
+                    <div class="text-sm text-pink-200 mt-1">{{ _('Analyze data patterns') }}</div>
                 </button>
             </div>
         </div>

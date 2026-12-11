@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 import web_app
 from src.demo_data import create_saas_growth_demo
@@ -170,6 +171,7 @@ class AuditReportContextTests(unittest.TestCase):
 
     def test_template_escapes_untrusted_labels(self):
         app = Flask(__name__, template_folder=str(ROOT / "templates"))
+        install_i18n(app)
         report = build_audit_report_context(
             self.session(self.temporal, filename="<script>alert(1)</script>.csv"),
             prepared_for="<img src=x onerror=alert(1)>",

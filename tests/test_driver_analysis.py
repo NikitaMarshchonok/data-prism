@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from vibedash.audit_manifest import build_audit_manifest
 from vibedash.audit_report import build_audit_report_context
@@ -237,6 +238,7 @@ class ProductIntegrationTests(unittest.TestCase):
         self.assertTrue(report["drivers"]["shown"])
         self.assertTrue(report["drivers"]["measures"][0]["material"])
         app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(app)
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
         with app.test_request_context("/"):
