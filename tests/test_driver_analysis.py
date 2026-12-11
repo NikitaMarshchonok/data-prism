@@ -54,7 +54,16 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(len(monthly), 12)
         self.assertEqual(comparison_windows("month", "2024-01-01", "2024-12-01"), [])
         with self.assertRaises(ValueError):
-            comparison_windows("quarter", "2024-01-01", "2024-12-01")
+            comparison_windows("hour", "2024-01-01", "2024-12-01")
+
+    def test_quarterly_and_yearly_windows(self):
+        quarterly = comparison_windows("quarter", "2022-01-01", "2024-10-01")
+        self.assertEqual(quarterly[0], (pd.Timestamp("2024-10-01"), pd.Timestamp("2024-12-31"),
+                                        pd.Timestamp("2023-10-01"), pd.Timestamp("2023-12-31")))
+        yearly = comparison_windows("year", "1952-01-01", "2007-01-01", step=5)
+        self.assertEqual(yearly[0], (pd.Timestamp("2007-01-01"), pd.Timestamp("2007-12-31"),
+                                     pd.Timestamp("2002-01-01"), pd.Timestamp("2002-12-31")))
+        self.assertEqual(len(yearly), 11)
 
 
 class DecompositionTests(unittest.TestCase):

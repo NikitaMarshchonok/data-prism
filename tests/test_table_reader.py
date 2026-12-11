@@ -96,10 +96,17 @@ class TableReaderTests(unittest.TestCase):
         self.assertEqual(formats, {"value": "decimal comma"})
 
     def test_mostly_text_column_is_never_converted(self):
-        frame = pd.DataFrame({"code": ["1,5", "2,5", "n/a", "unknown", "3,5"]})
+        frame = pd.DataFrame({"code": ["1,5", "n/a", "unknown", "-", "3,5"]})
         converted, formats = convert_text_numbers(frame, comma_delimited=False)
         self.assertEqual(formats, {})
-        self.assertEqual(converted["code"].tolist(), ["1,5", "2,5", "n/a", "unknown", "3,5"])
+        self.assertEqual(converted["code"].tolist(), ["1,5", "n/a", "unknown", "-", "3,5"])
+
+    def test_missing_value_markers_do_not_turn_a_number_column_into_text(self):
+        frame = pd.DataFrame({"code": ["1,5", "2,5", "n/a", "unknown", "3,5"]})
+        converted, formats = convert_text_numbers(frame, comma_delimited=False)
+        self.assertEqual(formats, {"code": "decimal comma"})
+        self.assertEqual(converted["code"].tolist()[:2], [1.5, 2.5])
+        self.assertTrue(np.isnan(converted["code"].iloc[2]) and np.isnan(converted["code"].iloc[3]))
 
     def test_utf16_tab_separated_unicode_text(self):
         text = "Region\tYear\tValue\r\nNorth\t2024\t10\r\nSouth\t2025\t12\r\n"

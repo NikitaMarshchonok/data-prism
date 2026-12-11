@@ -292,6 +292,43 @@
         </section>
         {% endif %}
 
+        {% if dashboard_data.series_forecast %}
+        {% set series = dashboard_data.series_forecast %}
+        <section class="dashboard-section forecast-evaluation series-forecast" aria-labelledby="series-forecast-heading">
+            {% if series.status == 'ok' %}
+            <div class="section-heading"><div><h2 id="series-forecast-heading">Forecast of {{ series.target }}</h2></div><p>{{ series.horizon }} {{ series.resolution }} steps{% if series.horizon_source == 'default' %} (default horizon){% endif %} · checked on {{ series.windows }} past windows</p></div>
+            <p>{{ series.summary }}</p>
+            <div class="kpi-grid">
+                <article class="kpi-card"><div class="kpi-label">Method used</div><strong>{{ series.method }}</strong><small>The most accurate of {{ series.methods | length }} simple methods on the past windows.</small></article>
+                {% if series.naive_mase and series.methods[series.method] is not none %}
+                <article class="kpi-card"><div class="kpi-label">Error against repeating the last value</div><strong>{{ '%.0f'|format(series.methods[series.method] / series.naive_mase * 100) }}%</strong><small>Below 100% means more accurate than the simple rule.</small></article>
+                {% endif %}
+                {% for level, value in series.check.coverage.items() %}
+                <article class="kpi-card"><div class="kpi-label">{{ '%.0f'|format(level|float * 100) }}% interval, past check</div><strong>{{ '%.0f'|format(value * 100) }}%</strong><small>Share of values inside on the last {{ series.horizon }} past periods, forecast as if they were the future.</small></article>
+                {% endfor %}
+            </div>
+            {% set row = series.forecasts[0] %}
+            <article class="table-card"><h3>Forecast with 80% and 95% intervals</h3>
+                <p>The ranges hold for about that share of values if the coming periods behave like the recent ones; a sudden change breaks them.</p>
+                <div class="table-scroll" role="region" aria-label="Forecast" tabindex="0"><table>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Forecast</th><th scope="col">80% range</th><th scope="col">95% range</th></tr></thead>
+                    <tbody>{% for index in range(series.dates | length) %}<tr>
+                        <th scope="row">{{ series.dates[index] }}</th>
+                        <td>{{ '%.2f'|format(row.point[index]) if row.point[index] is not none else '—' }}</td>
+                        <td>{{ '%.2f'|format(row.lower_80[index]) if row.lower_80[index] is not none else 'open' }} – {{ '%.2f'|format(row.upper_80[index]) if row.upper_80[index] is not none else 'open' }}</td>
+                        <td>{{ '%.2f'|format(row.lower_95[index]) if row.lower_95[index] is not none else 'open' }} – {{ '%.2f'|format(row.upper_95[index]) if row.upper_95[index] is not none else 'open' }}</td>
+                    </tr>{% endfor %}</tbody>
+                </table></div>
+            </article>
+            {% for note in series.notes %}<p role="note">{{ note }}</p>{% endfor %}
+            {% else %}
+            <div class="section-heading"><div><h2 id="series-forecast-heading">Forecast</h2></div></div>
+            <p role="note">{{ series.summary }}</p>
+            {% if series.candidates %}<p>Measures that could be forecast: {{ series.candidates | join(', ') }}. Name one in the question.</p>{% endif %}
+            {% endif %}
+        </section>
+        {% endif %}
+
         {% if dashboard_data.prediction %}
         {% set prediction = dashboard_data.prediction %}
         <section class="dashboard-section prediction-v2" aria-labelledby="prediction-heading">

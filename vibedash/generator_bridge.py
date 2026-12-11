@@ -41,7 +41,7 @@ from .data_profile import safe_profile_data
 from .findings import collect_findings
 from .two_level_report import safe_build_two_level_report
 from src.core.domain_pack import safe_apply_domain
-from .panel_forecast_task import safe_run_panel_forecast
+from .panel_forecast_task import safe_run_panel_forecast, safe_run_series_forecast
 from .prediction_task import safe_run_prediction
 from .task_router import safe_route_task
 
@@ -341,6 +341,8 @@ def generate_dashboard_data(
     if route.get("task") == "forecast_panel" and route.get("status") == "routed":
         # Forecasts and predictions run only when the router chose them; the others run on every upload.
         result["panel_forecast"] = safe_run_panel_forecast(filtered_df, result["data_profile"], prompt)
+    if route.get("task") == "forecast_series" and route.get("status") == "routed":
+        result["series_forecast"] = safe_run_series_forecast(filtered_df, result["data_profile"], prompt)
     if route.get("task") == "predict" and route.get("status") == "routed":
         result["prediction"] = safe_run_prediction(filtered_df, result["data_profile"], route, prompt)
     result["findings"] = collect_findings(result, filtered_df)

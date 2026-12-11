@@ -177,6 +177,36 @@ season (for example 28 weeks with a 52-week season): a lag missing in every
 training row reached the tree binning. Such columns are now dropped based on
 the training rows.
 
+## One series in the dashboard
+
+A table with one series ("Forecast passengers for the next 12 months" on monthly totals) goes through
+the same engine with one unit (`vibedash.panel_forecast_task.run_series_forecast`). What changes:
+
+* Only the simple methods compete (naive, seasonal naive, Naive2, Theta): a global model needs many
+  series to learn from.
+* One series gives one error per step and window, so the windows overlap (a new forecast origin every
+  period, up to the horizon plus 48 windows). With 4 windows of 12 months there would be 3 errors per
+  step: too few for any 95% interval (the conformal rank `ceil((n + 1) * 0.95)` needs n ≥ 19).
+* The check stays honest: the intervals for the last window are calibrated only on windows that end
+  before it starts, so no value of the checked window is seen while calibrating.
+* Rows that share a period are added up (orders per day); the report says so.
+* The finding compares the chosen method with repeating the last value (naive MASE ratio).
+
+On the real files of the [real data evaluation](REAL_DATA_EVALUATION.md):
+
+| Series | Method chosen | Error vs naive | 80% / 95% interval on the last window |
+|---|---|---|---|
+| Airline passengers, 12 months | Theta | 37% | 83% / 100% |
+| Daily births, 30 days | Theta | 79% | 87% / 100% |
+| Daily minimum temperature, 30 days | Theta | 85% | 90% / 100% |
+| S&P 500, 6 months | Theta | 99% | 100% / 100% |
+| Dow Jones, 3 months | naive | 100% | 67% / 100% |
+| Sunspots, 12 months | Theta | 95% | 50% / 92% |
+
+Stock prices are close to a random walk, so nothing beats repeating the last value, and the report
+says so. The sunspot check fails for the 80% interval (50% of the last 12 months inside): the 11-year
+solar cycle is not a 12-month season, and the finding shows the failed check instead of hiding it.
+
 ## Not implemented
 
 Probabilistic scores (pinball loss, interval score) and intervals per series;

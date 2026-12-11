@@ -108,6 +108,12 @@ def read_table(
     if max_columns is not None and frame.shape[1] > max_columns:
         raise TableReadError("The table exceeds the column limit.")
     frame.columns = [str(column).strip() for column in frame.columns]
+    frame, totals = drop_total_rows(frame)
+    if totals:
+        result.report["dropped_total_rows"] = totals
+    frame, compact = convert_compact_dates(frame)
+    if compact:
+        result.report["compact_dates"] = compact
     frame, derived = derive_calendar_date(frame)
     result.frame = frame
     if derived:
@@ -258,7 +264,7 @@ def _read_delimited(
         # pandas renames duplicates to ``name.1``; keep the real names so the
         # readiness check can report the duplicate columns.
         frame.columns = header
-    frame, converted = convert_text_numbers(frame, comma_delimited=delimiter == ",")
+    frame, converted, missing = read_numbers(frame, comma_delimited=delimiter == ",")
     warnings: List[str] = []
     if headerless:
         warnings.append(_HEADERLESS_WARNING)
@@ -274,6 +280,7 @@ def _read_delimited(
             "encoding_detection": encoding_reason,
             "delimiter": _delimiter_name(delimiter),
             "number_formats": converted,
+            "missing_markers": missing,
             "header_row": None if headerless else 1,
             "warnings": warnings,
         },
@@ -318,43 +325,113 @@ _DECIMAL_COMMA = re.compile(r"^[+-]?(\d{1,3}([ .\u00a0\u202f']\d{3})+|\d+)(,\d+)
 _THOUSANDS_COMMA = re.compile(r"^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$")
 
 
+# Cell values that mean "no value" in exports (pandas already reads NA, N/A, null, NaN, None and #N/A).
+MISSING_MARKERS = frozenset({
+    "", "-", "--", "—", "–", "?", "??", ".", "..", "...", "na", "n/a", "n.a.", "nan", "null", "none", "nil",
+    "unknown", "missing", "not available", "#n/a", "#na", "#value!", "#div/0!", "#ref!", "#num!", "#null!",
+    "н/д", "нд", "нет данных", "неизвестно",
+})
+_CURRENCY = r"(?:[$€£¥₽₪₴₸₹]|usd|eur|gbp|rub|руб\.?|р\.|ils|nis)"
+_UNIT_PREFIX = re.compile(rf"^(?P<sign>[+-]?)\s*{_CURRENCY}\s*", re.IGNORECASE)
+_UNIT_SUFFIX = re.compile(rf"\s*(?:{_CURRENCY}|%)$", re.IGNORECASE)
+_ACCOUNTING = re.compile(r"^\((?P<body>[^()]+)\)$")
+
+
 def convert_text_numbers(
     frame: pd.DataFrame, *, comma_delimited: bool
 ) -> Tuple[pd.DataFrame, Dict[str, str]]:
-    """Convert text columns such as ``1 200,5`` or ``"1,200.5"`` to numbers.
+    """Convert text columns such as ``1 200,5`` or ``"1,200.5"`` to numbers (see ``read_numbers``)."""
+    frame, converted, _ = read_numbers(frame, comma_delimited=comma_delimited)
+    return frame, converted
 
-    A column is converted only when at least 98% of its filled values fit one
-    format. ``1,234`` alone is ambiguous: in a comma-separated file the comma
-    can only appear inside quotes, which is how US-style exports write
-    thousands, so it is read as 1234 there and as 1.234 everywhere else.
+
+def _strip_units(values: pd.Series) -> Tuple[pd.Series, List[str]]:
+    """Remove currency signs, a trailing %, and accounting brackets for negatives: ``($1,200)`` -> ``-1,200``."""
+    marks: List[str] = []
+    accounting = values.str.match(_ACCOUNTING)
+    if accounting.any():
+        values = values.where(~accounting, "-" + values.str.replace(_ACCOUNTING, r"\g<body>", regex=True))
+        marks.append("accounting negatives")
+    prefixed = values.str.match(_UNIT_PREFIX)
+    suffixed = values.str.contains(_UNIT_SUFFIX)
+    if prefixed.mean() >= 0.5 or suffixed.mean() >= 0.5:
+        percent = values.str.endswith("%")
+        if percent.mean() >= 0.5:
+            marks.append("percent sign")
+        if (prefixed | (suffixed & ~percent)).mean() >= 0.5:
+            marks.append("currency sign")
+        values = values.str.replace(_UNIT_PREFIX, r"\g<sign>", regex=True).str.replace(_UNIT_SUFFIX, "", regex=True)
+        values = values.str.replace(r"^([+-])\s+", r"\1", regex=True).str.strip()
+    return values, marks
+
+
+def read_numbers(
+    frame: pd.DataFrame, *, comma_delimited: bool
+) -> Tuple[pd.DataFrame, Dict[str, str], Dict[str, Dict[str, Any]]]:
+    """Turn text columns that hold numbers into numbers, and say how.
+
+    Handles ``1 200,5`` and ``"1,200.5"``, currency signs (``$1,234``, ``1 234 ₽``), a trailing ``%``
+    (kept in percent units: ``12%`` -> 12), accounting negatives ``(1,200)``, and cells that mean "no
+    value" (``-``, ``?``, ``Unknown``, a blank): those become missing and are counted, so a number
+    column with a few dashes is no longer read as text.  A column is converted only when at least 98%
+    of its other filled values fit one format.  ``1,234`` alone is ambiguous: in a comma-separated
+    file the comma can only appear inside quotes, which is how US-style exports write thousands, so
+    it is read as 1234 there and as 1.234 everywhere else.  Digits with leading zeros (postcodes,
+    codes) stay text.
+
+    Returns the frame, ``{column: format}`` and ``{column: {"markers": [...], "cells": n}}``.
     """
     converted: Dict[str, str] = {}
+    missing: Dict[str, Dict[str, Any]] = {}
     for column in frame.columns:
         series = frame[column]
         if not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
             continue
-        values = series.dropna().astype(str).str.strip()
-        values = values[values != ""]
-        if len(values) < 2 or not values.str.contains(",", regex=False).any():
-            continue
-        decimal_share = values.str.fullmatch(_DECIMAL_COMMA).mean()
-        thousands_share = values.str.fullmatch(_THOUSANDS_COMMA).mean()
-        decimal = decimal_share >= NUMERIC_SHARE
-        thousands = thousands_share >= NUMERIC_SHARE
-        if not (decimal or thousands):
-            continue
         text = series.astype("string").str.strip()
-        if thousands and (comma_delimited or not decimal):
-            cleaned = text.str.replace(",", "", regex=False)
-            converted[str(column)] = "thousands comma"
+        filled = text.dropna()
+        if filled.empty:
+            continue
+        marker = filled.str.lower().isin(MISSING_MARKERS)
+        values = filled[~marker]
+        if len(values) < 2 or len(values) < marker.sum() or not values.str.contains(r"\d", regex=True).all():
+            continue
+        if values.str.fullmatch(r"0\d+").mean() > 0.05:
+            continue  # codes with leading zeros
+        values, marks = _strip_units(values)
+        style = None
+        if values.str.contains(",", regex=False).any():
+            decimal = values.str.fullmatch(_DECIMAL_COMMA).mean() >= NUMERIC_SHARE
+            thousands = values.str.fullmatch(_THOUSANDS_COMMA).mean() >= NUMERIC_SHARE
+            if thousands and (comma_delimited or not decimal):
+                style, cleaned = "thousands comma", values.str.replace(",", "", regex=False)
+            elif decimal:
+                style = "decimal comma"
+                cleaned = values.str.replace(r"[ .\u00a0\u202f']", "", regex=True).str.replace(",", ".", regex=False)
         else:
-            cleaned = (
-                text.str.replace(r"[ .\u00a0\u202f']", "", regex=True)
-                .str.replace(",", ".", regex=False)
-            )
-            converted[str(column)] = "decimal comma"
-        frame[column] = pd.to_numeric(cleaned, errors="coerce").astype("float64")
-    return frame, converted
+            spaced = values.str.replace(r"(?<=\d)[\u00a0\u202f ](?=\d{3}\b)", "", regex=True)
+            if pd.to_numeric(spaced, errors="coerce").notna().mean() >= NUMERIC_SHARE:
+                style, cleaned = "plain", spaced
+        if style is None:
+            continue
+        numbers = pd.to_numeric(cleaned, errors="coerce")
+        if numbers.notna().mean() < NUMERIC_SHARE:
+            continue
+        result = pd.Series(np.nan, index=series.index, dtype="float64")
+        result.loc[numbers.index] = numbers.astype("float64")
+        frame[column] = result
+        label = ", ".join(([] if style == "plain" else [style]) + marks)
+        if label:
+            converted[str(column)] = label
+        unreadable = filled.loc[numbers.index[numbers.isna()]]
+        if marker.any() or len(unreadable):
+            found = filled[marker]
+            missing[str(column)] = {
+                "markers": sorted({value if value else "(blank)" for value in found.tolist()})[:5],
+                "cells": int(marker.sum()),
+                "unreadable": sorted(set(unreadable.tolist()))[:5],
+                "unreadable_cells": int(len(unreadable)),
+            }
+    return frame, converted, missing
 
 
 # ----------------------------------------------------------------- workbooks
@@ -392,7 +469,7 @@ def _read_workbook(data: bytes, *, nrows: Optional[int]) -> TableRead:
     if nrows is not None:
         frame = frame.head(nrows)
     frame = frame.infer_objects()
-    frame, converted = convert_text_numbers(frame, comma_delimited=False)
+    frame, converted, missing = read_numbers(frame, comma_delimited=False)
     warnings = []
     others = [name for name in sheets if name != sheet_name]
     if others:
@@ -415,6 +492,7 @@ def _read_workbook(data: bytes, *, nrows: Optional[int]) -> TableRead:
             "sheet_count": len(sheets),
             "header_row": None if headerless else sheet_header_row,
             "number_formats": converted,
+            "missing_markers": missing,
             "warnings": warnings,
         },
     )
@@ -558,6 +636,77 @@ def derive_calendar_date(frame: pd.DataFrame) -> Tuple[pd.DataFrame, Optional[Di
     return frame, {"column": name, "from": [str(parts[part]) for part in used]}
 
 
+# ------------------------------------------------------- totals and dates
+
+_TOTAL_LABEL = re.compile(r"^\s*(?:grand\s+)?(?:total|totals|sum|subtotal|итого|всего|сумма|итог|סה\"?כ)\s*:?\s*$",
+                          re.IGNORECASE)
+TOTAL_SCAN_ROWS = 3
+
+
+def drop_total_rows(frame: pd.DataFrame) -> Tuple[pd.DataFrame, List[Dict[str, Any]]]:
+    """Remove "Total" / "Итого" rows at the bottom of an exported report.
+
+    A totals row counted as one more record doubles every sum and distorts every mean.  A row is
+    dropped only when it is among the last three, a text cell says total, and its number in at least
+    one column equals the sum of the rows above (within 0.5%), or its other text cells are empty.
+    """
+    if len(frame) < 4:
+        return frame, []
+    numbers = [column for column in frame.columns if pd.api.types.is_numeric_dtype(frame[column])
+               and not pd.api.types.is_bool_dtype(frame[column])]
+    texts = [column for column in frame.columns if column not in numbers]
+    if not numbers or not texts:
+        return frame, []
+    dropped: List[Dict[str, Any]] = []
+    for position in range(len(frame) - 1, max(-1, len(frame) - 1 - TOTAL_SCAN_ROWS), -1):
+        row = frame.iloc[position]
+        labels = [column for column in texts if isinstance(row[column], str) and _TOTAL_LABEL.match(row[column])]
+        if not labels:
+            continue
+        above = frame.iloc[:position]
+        sums = [column for column in numbers if pd.notna(row[column]) and above[column].notna().any()
+                and math.isclose(float(row[column]), float(above[column].sum()), rel_tol=0.005, abs_tol=1e-9)]
+        others_empty = all(pd.isna(row[column]) or not str(row[column]).strip()
+                           for column in texts if column not in labels)
+        if sums or others_empty:
+            dropped.append({"row": int(position) + 2, "label": str(row[labels[0]]).strip()[:40],
+                            "matches_sum_of": [str(column) for column in sums[:5]]})
+    if not dropped:
+        return frame, []
+    keep = np.ones(len(frame), dtype=bool)
+    for item in dropped:
+        keep[item["row"] - 2] = False
+    return frame.loc[keep].reset_index(drop=True), dropped
+
+
+def convert_compact_dates(frame: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
+    """Read whole numbers such as 20250131 as dates in a column whose name says date.
+
+    Databases and banking exports often store dates as YYYYMMDD numbers; read as numbers they become a
+    meaningless measure in the tens of millions.  Every value must be a valid calendar date from 1800
+    to 2100, so an ordinary eight-digit id is never touched.
+    """
+    converted: List[str] = []
+    for column in frame.columns:
+        series = frame[column]
+        terms = _name_terms(column)
+        if not terms & {"date", "dt", "day", "дата", "period", "период", "yyyymmdd"}:
+            continue
+        numbers = pd.to_numeric(series, errors="coerce") if not pd.api.types.is_bool_dtype(series) else None
+        if numbers is None or numbers.notna().sum() < 2 or numbers.notna().mean() < 0.95:
+            continue
+        filled = numbers.dropna()
+        if not ((filled % 1) == 0).all() or not filled.between(18000101, 21001231).all():
+            continue
+        dates = pd.to_datetime(numbers.astype("Int64").astype("string"), format="%Y%m%d", errors="coerce")
+        if dates[numbers.notna()].isna().any():
+            continue
+        frame = frame.copy()
+        frame[column] = dates
+        converted.append(str(column))
+    return frame, converted
+
+
 # ------------------------------------------------------------------ checks
 
 
@@ -607,6 +756,26 @@ def describe_read(report: Dict[str, Any]) -> str:
         if columns:
             noun = "decimal commas" if style == "decimal comma" else "thousands separators"
             text += f" Numbers with {noun} were converted in {len(columns)} column(s): {', '.join(columns[:5])}."
+    marked = report.get("missing_markers") or {}
+    if marked:
+        cells = sum(int(item.get("cells") or 0) for item in marked.values())
+        markers = sorted({marker for item in marked.values() for marker in item.get("markers") or []})
+        if cells:
+            text += (f" {cells} cell(s) such as {', '.join(f'“{marker}”' for marker in markers[:4])} in "
+                     f"{len(marked)} number column(s) were read as missing values.")
+        unreadable = {name: item for name, item in marked.items() if item.get("unreadable_cells")}
+        for name, item in list(unreadable.items())[:3]:
+            text += (f" In “{name}”, {item['unreadable_cells']} value(s) that are not numbers "
+                     f"({', '.join(item['unreadable'][:3])}) were left empty.")
+    units = [name for name, value in formats.items() if "currency" in value or "percent" in value]
+    if units:
+        text += f" Currency or percent signs were removed in: {', '.join(units[:5])}."
+    totals = report.get("dropped_total_rows") or []
+    for item in totals[:2]:
+        text += f" Row {item['row']} (“{item['label']}”) is a totals row and was left out."
+    compact = report.get("compact_dates") or []
+    if compact:
+        text += f" Numbers such as 20250131 were read as dates in: {', '.join(compact[:5])}."
     derived = report.get("derived_date")
     if derived:
         text += f" A “{derived['column']}” column was built from {' + '.join(derived['from'])}."

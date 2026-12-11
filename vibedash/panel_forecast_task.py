@@ -36,6 +36,11 @@ STEP_DAYS = {"minute": 1 / 1440, "hourly": 1 / 24, "daily": 1.0, "weekly": 7.0, 
 MAX_UNITS = 1000
 MAX_ROWS = 100_000  # training windows of the global model in the dashboard
 WINDOWS = (4, 3, 2)
+#: One series: overlapping windows (stride 1).  The check calibrates on the windows that end before the
+#: last one starts: at least 4 for the 80% interval, 19 or more for the 95% one (ceil((n + 1) * 0.95) <= n).
+SINGLE_CALIBRATION = 48
+MIN_SINGLE_CALIBRATION = 4
+SINGLE_UNIT = "__series__"
 
 _NUMBERS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
@@ -134,19 +139,62 @@ def run_panel_forecast(frame: pd.DataFrame, profile: Mapping[str, Any], question
     if time.get("kind") != "date" or not entity.get("column") or time.get("resolution") not in SEASONS:
         return _report("not_applicable", "Forecasting many series needs calendar dates in regular steps and a "
                        "column that names each series (store, product, sensor).")
-    unit, time_column, resolution = str(entity["column"]), str(time["column"]), str(time["resolution"])
+    return _forecast(frame, profile, question, unit=str(entity["column"]), horizon=horizon, measure=measure,
+                     seed=seed, methods=methods)
+
+
+def run_series_forecast(frame: pd.DataFrame, profile: Mapping[str, Any], question: str = "", *,
+                        horizon: Optional[int] = None, measure: Optional[str] = None) -> Dict[str, Any]:
+    """Forecast one series (the whole table over time) with intervals, or say what is missing.
+
+    The same engine as the panel forecast with one unit: the simple methods compete on overlapping
+    rolling windows (one series has too few errors otherwise), the most accurate one is used, and the
+    conformal intervals are checked on the last window.  Rows that share a period are added up.
+    """
+    time = profile.get("time") or {}
+    if time.get("kind") != "date" or time.get("resolution") not in SEASONS:
+        return _report("not_applicable", "A forecast needs calendar dates in regular steps (days, weeks, months).")
+    return _forecast(frame, profile, question, unit=None, horizon=horizon, measure=measure, seed=0,
+                     methods=BASELINES)
+
+
+def _single_windows(length: int, steps: int, season: int) -> Optional[Tuple[int, int]]:
+    """(windows, scoring period) for one series: overlapping windows, two seasons of history when possible.
+
+    Windows that end before the last one starts calibrate the check: at least 4 (the 80% interval
+    can be checked), up to ``SINGLE_CALIBRATION`` (enough for the 95% one).
+    """
+    for period in ((season, 1) if season > 1 else (1,)):
+        history = max(2 * period, period + 2, 8)
+        windows = min(steps + SINGLE_CALIBRATION, length - steps - history + 1)
+        if windows - steps >= MIN_SINGLE_CALIBRATION:
+            return windows, period
+    return None
+
+
+def _forecast(frame: pd.DataFrame, profile: Mapping[str, Any], question: str, *, unit: Optional[str],
+              horizon: Optional[int], measure: Optional[str], seed: int, methods: Sequence[str]) -> Dict[str, Any]:
+    time = profile.get("time") or {}
+    time_column, resolution = str(time["column"]), str(time["resolution"])
+    single = unit is None
+    skip = (time_column,) if single else (unit, time_column)
     if measure is None:
-        measure, candidates, measure_source = _measure(frame, profile, question, (unit, time_column))
+        measure, candidates, measure_source = _measure(frame, profile, question, skip)
         if measure is None:
             return _report("needs_target", "Which measure should be forecast? The question does not name one of "
                            "the measures.", candidates=candidates, unit_column=unit, time_column=time_column)
     else:
         measure_source = "explicit"
-    grid, series, dropped = _series(frame, unit, time_column, measure)
+    if single:
+        frame = frame.assign(**{SINGLE_UNIT: "all"})
+    grid, series, dropped = _series(frame, SINGLE_UNIT if single else unit, time_column, measure)
     if len(series) > MAX_UNITS:
         return _report("insufficient_data", f"{len(series)} series: the dashboard forecasts at most {MAX_UNITS}; "
                        "use the Python workflow for larger panels.", target=measure)
-    if len(series) < 2:
+    if single and not series:
+        return _report("insufficient_data", f"'{measure}' has missing periods in '{time_column}': a forecast needs "
+                       "one value for every period.", target=measure)
+    if not single and len(series) < 2:
         return _report("insufficient_data", "Fewer than two complete series end at the last period.", target=measure,
                        dropped={key: len(value) for key, value in dropped.items()})
     asked = parse_horizon(question, resolution) if horizon is None else (int(horizon), "explicit")
@@ -155,18 +203,24 @@ def run_panel_forecast(frame: pd.DataFrame, profile: Mapping[str, Any], question
         horizon_source = "explicit"
     season = SEASONS[resolution]
     shortest = min(values.size for values in series.values())
-    windows = next((count for count in WINDOWS if shortest - count * steps >= max(min(season, 7) + 2, 8)), None)
+    if single:
+        fit = _single_windows(shortest, steps, season)
+        windows, period, stride = (fit[0], fit[1], 1) if fit else (None, 1, 1)
+    else:
+        windows = next((count for count in WINDOWS if shortest - count * steps >= max(min(season, 7) + 2, 8)), None)
+        period = season if windows and shortest - windows * steps >= 2 * season and season > 1 else 1
+        stride = steps
     if windows is None:
         longest = max(1, (shortest - 8) // 2)
-        return _report("insufficient_data", f"The shortest series has {shortest} {resolution} periods: too short to "
+        what = "The series" if single else "The shortest series"
+        return _report("insufficient_data", f"{what} has {shortest} {resolution} periods: too short to "
                        f"check a {steps}-step forecast on past windows. The longest horizon that fits is about "
                        f"{longest} steps.", target=measure, horizon=steps, longest_horizon=longest)
-    period = season if shortest - windows * steps >= 2 * season and season > 1 else 1
     chosen = tuple(method for method in methods if not (method == "seasonal_naive" and period == 1))
     names = sorted(series)
     result = forecast_panel_with_intervals([series[name] for name in names], horizon=steps, period=period,
                                            model_period=season, windows=windows, methods=chosen, seed=seed,
-                                           max_rows=MAX_ROWS)
+                                           max_rows=MAX_ROWS, stride=stride)
     dates = _future_dates(grid, steps, STEP_DAYS[resolution])
     forecasts = []
     for index, name in enumerate(names):
@@ -182,19 +236,27 @@ def run_panel_forecast(frame: pd.DataFrame, profile: Mapping[str, Any], question
         coverage += ("; " if coverage else "") + ", ".join(
             f"the {level:.0%} interval could not be checked (too few past errors)" for level in check["unchecked_levels"])
     method_name = "the global model" if result["method"] == "global_gbm" else f"the simple method {result['method']}"
-    summary = (f"{measure} for {len(names)} {unit} series, {steps} {resolution} steps ahead with {method_name} "
-               f"({result['method_reason']}). On the last {steps} past periods, forecast as if they were the future, "
+    whose = f"{measure}" if single else f"{measure} for {len(names)} {unit} series"
+    reason = result["method_reason"] if not single else (
+        f"the most accurate simple method on {windows} past windows")
+    summary = (f"{whose}, {steps} {resolution} steps ahead with {method_name} "
+               f"({reason}). On the last {steps} past periods, forecast as if they were the future, "
                f"{coverage}.")
     notes = list(result["notes"])
-    if any(dropped.values()):
+    rows_per_period = float(time.get("rows_per_period") or 1.0)
+    if single and rows_per_period > 1.0:
+        notes.append(f"About {rows_per_period:.1f} rows share each period: their {measure} values are added up.")
+    if not single and any(dropped.values()):
         notes.append(f"Left out: {len(dropped['missing_periods'])} series with missing periods, "
                      f"{len(dropped['ended_early'])} that stop before {dates and grid[-1].date()}.")
     if period == 1 and season > 1:
         notes.append(f"Less than two seasons ({season} steps) of history: errors are scaled without the season.")
+    naive = result["methods"].get("naive")
     return _report(
-        "ok", summary, target=measure, target_source=measure_source, unit_column=unit, time_column=time_column,
+        "ok", summary, mode="series" if single else "panel", naive_mase=naive,
+        target=measure, target_source=measure_source, unit_column=unit, time_column=time_column,
         resolution=resolution, horizon=steps, horizon_source=horizon_source, horizon_words=asked[1] if asked else None,
-        season=season, scoring_period=period, windows=windows, units=len(names), dates=dates,
+        season=season, scoring_period=period, windows=windows, window_stride=stride, units=len(names), dates=dates,
         last_observed=grid[-1].isoformat(), method=result["method"], method_reason=result["method_reason"],
         best_baseline=result["best_baseline"], comparisons=result["comparisons"], methods=result["methods"],
         levels=result["levels"],
@@ -202,6 +264,14 @@ def run_panel_forecast(frame: pd.DataFrame, profile: Mapping[str, Any], question
         check=check, forecasts=forecasts,
         dropped={key: len(value) for key, value in dropped.items()}, notes=notes,
     )
+
+
+def safe_run_series_forecast(frame: pd.DataFrame, profile: Mapping[str, Any], question: str = "", **options: Any) -> Dict[str, Any]:
+    """``run_series_forecast`` for the dashboard: a failure gives an error report, not a broken upload."""
+    try:
+        return run_series_forecast(frame, profile, question, **options)
+    except Exception as error:  # noqa: BLE001 - the dashboard must still render
+        return _report("error", f"The forecast failed: {type(error).__name__}: {error}", mode="series")
 
 
 def safe_run_panel_forecast(frame: pd.DataFrame, profile: Mapping[str, Any], question: str = "", **options: Any) -> Dict[str, Any]:

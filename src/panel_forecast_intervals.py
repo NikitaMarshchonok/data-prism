@@ -109,18 +109,30 @@ def forecast_panel_with_intervals(
     nonnegative: Optional[bool] = None,
     seed: int = 0,
     max_rows: Optional[int] = None,
+    stride: Optional[int] = None,
 ) -> Dict[str, object]:
-    """Choose a method on rolling windows, check it on the last one, and forecast every series with intervals."""
+    """Choose a method on rolling windows, check it on the last one, and forecast every series with intervals.
+
+    ``stride`` is the distance between window origins (default: ``horizon``, windows that do not overlap).
+    One series gives only one error per step and window, so a single series uses overlapping windows
+    (stride 1) to collect enough errors for a 95% interval.  The check then calibrates only on windows
+    that end before the last window starts, so the last window stays unseen.
+    """
     series = [np.asarray(values, dtype=float) for values in panel]
-    if not series or horizon < 1 or windows < 2:
-        raise ValueError("need series, a positive horizon and at least two windows")
+    stride = int(horizon if stride is None else stride)
+    if not series or horizon < 1 or windows < 2 or not 1 <= stride <= horizon:
+        raise ValueError("need series, a positive horizon, at least two windows and a stride from 1 to the horizon")
     if any(not np.all(np.isfinite(values)) for values in series):
         raise ValueError("series must be finite")
     if any(not 0.5 <= level < 1 for level in levels):
         raise ValueError("levels must be between 0.5 and 1")
     shortest = min(values.size for values in series)
-    if shortest - windows * horizon < max(period + 2, 8):
+    if shortest - (windows - 1) * stride - horizon < max(period + 2, 8):
         raise ValueError("series are too short for these windows")
+    # Windows that end before the last window starts: the check calibrates on these only.
+    calibration = [index for index in range(windows) if (windows - 1 - index) * stride >= horizon]
+    if len(calibration) < 1:
+        raise ValueError("too few windows before the last one to check the intervals")
     model_period = int(model_period or period)
     if nonnegative is None:
         nonnegative = all(float(values.min()) >= 0 for values in series)
@@ -130,7 +142,7 @@ def forecast_panel_with_intervals(
     # 1. Forecast each window from the history before it.
     per_window: List[Dict[str, Dict[str, np.ndarray]]] = []
     for back in range(windows, 0, -1):
-        end = [values.size - (back - 1) * horizon for values in series]
+        end = [values.size - (back - 1) * stride for values in series]
         train = [values[: stop - horizon] for values, stop in zip(series, end)]
         test = np.vstack([values[stop - horizon: stop] for values, stop in zip(series, end)])
         scales = np.array([series_scale(history, period) for history in train])
@@ -159,7 +171,6 @@ def forecast_panel_with_intervals(
         return {level: conformal_quantiles(scores, level) for level in levels}
 
     # 2. The check: choose and calibrate without the last window, then score it as if it were the future.
-    calibration = list(range(windows - 1))
     check_method, _, check_best, _ = choose(calibration)
     check_quantiles = quantiles(check_method, calibration)
     last = per_window[-1][check_method]["scaled_errors"]

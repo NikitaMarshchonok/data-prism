@@ -189,6 +189,18 @@ PASSPORTS: Tuple[Passport, ...] = (
         availability="workflow", report_key="forecast",
     ),
     Passport(
+        name="series_forecast", title="Forecast of one series with intervals", task="forecast_series",
+        data_shapes=("time_series",),
+        questions=("How many passengers will we have in the next 12 months?",),
+        minimum_data="one series of equal calendar steps, long enough for the horizon plus at least four past windows",
+        reference="repeating the last value (naive); the best of naive, seasonal naive, Naive2 and Theta is used",
+        checks=("overlapping rolling-origin windows", "conformal intervals checked on the last past window, "
+                "calibrated only on windows that end before it"),
+        entry_point="vibedash.panel_forecast_task:run_series_forecast",
+        adapter="src.core.adapters:series_interval_forecast_findings",
+        availability="dashboard", report_key="series_forecast",
+    ),
+    Passport(
         name="panel_forecast", title="Forecast of many series with one global model", task="forecast_panel",
         data_shapes=("panel",),
         questions=("What will each store sell in the next 13 weeks?",),

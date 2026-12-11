@@ -52,6 +52,9 @@ _YEARLY_HARMONICS = 3
 
 def series_windows(dataframe: pd.DataFrame, time_column: Any) -> Optional[Dict[str, Any]]:
     """Return the window design for a dated table, or ``None`` if the history is too short."""
+    records = record_windows(dataframe, time_column)
+    if records is not None:
+        return records
     times = _times(dataframe[time_column])
     if times is None:
         return None
@@ -100,6 +103,72 @@ def series_windows(dataframe: pd.DataFrame, time_column: Any) -> Optional[Dict[s
         "nuisance": matrix,
         "patterns": patterns,
     }
+
+
+MIN_RECORDS_PER_YEAR = 10
+
+
+def record_windows(dataframe: pd.DataFrame, time_column: Any) -> Optional[Dict[str, Any]]:
+    """Window design for records that carry a year: planets by discovery year, films by release year.
+
+    Such rows are not one series: each year holds many separate records.  Rows are compared within the
+    same year (one fixed effect per year absorbs everything that changes between years) and uncertainty
+    is clustered by year.  Used only when a typical year holds at least ``MIN_RECORDS_PER_YEAR`` rows and
+    no text column repeats the same units every year (that is a panel, handled by entity clustering).
+    """
+    years = _years(dataframe[time_column])
+    if years is None:
+        return None
+    present = years.notna().to_numpy()
+    if present.sum() < 0.9 * len(dataframe):
+        return None
+    counts = years[present].value_counts()
+    usable = counts[counts >= MIN_POINTS_PER_WINDOW]
+    covered = float(usable.sum()) / float(present.sum())
+    if len(usable) < MIN_WINDOWS or covered < MIN_COVERED_SHARE or float(counts.median()) < MIN_RECORDS_PER_YEAR:
+        return None
+    for column in dataframe.columns:
+        values = dataframe[column]
+        if column == time_column or pd.api.types.is_numeric_dtype(values) or values.nunique() < 2:
+            continue
+        pairs = pd.DataFrame({"unit": values, "year": years}).dropna()
+        once = float((~pairs.duplicated(["unit", "year"], keep=False)).mean()) if len(pairs) else 0.0
+        spread = float(pairs.groupby("unit")["year"].nunique().mean() / max(1, pairs["year"].nunique()))
+        if once >= 0.9 and spread >= 0.5:
+            return None  # the same units every year: a panel, not separate records
+    codes, uniques = pd.factorize(years[present], sort=True)
+    full = np.full(len(dataframe), -1, dtype=np.int64)
+    full[present] = codes
+    return {
+        "codes": pd.Series(full, index=dataframe.index),
+        # Every row is its own point: records of one year are not "side by side on the same date".
+        "points": pd.Series(np.arange(len(dataframe)), index=dataframe.index),
+        "time_column": str(time_column),
+        "resolution": "yearly records",
+        "grain": "year",
+        "windows": int(len(uniques)),
+        "usable_windows": int(len(usable)),
+        "median_points_per_window": float(usable.median()),
+        "rows_without_time": int((~present).sum()),
+        "nuisance": pd.DataFrame(np.zeros((len(dataframe), 0)), index=dataframe.index),
+        "patterns": [],
+    }
+
+
+def _years(raw: pd.Series) -> Optional[pd.Series]:
+    """Calendar years of a column of whole-number years or of dates a year or more apart, else None."""
+    if pd.api.types.is_numeric_dtype(raw) and not pd.api.types.is_bool_dtype(raw):
+        numbers = pd.to_numeric(raw, errors="coerce")
+        filled = numbers.dropna()
+        if filled.empty or not ((filled % 1) == 0).all() or not filled.between(1800, 2100).all():
+            return None
+        return numbers
+    times = _times(raw)
+    if times is None or times.notna().sum() < 2:
+        return None
+    if series_shortfall(pd.DataFrame({"t": raw}), "t") != "coarse":
+        return None
+    return times.dt.year.astype("float").where(times.notna())
 
 
 def series_shortfall(dataframe: pd.DataFrame, time_column: Any) -> str:

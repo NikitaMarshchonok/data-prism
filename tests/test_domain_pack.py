@@ -135,7 +135,10 @@ class QuestionTest(unittest.TestCase):
             _, profile, domain = _read(case)
             route = route_task(profile, case.prompt, domain=domain)
             self.assertEqual((route["task"], route["status"], route["target"]), ("predict", "routed", "churned"))
-            self.assertIsNone(route_task(profile, case.prompt)["target"])  # without the pack the word is unknown
+            # Without the pack only the English verb finds the column, by its stem (churn -> churned);
+            # the Russian word for leaving is known only to the pack.
+            expected = "churned" if "churn" in case.prompt.lower() else None
+            self.assertEqual(route_task(profile, case.prompt)["target"], expected)
 
     def test_ahead_on_a_measure_is_not_a_forecast_horizon(self):
         shop = next(case for case in PACK_CASES if case.name == "ru_shop_days")

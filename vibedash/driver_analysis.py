@@ -33,6 +33,8 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
+from src.change_effect import as_times
+
 from src.column_semantics import columns_for_role, profile_dataframe_columns
 from src.statistical_primitives import benjamini_hochberg
 
@@ -61,6 +63,8 @@ _WINDOWS = {
     "day": {"label": "the last 7 days against the 7 days before", "kind": "previous"},
     "week": {"label": "the last 4 complete weeks against the 4 weeks before", "kind": "previous"},
     "month": {"label": "the last complete month against the same month a year earlier", "kind": "year_over_year"},
+    "quarter": {"label": "the last complete quarter against the same quarter a year earlier", "kind": "year_over_year"},
+    "year": {"label": "the last year against the previous one", "kind": "previous"},
 }
 
 
@@ -68,14 +72,25 @@ _WINDOWS = {
 # Windows
 # --------------------------------------------------------------------------
 
-def comparison_windows(grain: str, first_period: str, last_period: str) -> list[tuple[pd.Timestamp, pd.Timestamp, pd.Timestamp, pd.Timestamp]]:
+def comparison_windows(grain: str, first_period: str, last_period: str, step: int = 1) -> list[tuple[pd.Timestamp, pd.Timestamp, pd.Timestamp, pd.Timestamp]]:
     """Return (current_start, current_end, base_start, base_end) pairs, latest first.
 
     Ends are inclusive calendar days.  Only pairs fully inside the analyzed
     complete periods are returned; the first is the comparison reported.
+    ``step`` is the number of years between yearly observations (5 for 1952, 1957, ...).
     """
     first, last = pd.Timestamp(first_period), pd.Timestamp(last_period)
     pairs = []
+    if grain in {"quarter", "year"}:
+        months, back = (3, pd.DateOffset(years=1)) if grain == "quarter" else (12, pd.DateOffset(years=max(1, step)))
+        move = pd.DateOffset(months=3) if grain == "quarter" else back
+        current = last
+        while current - back >= first:
+            base = current - back
+            pairs.append((current, current + pd.DateOffset(months=months) - pd.Timedelta(days=1),
+                          base, base + pd.DateOffset(months=months) - pd.Timedelta(days=1)))
+            current = current - move
+        return pairs
     if grain == "month":
         current = last
         while True:
@@ -281,7 +296,7 @@ class DriverAnalysisEngine:
         column_lookup = {str(column): column for column in self.df.columns}
         if time_column not in column_lookup:
             return self._status("not_applicable", "The time column is not available.")
-        times = pd.to_datetime(self.df[column_lookup[time_column]], errors="coerce")
+        times = as_times(self.df[column_lookup[time_column]])
         if getattr(times.dt, "tz", None) is not None:
             times = times.dt.tz_convert("UTC").dt.tz_localize(None)
         dimensions = self._dimensions(time_column)
@@ -354,7 +369,8 @@ class DriverAnalysisEngine:
         grain = str(item.get("grain"))
         if grain not in _WINDOWS:
             raise ValueError(f"Unsupported grain {grain}")
-        pairs = comparison_windows(grain, str(item.get("first_period")), str(item.get("last_period")))
+        pairs = comparison_windows(grain, str(item.get("first_period")), str(item.get("last_period")),
+                                   int(item.get("period_step") or 1))
         if not pairs:
             return {"skip_reason": "too_short", "message": "Not enough history for two comparable windows."}
         summed = item.get("unit") in SUMMED_UNITS
