@@ -17,6 +17,10 @@ Every plain text is checked before it is shown (:func:`plain_problems`):
 * no words of certainty ("proves", "definitely");
 * the direction matches the verdict, and "no reliable difference" is said so.
 
+The plain level is written in English or Russian (``language``); the Russian texts and word lists
+are in :mod:`vibedash.two_level_report_ru` and pass the same checks.  The expert level is the same
+in both languages.
+
 A plain text that fails a check is not shown; the engine's own sentence is
 shown instead and marked as technical.  The same checks are the gate for any
 future rewriter (a language model included): it may change words, never facts.
@@ -31,7 +35,10 @@ from src.core.catalog import PASSPORTS
 from src.core.contract import CLAIMS, Effect, Finding
 from src.core.domain_pack import directions as _directions
 
+from . import two_level_report_ru as _ru
+
 REPORT_CONTRACT = "two-level-report-v1"
+LANGUAGES = ("en", "ru")
 MAX_ANSWER = 3
 MAX_HIGHLIGHTS = 4
 MAX_NAME_LENGTH = 60
@@ -50,7 +57,9 @@ CERTAINTY = {
 NOT_ANSWERED = ("Not answered", "There is no result to rely on here.")
 
 
-def _certainty(finding: Finding) -> Tuple[str, str]:
+def _certainty(finding: Finding, language: str = "en") -> Tuple[str, str]:
+    if language == "ru":
+        return _ru.CERTAINTY[finding.evidence] if finding.status == "answered" else _ru.NOT_ANSWERED
     return CERTAINTY[finding.evidence] if finding.status == "answered" else NOT_ANSWERED
 
 # What each task is about, as a plain noun phrase and as items for "we also checked ...".
@@ -125,9 +134,9 @@ def _causal_design(finding: Finding) -> bool:
             and finding.verdict in {"better", "worse", "increase", "decrease", "mixed"})
 
 
-def _negated(text: str, start: int) -> bool:
+def _negated(text: str, start: int, negation: re.Pattern = _NEGATION) -> bool:
     sentence = re.split(r"[.;:!?]", text[:start])[-1]
-    return bool(_NEGATION.search(sentence[-40:]))
+    return bool(negation.search(sentence[-40:]))
 
 
 def _allowed_numbers(finding: Finding) -> set:
@@ -160,39 +169,47 @@ def _allowed_numbers(finding: Finding) -> set:
     return spellings
 
 
-def plain_problems(finding: Finding, plain: Mapping[str, str]) -> List[str]:
+def plain_problems(finding: Finding, plain: Mapping[str, str], language: str = "en") -> List[str]:
     """Why a plain text may not stand for this finding; empty when it may."""
     problems = []
+    russian = language == "ru"
+    name, negation = (_ru.NAME, _ru.NEGATION) if russian else (_NAME, _NEGATION)
+    jargon = _ru.JARGON + _JARGON if russian else _JARGON
+    overclaim, causal = (_ru.OVERCLAIM, _ru.CAUSAL) if russian else (_OVERCLAIM, _CAUSAL)
+    up, down, better, worse, no_effect = ((_ru.UP, _ru.DOWN, _ru.BETTER, _ru.WORSE, _ru.NO_EFFECT) if russian else
+                                          (_UP, _DOWN, _BETTER, _WORSE, _NO_EFFECT))
     text = " ".join(str(plain.get(key) or "") for key in ("headline", "meaning", "action", "caveat"))
-    words = _NAME.sub("", text)  # column names are quoted and may contain anything
-    for pattern in _JARGON:
+    words = name.sub("", text)  # column names are quoted and may contain anything
+    for pattern in jargon:
         match = pattern.search(words)
         if match:
             problems.append(f"jargon: {match.group(0)!r}")
-    for match in _OVERCLAIM.finditer(words):
-        if not _negated(words, match.start()):
+    for match in overclaim.finditer(words):
+        if not _negated(words, match.start(), negation):
             problems.append(f"certainty the data cannot give: {match.group(0)!r}")
     if not _causal_design(finding):
-        for match in _CAUSAL.finditer(words):
-            if not _negated(words, match.start()):
+        for match in causal.finditer(words):
+            if not _negated(words, match.start(), negation):
                 problems.append(f"cause claimed without a design that supports it: {match.group(0)!r}")
+    if russian:
+        words = _ru.normalize_numbers(words)
     allowed = _allowed_numbers(finding)
     for match in _NUMBER.finditer(words):
         if match.group(1) + match.group(2) not in allowed:
             problems.append(f"number not in the finding: {match.group(0)!r}")
-    headline = _NAME.sub("", str(plain.get("headline") or ""))
+    headline = name.sub("", str(plain.get("headline") or ""))
     verdict = finding.verdict
-    if verdict == "increase" and (not _UP.search(headline) or _DOWN.search(headline)):
+    if verdict == "increase" and (not up.search(headline) or down.search(headline)):
         problems.append("the headline does not say the measure went up")
-    if verdict == "decrease" and (not _DOWN.search(headline) or _UP.search(headline)):
+    if verdict == "decrease" and (not down.search(headline) or up.search(headline)):
         problems.append("the headline does not say the measure went down")
-    if verdict == "better" and (not _BETTER.search(headline) or _WORSE.search(headline)):
+    if verdict == "better" and (not better.search(headline) or worse.search(headline)):
         problems.append("the headline does not say it is better")
-    if verdict == "worse" and (not _WORSE.search(headline) or _BETTER.search(headline)):
+    if verdict == "worse" and (not worse.search(headline) or better.search(headline)):
         problems.append("the headline does not say it is worse")
-    if verdict == "no_reliable_difference" and not _NO_EFFECT.search(headline):
+    if verdict == "no_reliable_difference" and not no_effect.search(headline):
         problems.append("the headline does not say that nothing reliable was found")
-    label = _certainty(finding)[0]
+    label = _certainty(finding, language)[0]
     if plain.get("certainty") != label:
         problems.append(f"certainty {plain.get('certainty')!r} does not match evidence {finding.evidence!r}")
     return problems
@@ -481,12 +498,29 @@ _GOOD = "That is good for the business."
 _BAD = "That needs attention."
 
 
-def plain_view(finding: Finding, direction: Optional[str] = None) -> Dict[str, str]:
+def _plain_view_ru(finding: Finding, direction: Optional[str]) -> Dict[str, str]:
+    label, note = _certainty(finding, "ru")
+    if finding.status != "answered":
+        headline, meaning = _ru.unanswered(finding)
+        return {"headline": headline, "meaning": meaning, "certainty": label, "certainty_note": note,
+                "action": "", "caveat": ""}
+    renderer = _ru.RENDERERS.get(finding.task)
+    headline, meaning = renderer(finding) if renderer else (finding.headline, "")
+    if direction in {"up", "down"} and finding.verdict in {"increase", "decrease"}:
+        good = (finding.verdict == "increase") == (direction == "up")
+        meaning = f"{meaning} {_ru.GOOD if good else _ru.BAD}".strip()
+    return {"headline": headline, "meaning": meaning, "certainty": label, "certainty_note": note,
+            "action": _ru.action(finding), "caveat": _ru.caveat(finding)}
+
+
+def plain_view(finding: Finding, direction: Optional[str] = None, language: str = "en") -> Dict[str, str]:
     """The finding in everyday words (not yet checked).
 
     ``direction`` is the good direction of the finding's measure from the domain pack ('up' or 'down'):
-    with it, a rise or a fall is also called good or worrying.
+    with it, a rise or a fall is also called good or worrying.  ``language`` is 'en' or 'ru'.
     """
+    if language == "ru":
+        return _plain_view_ru(finding, direction)
     label, note = _certainty(finding)
     if finding.status != "answered":
         phrase = TASK_WORDS.get(finding.task, ("This part",))[0]
@@ -542,12 +576,13 @@ def expert_view(finding: Finding) -> Dict[str, Any]:
     }
 
 
-def two_levels(finding: Finding, ref: str = "", direction: Optional[str] = None) -> Dict[str, Any]:
+def two_levels(finding: Finding, ref: str = "", direction: Optional[str] = None,
+               language: str = "en") -> Dict[str, Any]:
     """Plain and expert views of one finding; the plain view only if it passes :func:`plain_problems`."""
-    plain = plain_view(finding, direction)
-    problems = plain_problems(finding, plain)
+    plain = plain_view(finding, direction, language)
+    problems = plain_problems(finding, plain, language)
     if problems:
-        label, note = _certainty(finding)
+        label, note = _certainty(finding, language)
         plain = {"headline": finding.headline, "meaning": "", "certainty": label, "certainty_note": note,
                  "action": "", "caveat": ""}
     return {"ref": ref, "engine": finding.engine, "task": finding.task, "status": finding.status,
@@ -623,16 +658,18 @@ def _names(columns: Sequence[str]) -> str:
 
 
 def _scope_note(asked: Sequence[str], answer: Sequence[Finding], numeric_groups: Sequence[str],
-                named_groups: Sequence[str] = ()) -> str:
+                named_groups: Sequence[str] = (), language: str = "en") -> str:
     """Say so when the answer leaves out a column the question names, and why when we know."""
     if not asked or not answer:
         return ""
     missing = [column for column in asked if not any(column in finding.subject for finding in answer)]
     groups = [column for column in named_groups if column not in asked
               and not any(column in finding.subject for finding in answer)]
+    if not missing and not groups:
+        return ""
+    if language == "ru":
+        return _ru.scope_note(asked, missing, groups, [column for column in missing if column in set(numeric_groups)])
     if not missing:
-        if not groups:
-            return ""
         one = len(groups) == 1
         return (f"The question names {_names(groups)}, but no result here compares {'its' if one else 'their'} "
                 f"groups (a column with too many groups or too few rows per group is not compared); the answer "
@@ -654,15 +691,18 @@ def _scope_note(asked: Sequence[str], answer: Sequence[Finding], numeric_groups:
 
 def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None,
                            domain: Optional[Mapping[str, Any]] = None,
-                           context: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                           context: Optional[Mapping[str, Any]] = None, language: str = "en") -> Dict[str, Any]:
     """The answer to the question, what else stands out, what was checked and what could not be checked.
 
     Every finding appears once in the expert appendix (``appendix``); the plain sections point to
     appendix entries by ``ref``.  ``domain`` (the recognised domain pack) says which direction of each
     measure is good.  ``context`` (the analysis focus) names the measures the question asks about: the
     answer holds findings about them, and the other measures of the same check move to the rest of the
-    report, so "why did revenue change?" is never answered with another column.
+    report, so "why did revenue change?" is never answered with another column.  ``language`` ('en' or
+    'ru') is the language of the plain level; the choice of findings does not depend on it.
     """
+    language = language if language in LANGUAGES else "en"
+    russian = language == "ru"
     findings = _findings(bundle)
     good = {column: direction for column, direction in _directions(domain or {}).items()}
     task = _question_task(route)
@@ -689,7 +729,7 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
             answer.append(index)
     scope_note = _scope_note(asked, answer and [findings[i] for i in answer],
                              [str(column) for column in (context or {}).get("numeric_group_columns") or []],
-                             named_groups)
+                             named_groups, language)
     readiness = [i for i in order if findings[i].task == "data_readiness"]
     data = next((i for i in readiness if findings[i].engine == "readiness"), readiness[0] if readiness else None)
     # Problems found by the field's own checks are shown, not only counted.
@@ -711,7 +751,7 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     sequence = data_checks + answer + ([data] if data is not None else []) + highlights + blocked + quiet + rest
     refs = {index: f"E{position + 1}" for position, index in enumerate(sequence)}
     views = {index: two_levels(findings[index], refs[index],
-                               good.get(findings[index].subject[0]) if findings[index].subject else None)
+                               good.get(findings[index].subject[0]) if findings[index].subject else None, language)
              for index in sequence}
 
     counts: Dict[str, int] = {}
@@ -719,10 +759,15 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         counts[findings[index].task] = counts.get(findings[index].task, 0) + 1
     quiet_text = (f"We also checked {_items(counts)}: none stands out from normal ups and downs."
                   if counts else "")
+    if russian:
+        quiet_text = _ru.quiet_text(counts)
 
     if task:
         first = views[answer[0]]["plain"]["headline"] if answer else ""
-        headline = first or f"{TASK_WORDS.get(task, ('This question',))[0]}: no result."
+        headline = first or (_ru.no_answer(task) if russian else
+                             f"{TASK_WORDS.get(task, ('This question',))[0]}: no result.")
+    elif russian:
+        headline = _ru.overview_headline(len(highlights))
     elif highlights:
         count = len(highlights)
         headline = ("One thing stands out in this data." if count == 1 else
@@ -731,12 +776,17 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         headline = "Nothing in this data stands out from normal ups and downs."
 
     failed = [i for i in data_checks if findings[i].verdict == "failed"]
-    caution = f"Check the data first: {views[failed[0]]['plain']['headline']}" if failed else scope_note
+    caution = scope_note
+    if failed:
+        first_problem = views[failed[0]]["plain"]["headline"]
+        caution = _ru.check_first(first_problem) if russian else f"Check the data first: {first_problem}"
+    titles = _ru.TASK_WORDS if russian else TASK_WORDS
     shown = [views[i] for i in data_checks + answer + highlights + blocked + ([data] if data is not None else [])]
     return {
         "contract": REPORT_CONTRACT,
+        "language": language,
         "question_task": task,
-        "question_task_title": TASK_WORDS.get(task, (None,))[0] if task else None,
+        "question_task_title": titles.get(task, (None,))[0] if task else None,
         "question_columns": asked,
         "headline": headline,
         "caution": caution,
@@ -756,12 +806,27 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
 
 def safe_build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None,
                                 domain: Optional[Mapping[str, Any]] = None,
-                                context: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                                context: Optional[Mapping[str, Any]] = None, language: str = "en") -> Dict[str, Any]:
     """:func:`build_two_level_report` for the dashboard: a failure gives an empty report, not a broken upload."""
     try:
-        return build_two_level_report(bundle, route, domain, context)
+        return build_two_level_report(bundle, route, domain, context, language)
     except Exception as error:  # noqa: BLE001 - the dashboard must still render
-        return {"contract": REPORT_CONTRACT, "error": f"{type(error).__name__}: {error}", "headline": "", "caution": "",
+        return {"contract": REPORT_CONTRACT, "language": "en", "error": f"{type(error).__name__}: {error}", "headline": "", "caution": "",
                 "answer": [], "data": None, "data_checks": [], "domain": None, "highlights": [], "not_checked": [],
                 "also_checked": {"text": "", "refs": [], "count": 0}, "appendix": [],
                 "counts": {"findings": 0, "plain_cards": 0, "unverified": 0}}
+
+
+def report_in(dashboard: Mapping[str, Any], language: str) -> Dict[str, Any]:
+    """The stored two-level report of an analysis, written again from its findings in ``language``.
+
+    The report is stored in English when the analysis runs; showing it in another language only
+    rewrites the plain level from the same findings, so the choice of results stays the same.
+    """
+    stored = dashboard.get("two_level_report") if isinstance(dashboard, Mapping) else None
+    stored = stored if isinstance(stored, Mapping) else {}
+    if language not in LANGUAGES or stored.get("language", "en") == language or not dashboard.get("findings"):
+        return dict(stored)
+    report = safe_build_two_level_report(dashboard.get("findings"), dashboard.get("task_route"),
+                                         dashboard.get("domain"), dashboard.get("analysis_context"), language)
+    return report if report.get("appendix") or not stored.get("appendix") else dict(stored)

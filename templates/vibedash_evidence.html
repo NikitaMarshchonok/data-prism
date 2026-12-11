@@ -67,8 +67,8 @@
             <span class="evidence-badge">{{ _('Traceable output') }}</span>
         </section>
 
-        {% if dashboard_data.two_level_report and dashboard_data.two_level_report.appendix %}
-        {% set levels = dashboard_data.two_level_report %}
+        {% set levels = levels_for(dashboard_data) if levels_for is defined else dashboard_data.two_level_report %}
+        {% if levels and levels.appendix %}
         {% macro level_card(item) -%}
         <article class="decision-card level-card">
             <div class="decision-card-heading"><span>{{ item.ref }}</span><div><small>{{ item.expert.engine }}</small><h3>{{ item.plain.headline }}</h3></div><em title="{{ item.plain.certainty_note }}">{{ item.plain.certainty }}</em></div>
