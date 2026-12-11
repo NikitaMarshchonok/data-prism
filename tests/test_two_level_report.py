@@ -9,15 +9,17 @@ import pandas as pd
 from flask import Flask, render_template
 from vibedash.i18n import install as install_i18n
 
-from src.core.contract import Check, Effect, Finding, bundle
+from src.core.contract import Check, ContractError, Effect, Finding, bundle
 from vibedash.audit_report import build_audit_report_context
 from vibedash.data_profile_cases import CASES
 from vibedash.findings import statistical_findings
 from vibedash.generator_bridge import generate_dashboard_data
 from vibedash.spec import VizSpec
+from vibedash.language_routes import levels_for
 from vibedash.two_level_report import (
-    MAX_ANSWER, MAX_HIGHLIGHTS, build_two_level_report, plain_problems, plain_view, two_levels,
+    MAX_ANSWER, MAX_HIGHLIGHTS, build_two_level_report, plain_problems, plain_view, report_in, two_levels,
 )
+from vibedash.two_level_report_ru import form, normalize_numbers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -115,6 +117,116 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(view["plain"]["headline"], finding.headline)
 
 
+class RussianCheckTest(unittest.TestCase):
+    """The Russian plain level passes the same checks, with Russian word lists."""
+
+    def test_a_rendered_text_passes_and_is_russian(self):
+        finding = _link()
+        plain = plain_view(finding, language="ru")
+        self.assertEqual(plain_problems(finding, plain, "ru"), [])
+        self.assertEqual(plain["certainty"], "Вероятно")
+        self.assertIn("«income» и «loan_amount» меняются вместе", plain["headline"])
+
+    def test_bad_texts_are_caught(self):
+        finding = _link()
+        plain = plain_view(finding, language="ru")
+        cases = {
+            "Высокий доход вызывает большие кредиты.": "cause",
+            "Из-за дохода растут кредиты.": "cause",
+            "Доход определённо связан с кредитами.": "certainty",
+            "Это доказывает связь.": "certainty",
+            "Корреляция сильная.": "jargon",
+            "Связь заметна, p < 0,001.": "jargon",
+            "Разница статистически значима.": "jargon",
+            "Доверительный интервал узкий.": "jargon",
+            "Они меняются вместе в 45% случаев.": "number",
+        }
+        for text, problem in cases.items():
+            with self.subTest(text=text):
+                self.assertTrue(any(problem in item for item in plain_problems(finding, dict(plain, meaning=text), "ru")))
+        self.assertEqual(plain_problems(finding, dict(plain, meaning="Это не значит, что доход вызывает кредиты."),
+                                        "ru"), [])
+        # An English check would not see the Russian words: the language decides the word lists.
+        self.assertEqual(plain_problems(finding, dict(plain_view(finding), meaning="Корреляция сильная.")), [])
+
+    def test_russian_number_spelling_is_traced(self):
+        self.assertEqual(normalize_numbers("от -2,5% до 1\u00a0234,5 и 12 345 678"), "от -2.5% до 1,234.5 и 12,345,678")
+        change = Finding(engine="change_effect", task="change_effect", status="answered", verdict="increase",
+                         evidence="moderate", headline="Orders rose by 1,234.5.", kind="before_after",
+                         subject=("orders",), effect=Effect(1234.5, "absolute", "orders after minus before"))
+        plain = plain_view(change, language="ru")
+        self.assertIn("1\u00a0234", plain["headline"])
+        self.assertEqual(plain_problems(change, plain, "ru"), [])
+        wrong = dict(plain, headline=plain["headline"].replace("1\u00a0234", "1\u00a0999"))
+        self.assertTrue(any("number" in item for item in plain_problems(change, wrong, "ru")))
+
+    def test_cause_needs_a_design_that_supports_it(self):
+        experiment = Finding(engine="ab_test", task="experiment", status="answered", verdict="better",
+                             evidence="strong", headline="B beats A.", kind="recommendation", subject=("converted",),
+                             effect=Effect(0.23, "relative", "relative change in converted, B vs A", 0.09, 0.38, 0.95))
+        plain = plain_view(experiment, language="ru")
+        self.assertEqual(plain_problems(experiment, plain, "ru"), [])
+        self.assertIn("вызвана изменением", plain["meaning"])
+        self.assertIn("«B» лучше, чем «A»", plain["headline"])
+        weaker = Finding(**{**experiment.__dict__, "evidence": "moderate"})
+        self.assertTrue(plain_problems(weaker, plain, "ru"))
+
+    def test_direction_and_no_effect_wording(self):
+        rise = Finding(engine="temporal", task="trends", status="answered", verdict="increase", evidence="moderate",
+                       headline="sales rose", kind="level_shift", subject=("sales",),
+                       effect=Effect(0.4, "relative", "level after the shift against before"))
+        self.assertEqual(plain_problems(rise, plain_view(rise, language="ru"), "ru"), [])
+        self.assertTrue(plain_problems(rise, dict(plain_view(rise, language="ru"), headline="«sales» снизился."), "ru"))
+        fall = Finding(**{**rise.__dict__, "verdict": "decrease", "effect": Effect(-0.4, "relative", "level")})
+        self.assertIn("ниже", plain_view(fall, language="ru")["headline"])
+        self.assertEqual(plain_problems(fall, plain_view(fall, language="ru"), "ru"), [])
+        flat = _link(verdict="no_reliable_difference", evidence="none")
+        self.assertEqual(plain_problems(flat, plain_view(flat, language="ru"), "ru"), [])
+        self.assertTrue(plain_problems(flat, dict(plain_view(flat, language="ru"), headline="Доход и кредиты различаются."),
+                                       "ru"))
+
+    def test_every_verdict_of_every_task_reads_in_russian_and_passes(self):
+        effects = {"relative": Effect(0.12, "relative", "relative change in m, B vs A", 0.05, 0.2, 0.95, "small"),
+                   "ratio": Effect(0.8, "ratio", "error ratio"),
+                   "absolute": Effect(12.5, "absolute", "gap per month: north minus south", 3.0, 20.0, 0.95)}
+        kinds = {"trends": ("trend", "latest_period", "level_shift"), "associations": ("correlation", "rate-comparison", "group"),
+                 "anomalies": ("clusters", "outliers")}
+        tasks = ["describe", "associations", "trends", "change_drivers", "group_gaps", "change_effect", "experiment",
+                 "anomalies", "forecast_series", "forecast_panel", "predict"]
+        verdicts = {"increase", "decrease", "better", "worse", "no_reliable_difference", "association", "detected",
+                    "mixed", "observed"}
+        checked = 0
+        for task in tasks:
+            for kind in kinds.get(task, ("recommendation",)):
+                for verdict in verdicts:
+                    for scale, effect in effects.items():
+                        if verdict == "decrease" or (verdict == "worse" and scale == "relative"):
+                            effect = Effect(-abs(effect.estimate), effect.scale, effect.label)
+                        try:
+                            finding = Finding(engine="x", task=task, status="answered", verdict=verdict,
+                                              evidence="none" if verdict == "no_reliable_difference" else "moderate",
+                                              headline="h", kind=kind, subject=("m", "g"), effect=effect)
+                        except ContractError:
+                            continue  # a combination the result contract does not allow
+                        english = plain_problems(finding, plain_view(finding))
+                        plain = plain_view(finding, language="ru")
+                        with self.subTest(task=task, kind=kind, verdict=verdict, scale=scale):
+                            self.assertRegex(plain["headline"], "[А-Яа-яЁё]")
+                            if not english:  # what passes in English passes in Russian
+                                self.assertEqual(plain_problems(finding, plain, "ru"), [], plain)
+                        checked += 1
+        self.assertGreater(checked, 150)
+        for status in ("not_applicable", "insufficient_data", "withheld", "blocked", "error"):
+            finding = Finding(engine="x", task="trends", status=status, verdict="not_answered", evidence="none",
+                              headline="h")
+            self.assertEqual(plain_problems(finding, plain_view(finding, language="ru"), "ru"), [])
+
+    def test_russian_plural_forms(self):
+        forms = ("пункт", "пункта", "пунктов")
+        self.assertEqual([form(n, forms) for n in (1, 2, 5, 11, 12, 21, 22, 25, 111)],
+                         ["пункт", "пункта", "пунктов", "пунктов", "пунктов", "пункт", "пункта", "пунктов", "пунктов"])
+
+
 class DomainTest(unittest.TestCase):
     """Every finding from tables of 13 fields, an A/B test, a prediction and a dated change."""
 
@@ -184,6 +296,49 @@ class DomainTest(unittest.TestCase):
             self.assertIn(headline, html)
         self.assertIn("Appendix: expert detail", audit)
         self.assertIn("For experts", page)
+
+    def test_russian_report_from_the_same_findings(self):
+        for name, data in self.runs.items():
+            with self.subTest(case=name):
+                english = data["two_level_report"]
+                russian = report_in(data, "ru")
+                self.assertEqual(russian["language"], "ru")
+                self.assertEqual(russian["counts"]["unverified"], 0, [v["problems"] for v in russian["appendix"]])
+                self.assertEqual([(v["ref"], v["expert"]) for v in russian["appendix"]],
+                                 [(v["ref"], v["expert"]) for v in english["appendix"]])
+                self.assertEqual([v["ref"] for v in russian["answer"]], [v["ref"] for v in english["answer"]])
+                for view in russian["appendix"]:
+                    self.assertRegex(view["plain"]["headline"], "[А-Яа-яЁё]")
+                self.assertRegex(russian["headline"], "[А-Яа-яЁё]")
+                self.assertEqual(report_in(data, "en"), english)
+        saas = report_in(self.runs["saas_daily_metrics"], "ru")
+        self.assertEqual(saas["headline"], "В этих данных ничего не выделяется на фоне обычных колебаний.")
+        self.assertIn("1 связь между столбцами, 2 закономерности во времени и 2 недавних изменения",
+                      saas["also_checked"]["text"])
+        shop = report_in(self.runs["russian_shop_sales"], "ru")
+        self.assertEqual(shop["not_checked"][0]["plain"]["headline"], "Связи между столбцами: намеренно не проверялось.")
+        self.assertIn("лучше", report_in(self.runs["ab_winner"], "ru")["headline"])
+
+    def test_pages_show_the_russian_level_on_a_russian_page(self):
+        data = self.runs["ab_winner"]
+        app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(app)
+        app.context_processor(lambda: {"levels_for": levels_for})
+        for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
+            app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
+        headline = report_in(data, "ru")["headline"]
+        with app.test_request_context("/?lang=ru"):
+            report = build_audit_report_context({"dashboard_data": data, "prompt": "A/B"})
+            audit = render_template("vibedash_audit_report.html", report=report, report_css="")
+            page = render_template("vibedash_evidence.html", dashboard_data=data, viz_spec=VizSpec(title="AB"),
+                                   filename="ab.csv", prompt="A/B", session_id="s", export_mode=False)
+        for html in (audit, page):
+            self.assertIn(headline, html)
+            self.assertNotIn(data["two_level_report"]["headline"], html)
+        with app.test_request_context("/"):
+            page = render_template("vibedash_evidence.html", dashboard_data=data, viz_spec=VizSpec(title="AB"),
+                                   filename="ab.csv", prompt="A/B", session_id="s", export_mode=False)
+        self.assertIn(data["two_level_report"]["headline"], page)
 
     def test_older_analyses_get_the_report_from_their_findings(self):
         data = dict(self.runs["bank_loans"])

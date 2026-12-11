@@ -131,6 +131,28 @@ estimate, and the size class the engine gave (`magnitude`). A per-test
 interval that excludes zero while the corrected verdict says "not reliable"
 gets a limitation that explains why.
 
+## In Russian
+
+On a Russian page the plain level is written in Russian from the same findings
+(`vibedash/two_level_report_ru.py`): the same choice of results, in the same
+order, with the same expert detail. The analysis stores its report in English;
+a Russian page rewrites only the plain level, so switching the language never
+changes which results are shown.
+
+The Russian texts pass the same checks with Russian word lists: jargon
+(«значимо», «доверительный интервал», «корреляция», «выборка»), words of cause
+(«вызвал», «из-за», «благодаря», «привело») unless the design supports a cause,
+words of certainty («доказывает», «точно», «наверняка»), direction words
+(«вырос», «снизился», «лучше», «хуже») and the "nothing reliable" wording.
+Numbers are written the Russian way (1 234,5) and traced back to the finding
+after converting them to the English spelling. Engine sentences are English,
+so the Russian level never quotes them; a Russian text that fails a check
+shows the engine sentence, marked as technical, as in English.
+
+Measured: on the 15 test tables, 214 findings, 0 Russian texts failed a check
+(0 in English); on 40 questions about 29 public datasets, 694 findings, 0 failed
+in Russian (2 in English, which fall back to the engine sentence).
+
 ## Where it appears
 
 * Results page: an "Answer" section first, plain cards with "For experts"
@@ -142,7 +164,9 @@ gets a limitation that explains why.
 
 ## Not yet
 
-* English only; the plain level has no Russian version yet.
+* Russian texts are generic where the English level quotes an engine sentence
+  (an overview fact, a check of the field, a personal-data finding); the
+  details are in the expert level, which stays in English.
 * The decision brief and the older plain-language explanations still read
   the engine reports; the report shows them below the answer.
 * Facts of the overview (outliers, rare categories) have plain templates only

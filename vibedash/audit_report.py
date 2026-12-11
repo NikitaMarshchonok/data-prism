@@ -36,7 +36,9 @@ from .plain_language import (
     segments_checked,
     temporal_checked,
 )
-from .two_level_report import safe_build_two_level_report
+from .i18n import gettext as _
+from .i18n import language as _language
+from .two_level_report import report_in, safe_build_two_level_report
 
 
 REPORT_CONTRACT = "data-audit-report-v1"
@@ -730,10 +732,12 @@ def _domain_lines(domain: Mapping[str, Any]) -> dict[str, Any] | None:
 
 def _levels_section(dashboard: Mapping[str, Any]) -> dict[str, Any]:
     """The two-level answer: stored with the analysis, or rebuilt from its findings for older analyses."""
-    levels = _mapping(dashboard.get("two_level_report"))
+    language = _language()
+    levels = _mapping(report_in(dashboard, language))
     if not levels and dashboard.get("findings"):
         levels = safe_build_two_level_report(_mapping(dashboard.get("findings")), _mapping(dashboard.get("task_route")),
-                                             _mapping(dashboard.get("domain")), _mapping(dashboard.get("analysis_context")))
+                                             _mapping(dashboard.get("domain")), _mapping(dashboard.get("analysis_context")),
+                                             language)
     appendix = []
     for item in _sequence(levels.get("appendix")):
         if not isinstance(item, Mapping):
@@ -754,9 +758,9 @@ def _levels_section(dashboard: Mapping[str, Any]) -> dict[str, Any]:
         "question_task_title": clean_text(levels.get("question_task_title"), maximum=80),
         "caution": clean_text(levels.get("caution"), maximum=300),
         "cards": [{**item, "label": label} for key, label in (
-            ("data_checks", "Data check"),
-            ("answer", "Answer · " + clean_text(levels.get("question_task_title"), maximum=80)),
-            ("highlights", "Also stands out"), ("not_checked", "Not checked"),
+            ("data_checks", _("Data check")),
+            ("answer", _("Answer") + " · " + clean_text(levels.get("question_task_title"), maximum=80)),
+            ("highlights", _("Also stands out")), ("not_checked", _("Not checked")),
         ) for item in _sequence(levels.get(key)) if isinstance(item, Mapping)],
         "data": levels.get("data") if isinstance(levels.get("data"), Mapping) else None,
         "also_checked": clean_text(_mapping(levels.get("also_checked")).get("text")),

@@ -25,9 +25,17 @@ def language_url(code):
 vibedash_bp.record_once(lambda state: i18n.install(state.app))
 
 
+def levels_for(dashboard):
+    """The analysis's two-level report with its plain level in the language of the page."""
+    from .two_level_report import report_in
+
+    return report_in(dashboard or {}, i18n.language())
+
+
 @vibedash_bp.app_context_processor
 def _language_helpers():
-    return {'lang': i18n.language(), 'languages': i18n.LANGUAGES, 'language_url': language_url}
+    return {'lang': i18n.language(), 'languages': i18n.LANGUAGES, 'language_url': language_url,
+            'levels_for': levels_for}
 
 
 @vibedash_bp.get('/language/<code>')
