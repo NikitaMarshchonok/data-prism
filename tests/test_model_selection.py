@@ -7,6 +7,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from src.core.adapters import prediction_findings
 from src.model_selection import (
@@ -132,6 +133,7 @@ class DashboardTest(unittest.TestCase):
 
     def test_report_section(self):
         app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(app)
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
         report = build_audit_report_context({"dashboard_data": self.data, "prompt": "x"})

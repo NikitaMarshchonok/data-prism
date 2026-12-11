@@ -7,6 +7,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from src.core.contract import Check, Effect, Finding, bundle
 from vibedash.audit_report import build_audit_report_context
@@ -170,6 +171,7 @@ class DomainTest(unittest.TestCase):
     def test_pages_show_both_levels(self):
         data = self.runs["ab_winner"]
         app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(app)
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
         report = build_audit_report_context({"dashboard_data": data, "prompt": "A/B"})

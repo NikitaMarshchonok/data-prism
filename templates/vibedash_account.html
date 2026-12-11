@@ -1,38 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ lang or 'en' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Manage your Data Prism pilot account password.">
-    <title>Account settings · Data Prism</title>
+    <meta name="description" content="{{ _('Manage your Data Prism pilot account password.') }}">
+    <title>{{ _('Account settings · Data Prism') }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='vibedash_account.css') }}">
 </head>
 <body>
     <header class="site-header">
-        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="Data Prism home">
-            <span class="brand-mark" aria-hidden="true">DP</span>
-            <span>Data Prism</span>
+        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="{{ _('Data Prism home') }}">
+            <span class="brand-mark" aria-hidden="true">{{ _('DP') }}</span>
+            <span>{{ _('Data Prism') }}</span>
         </a>
-        <nav aria-label="Account navigation">
-            <a href="{{ url_for('vibedash.index') }}">Workspace</a>
-            <a href="{{ url_for('vibedash.analysis_history') }}">History</a>
-            <a href="{{ url_for('vibedash.pricing') }}">Pricing</a>
+        <nav aria-label="{{ _('Account navigation') }}">
+            <a href="{{ url_for('vibedash.index') }}">{{ _('Workspace') }}</a>
+            <a href="{{ url_for('vibedash.analysis_history') }}">{{ _('History') }}</a>
+            <a href="{{ url_for('vibedash.pricing') }}">{{ _('Pricing') }}</a>
+            {% include '_language_switch.html' %}
         </nav>
     </header>
 
     <main class="settings-shell">
         <section class="settings-card" aria-labelledby="settings-title">
-            <p class="eyebrow">Pilot account</p>
-            <h1 id="settings-title">Account settings</h1>
-            <p class="intro">Update the password used to access your analyses from another browser.</p>
+            <p class="eyebrow">{{ _('Pilot account') }}</p>
+            <h1 id="settings-title">{{ _('Account settings') }}</h1>
+            <p class="intro">{{ _('Update the password used to access your analyses from another browser.') }}</p>
 
             {% with flashed_messages = get_flashed_messages(with_categories=true) %}
                 {% for category, message in flashed_messages %}
-                    <div class="notice {% if category == 'error' %}notice-error{% elif category == 'success' %}notice-success{% else %}notice-info{% endif %}" role="{% if category == 'error' %}alert{% else %}status{% endif %}">{{ message }}</div>
+                    <div class="notice {% if category == 'error' %}notice-error{% elif category == 'success' %}notice-success{% else %}notice-info{% endif %}" role="{% if category == 'error' %}alert{% else %}status{% endif %}">{{ _(message) }}</div>
                 {% endfor %}
             {% endwith %}
             {% if error %}
-                <div class="notice notice-error" role="alert">{{ error }}</div>
+                <div class="notice notice-error" role="alert">{{ _(error) }}</div>
             {% endif %}
             {% if success %}
                 <div class="notice notice-success" role="status">{{ success }}</div>
@@ -40,56 +41,56 @@
 
             <dl class="account-summary">
                 <div>
-                    <dt>Email</dt>
+                    <dt>{{ _('Email') }}</dt>
                     <dd>{{ account.email }}</dd>
                 </div>
                 {% if allowance %}
                 <div>
-                    <dt>Plan</dt>
-                    <dd>{{ allowance.title }}: {{ allowance.used }} of {{ allowance.limit }} analyses used this month</dd>
+                    <dt>{{ _('Plan') }}</dt>
+                    <dd>{{ _('{title}: {used} of {limit} analyses used this month', title=_(allowance.title), used=allowance.used, limit=allowance.limit) }}</dd>
                 </div>
                 {% endif %}
             </dl>
             {% if allowance %}
             <p class="form-help plan-usage">
-                <a href="{{ url_for('vibedash.pricing') }}">Compare plans</a>
-                {% if subscription_active and portal_url %} · <a href="{{ portal_url }}" rel="noopener">Manage or cancel the subscription</a>{% endif %}
+                <a href="{{ url_for('vibedash.pricing') }}">{{ _('Compare plans') }}</a>
+                {% if subscription_active and portal_url %} · <a href="{{ portal_url }}" rel="noopener">{{ _('Manage or cancel the subscription') }}</a>{% endif %}
             </p>
             {% endif %}
 
             <form method="post" action="{{ url_for('vibedash.account_password') }}" class="password-form">
                 <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
                 <fieldset>
-                    <legend>Change password</legend>
-                    <p class="form-help">Use at least 12 characters. Your current password is required.</p>
-                    <label for="current-password">Current password</label>
+                    <legend>{{ _('Change password') }}</legend>
+                    <p class="form-help">{{ _('Use at least 12 characters. Your current password is required.') }}</p>
+                    <label for="current-password">{{ _('Current password') }}</label>
                     <input id="current-password" name="current_password" type="password" autocomplete="current-password" required>
-                    <label for="new-password">New password</label>
+                    <label for="new-password">{{ _('New password') }}</label>
                     <input id="new-password" name="new_password" type="password" minlength="12" maxlength="1024" autocomplete="new-password" required aria-describedby="password-policy">
-                    <p id="password-policy" class="form-help">12–1024 characters; avoid passwords you use elsewhere.</p>
-                    <label for="new-password-confirmation">Confirm new password</label>
+                    <p id="password-policy" class="form-help">{{ _('12–1024 characters; avoid passwords you use elsewhere.') }}</p>
+                    <label for="new-password-confirmation">{{ _('Confirm new password') }}</label>
                     <input id="new-password-confirmation" name="new_password_confirmation" type="password" minlength="12" maxlength="1024" autocomplete="new-password" required>
                 </fieldset>
-                <button type="submit" class="button button-primary">Change password</button>
+                <button type="submit" class="button button-primary">{{ _('Change password') }}</button>
             </form>
 
             <section class="recovery-card" aria-labelledby="recovery-codes-title">
-                <h2 id="recovery-codes-title">Recovery codes</h2>
-                <p class="form-help">Create eight one-time codes for password recovery without email. Generating a new set permanently replaces the old set.</p>
-                <p class="form-help">The codes are shown once. Save them outside Data Prism before leaving the next page.</p>
+                <h2 id="recovery-codes-title">{{ _('Recovery codes') }}</h2>
+                <p class="form-help">{{ _('Create eight one-time codes for password recovery without email. Generating a new set permanently replaces the old set.') }}</p>
+                <p class="form-help">{{ _('The codes are shown once. Save them outside Data Prism before leaving the next page.') }}</p>
                 <form method="post" action="{{ url_for('vibedash.account_recovery_codes') }}" class="recovery-form">
                     <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
-                    <label for="recovery-current-password">Current password</label>
+                    <label for="recovery-current-password">{{ _('Current password') }}</label>
                     <input id="recovery-current-password" name="current_password" type="password" autocomplete="current-password" required>
-                    <button type="submit" class="button button-secondary">Generate replacement codes</button>
+                    <button type="submit" class="button button-secondary">{{ _('Generate replacement codes') }}</button>
                 </form>
             </section>
 
             <section class="security-activity-card" aria-labelledby="security-activity-title">
-                <h2 id="security-activity-title">Recent security activity</h2>
-                <p class="form-help">The newest 20 account security events are shown. Data Prism stores at most 100 events and does not collect IP addresses, device names, or browser details.</p>
+                <h2 id="security-activity-title">{{ _('Recent security activity') }}</h2>
+                <p class="form-help">{{ _('The newest 20 account security events are shown. Data Prism stores at most 100 events and does not collect IP addresses, device names, or browser details.') }}</p>
                 {% if security_activity_unavailable %}
-                    <p class="activity-empty" role="status">Security activity is temporarily unavailable.</p>
+                    <p class="activity-empty" role="status">{{ _('Security activity is temporarily unavailable.') }}</p>
                 {% elif security_activity %}
                     <ol class="security-activity-list">
                         {% for event in security_activity %}
@@ -100,88 +101,88 @@
                         {% endfor %}
                     </ol>
                 {% else %}
-                    <p class="activity-empty">No retained security activity is available.</p>
+                    <p class="activity-empty">{{ _('No retained security activity is available.') }}</p>
                 {% endif %}
             </section>
 
             {% if model_storage_available %}
             <section class="export-card" aria-labelledby="saved-forecast-models">
-                <h2 id="saved-forecast-models">Saved forecast models</h2>
-                <p class="form-help">Only models you chose to save appear here. Downloads contain fitted parameters and recent target values. Keep them private; they are not approved for operational use.</p>
+                <h2 id="saved-forecast-models">{{ _('Saved forecast models') }}</h2>
+                <p class="form-help">{{ _('Only models you chose to save appear here. Downloads contain fitted parameters and recent target values. Keep them private; they are not approved for operational use.') }}</p>
                 {% if model_list_unavailable %}
-                <p role="status">Saved models are temporarily unavailable.</p>
+                <p role="status">{{ _('Saved models are temporarily unavailable.') }}</p>
                 {% elif saved_models %}
                 <ul class="saved-model-list">
                     {% for model in saved_models %}
                     {% set run = forecast_run if forecast_run and forecast_run.model_id == model.model_id else none %}
                     {% set prefix = 'forecast-' ~ model.model_id %}
                     <li id="saved-model-{{ model.model_id }}">
-                        <span>Model <code>{{ model.model_id[:12] }}</code><br>
-                            Saved <time datetime="{{ model.created_at }}">{{ model.created_at[:16]|replace('T', ' ') }} UTC</time><br>
-                            Expires <time datetime="{{ model.expires_at }}">{{ model.expires_at[:16]|replace('T', ' ') }} UTC</time></span>
+                        <span>{{ _('Model') }} <code>{{ model.model_id[:12] }}</code><br>
+                            {{ _('Saved') }} <time datetime="{{ model.created_at }}">{{ _('{value} UTC', value=model.created_at[:16]|replace('T', ' ')) }}</time><br>
+                            {{ _('Expires') }} <time datetime="{{ model.expires_at }}">{{ _('{value} UTC', value=model.expires_at[:16]|replace('T', ' ')) }}</time></span>
                         <form method="post" action="{{ url_for('vibedash.forecast_model_export', model_id=model.model_id) }}">
                             <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
-                            <button type="submit" class="button button-secondary" aria-label="Download model {{ model.model_id[:12] }} as JSON">Download JSON</button>
+                            <button type="submit" class="button button-secondary" aria-label="Download model {{ model.model_id[:12] }} as JSON">{{ _('Download JSON') }}</button>
                         </form>
                         <details class="model-inference"{% if run %} open{% endif %}>
-                            <summary aria-label="Forecast on updated history for model {{ model.model_id[:12] }}">Forecast on updated history</summary>
+                            <summary aria-label="Forecast on updated history for model {{ model.model_id[:12] }}">{{ _('Forecast on updated history') }}</summary>
                             {% if run and run.prediction %}
                             {% set result = run.prediction %}
                             <section class="model-prediction" aria-labelledby="{{ prefix }}-result">
-                                <h3 id="{{ prefix }}-result" tabindex="-1" autofocus>New forecast ready</h3>
-                                <p>Issue date: <strong>{{ result.forecast_origin }}</strong>. History available through {{ result.available_through }}; model trained through {{ result.trained_through }}.</p>
-                                <p>Parameters and reference method unchanged. Accuracy on new outcomes is unknown for this run.</p>
+                                <h3 id="{{ prefix }}-result" tabindex="-1" autofocus>{{ _('New forecast ready') }}</h3>
+                                <p>{{ _('Issue date:') }} <strong>{{ result.forecast_origin }}</strong>{{ _('. History available through {available_through}; model trained through {trained_through}.', available_through=result.available_through, trained_through=result.trained_through) }}</p>
+                                <p>{{ _('Parameters and reference method unchanged. Accuracy on new outcomes is unknown for this run.') }}</p>
                                 {% if result.retained_prediction_id %}
-                                <p><a href="{{ url_for('vibedash.forecast_outcome', prediction_id=result.retained_prediction_id, _anchor='forecast-quality') }}">Open saved forecast and add actuals</a></p>
+                                <p><a href="{{ url_for('vibedash.forecast_outcome', prediction_id=result.retained_prediction_id, _anchor='forecast-quality') }}">{{ _('Open saved forecast and add actuals') }}</a></p>
                                 {% else %}
-                                <p>This forecast was shown for this request only.</p>
+                                <p>{{ _('This forecast was shown for this request only.') }}</p>
                                 {% endif %}
                                 <table>
-                                    <caption>Daily predictions for {{ model.input_contract.target_column }} ({{ model.input_contract.target_unit }})</caption>
-                                    <thead><tr><th scope="col">Date</th><th scope="col">Model</th><th scope="col">Baseline</th></tr></thead>
+                                    <caption>{{ _('Daily predictions for {target_column} ({target_unit})', target_column=model.input_contract.target_column, target_unit=model.input_contract.target_unit) }}</caption>
+                                    <thead><tr><th scope="col">{{ _('Date') }}</th><th scope="col">{{ _('Model') }}</th><th scope="col">{{ _('Baseline') }}</th></tr></thead>
                                     <tbody>
                                         {% for point in result.predictions %}
                                         <tr><th scope="row">{{ point.date }}</th><td>{{ '%.8g'|format(point.prediction) }}</td><td>{{ '%.8g'|format(point.baseline) }}</td></tr>
                                         {% endfor %}
                                     </tbody>
                                 </table>
-                                <p class="form-help">Model: {{ result.model_name }}. Baseline: {{ result.baseline_name }}. Values rounded for display.</p>
+                                <p class="form-help">{{ _('Model: {model_name}. Baseline: {baseline_name}. Values rounded for display.', model_name=result.model_name, baseline_name=result.baseline_name) }}</p>
                             </section>
                             {% endif %}
                             <form class="model-inference-form" method="post" enctype="multipart/form-data" action="{{ url_for('vibedash.forecast_model_predict', model_id=model.model_id) }}#saved-model-{{ model.model_id }}">
                                 <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
-                                <p class="form-help">Use the saved model without retraining. The uploaded history file is used for this request only.</p>
+                                <p class="form-help">{{ _('Use the saved model without retraining. The uploaded history file is used for this request only.') }}</p>
                                 {% if run and run.error %}
                                 <p id="{{ prefix }}-error" class="notice notice-error" role="alert" tabindex="-1" autofocus>
-                                    {{ run.error }}
-                                    {% if run.field %}<a href="#{{ prefix }}-{{ run.field }}">Review this field</a>{% endif %}
+                                    {{ _(run.error) }}
+                                    {% if run.field %}<a href="#{{ prefix }}-{{ run.field }}">{{ _('Review this field') }}</a>{% endif %}
                                 </p>
                                 {% endif %}
-                                <label for="{{ prefix }}-origin">New issue date (required)</label>
+                                <label for="{{ prefix }}-origin">{{ _('New issue date (required)') }}</label>
                                 <input id="{{ prefix }}-origin" name="forecast_origin" type="date" value="{{ run.origin if run else '' }}" required
                                     aria-describedby="{{ prefix }}-origin-help{% if run and run.field == 'origin' %} {{ prefix }}-error{% endif %}"{% if run and run.field == 'origin' %} aria-invalid="true"{% endif %}>
-                                <p id="{{ prefix }}-origin-help" class="form-help">Use a date later than {{ model.input_contract.original_issue_date }}. Your last observation must be on the new issue date minus {{ model.input_contract.reporting_delay_days }} days. Save on the issue day in UTC to track accuracy prospectively.</p>
-                                <label for="{{ prefix }}-history">Updated history CSV (required)</label>
+                                <p id="{{ prefix }}-origin-help" class="form-help">{{ _('Use a date later than {original_issue_date}. Your last observation must be on the new issue date minus {reporting_delay_days} days. Save on the issue day in UTC to track accuracy prospectively.', original_issue_date=model.input_contract.original_issue_date, reporting_delay_days=model.input_contract.reporting_delay_days) }}</p>
+                                <label for="{{ prefix }}-history">{{ _('Updated history CSV (required)') }}</label>
                                 <input id="{{ prefix }}-history" name="history_csv" type="file" accept=".csv,text/csv" required
                                     aria-describedby="{{ prefix }}-history-help{% if run and run.field == 'history' %} {{ prefix }}-error{% endif %}"{% if run and run.field == 'history' %} aria-invalid="true"{% endif %}>
-                                <p id="{{ prefix }}-history-help" class="form-help">Keep the complete history from {{ model.input_contract.training_start }} through {{ model.input_contract.trained_through }} unchanged, then append the newly available daily values. Use columns <code>{{ model.input_contract.time_column }}</code> and <code>{{ model.input_contract.target_column }}</code>. UTF-8 CSV, up to 2 MiB and 5,000 rows.</p>
+                                <p id="{{ prefix }}-history-help" class="form-help">{{ _('Keep the complete history from {training_start} through {trained_through} unchanged, then append the newly available daily values. Use columns', training_start=model.input_contract.training_start, trained_through=model.input_contract.trained_through) }} <code>{{ model.input_contract.time_column }}</code> {{ _('and') }} <code>{{ model.input_contract.target_column }}</code>{{ _('. UTF-8 CSV, up to 2 MiB and 5,000 rows.') }}</p>
                                 <label class="model-availability" for="{{ prefix }}-availability">
                                     <input id="{{ prefix }}-availability" name="history_available" type="checkbox" value="yes" required{% if run and run.field == 'availability' %} aria-describedby="{{ prefix }}-error" aria-invalid="true"{% endif %}>
-                                    <span>I confirm these observations were available by the new issue date.</span>
+                                    <span>{{ _('I confirm these observations were available by the new issue date.') }}</span>
                                 </label>
                                 <label class="model-availability" for="{{ prefix }}-retention">
                                     <input id="{{ prefix }}-retention" name="retain_forecast" type="checkbox" value="yes"
                                         aria-describedby="{{ prefix }}-retention-help{% if run and run.field == 'retention' %} {{ prefix }}-error{% endif %}"{% if run and run.field == 'retention' %} aria-invalid="true"{% endif %}>
-                                    <span>Save this forecast to check it against actuals</span>
+                                    <span>{{ _('Save this forecast to check it against actuals') }}</span>
                                 </label>
-                                <p id="{{ prefix }}-retention-help" class="form-help">Optional. Saves this forecast and baseline for up to {{ forecast_retention_days }} days from first save.</p>
+                                <p id="{{ prefix }}-retention-help" class="form-help">{{ _('Optional. Saves this forecast and baseline for up to {forecast_retention_days} days from first save.', forecast_retention_days=forecast_retention_days) }}</p>
                                 <details class="actual-correction"{% if run and run.field == 'series' %} open{% endif %}>
-                                    <summary>Share actuals across forecasts</summary>
-                                    <p id="{{ prefix }}-series-help" class="form-help">Optional when saving. Choose a series or enter a new name. Use the same series only for the same business measure and population. Omit sensitive information from the name. Actuals and corrections apply to every linked forecast that covers the date.</p>
-                                    <label for="{{ prefix }}-series">Existing daily series</label>
+                                    <summary>{{ _('Share actuals across forecasts') }}</summary>
+                                    <p id="{{ prefix }}-series-help" class="form-help">{{ _('Optional when saving. Choose a series or enter a new name. Use the same series only for the same business measure and population. Omit sensitive information from the name. Actuals and corrections apply to every linked forecast that covers the date.') }}</p>
+                                    <label for="{{ prefix }}-series">{{ _('Existing daily series') }}</label>
                                     <select id="{{ prefix }}-series" name="series_id"
                                         aria-describedby="{{ prefix }}-series-help{% if run and run.field == 'series' %} {{ prefix }}-error{% endif %}"{% if run and run.field == 'series' %} aria-invalid="true"{% endif %}>
-                                        <option value="">No existing series selected</option>
+                                        <option value="">{{ _('No existing series selected') }}</option>
                                         {% for series in saved_series if series.time_column == model.input_contract.time_column
                                             and series.target_column == model.input_contract.target_column
                                             and series.target_unit == model.input_contract.target_unit
@@ -189,115 +190,115 @@
                                         <option value="{{ series.series_id }}">{{ series.label }}</option>
                                         {% endfor %}
                                     </select>
-                                    <label for="{{ prefix }}-series-name">New series name</label>
+                                    <label for="{{ prefix }}-series-name">{{ _('New series name') }}</label>
                                     <input id="{{ prefix }}-series-name" name="new_series_label" type="text" maxlength="80"
                                         aria-describedby="{{ prefix }}-series-help">
                                     <label class="model-availability" for="{{ prefix }}-series-confirmed">
                                         <input id="{{ prefix }}-series-confirmed" name="series_confirmed" type="checkbox" value="yes">
-                                        <span>I confirm this forecast and the shared actuals represent the same daily series.</span>
+                                        <span>{{ _('I confirm this forecast and the shared actuals represent the same daily series.') }}</span>
                                     </label>
                                 </details>
-                                <button type="submit" class="button button-primary">Run forecast</button>
+                                <button type="submit" class="button button-primary">{{ _('Run forecast') }}</button>
                             </form>
                         </details>
                     </li>
                     {% endfor %}
                 </ul>
                 {% else %}
-                <p>No saved forecast models. Choose a retention period when you run a daily forecast to save one.</p>
+                <p>{{ _('No saved forecast models. Choose a retention period when you run a daily forecast to save one.') }}</p>
                 {% endif %}
             </section>
             <section class="export-card" aria-labelledby="saved-forecasts-title">
-                <h2 id="saved-forecasts-title">Saved forecasts</h2>
+                <h2 id="saved-forecasts-title">{{ _('Saved forecasts') }}</h2>
                 {% set timing_labels = {
-                    'prospective': 'Prospective',
-                    'retrospective': 'Retrospective',
-                    'unverified': 'Timing unverified'
+                    'prospective': _('Prospective'),
+                    'retrospective': _('Retrospective'),
+                    'unverified': _('Timing unverified')
                 } %}
                 {% if forecast_list_unavailable %}
-                <p role="status">Saved forecasts are temporarily unavailable.</p>
+                <p role="status">{{ _('Saved forecasts are temporarily unavailable.') }}</p>
                 {% elif saved_forecasts %}
                 <ul class="saved-forecast-list">
                     {% for saved in saved_forecasts %}
                     <li><a href="{{ url_for('vibedash.forecast_outcome', prediction_id=saved.prediction_id, _anchor='forecast-quality') }}"
                         {% if forecast_outcome and forecast_outcome.prediction_id == saved.prediction_id %}aria-current="page"{% endif %}>
-                        Issue {{ saved.forecast_origin }} · {{ saved.prediction_id[:12] }} · {{ timing_labels[saved.evaluation_timing] }}</a></li>
+                        {{ _('Issue {forecast_origin} · {value} · {value2}', forecast_origin=saved.forecast_origin, value=saved.prediction_id[:12], value2=timing_labels[saved.evaluation_timing]) }}</a></li>
                     {% endfor %}
                 </ul>
                 {% else %}
-                <p>Choose to save a new forecast when running a saved model to start checking its accuracy.</p>
+                <p>{{ _('Choose to save a new forecast when running a saved model to start checking its accuracy.') }}</p>
                 {% endif %}
                 {% if forecast_outcome %}
                 {% set check = forecast_outcome %}
                 <section class="model-prediction" id="forecast-quality" aria-labelledby="forecast-quality-title">
-                    <h3 id="forecast-quality-title">Forecast with issue date {{ check.forecast_origin }}</h3>
-                    <p class="form-help">First saved {{ check.registered_at[:16]|replace('T', ' ') }} UTC. Expires {{ check.expires_at[:16]|replace('T', ' ') }} UTC. The issue date is user-declared.</p>
+                    <h3 id="forecast-quality-title">{{ _('Forecast with issue date {forecast_origin}', forecast_origin=check.forecast_origin) }}</h3>
+                    <p class="form-help">{{ _('First saved {value} UTC. Expires {value2} UTC. The issue date is user-declared.', value=check.registered_at[:16]|replace('T', ' '), value2=check.expires_at[:16]|replace('T', ' ')) }}</p>
                     <p><strong>{{ timing_labels[check.evaluation_timing] }}</strong>
                         {% if check.evaluation_timing == 'prospective' %}
-                        Data Prism recorded this forecast on its issue date, before the dates it predicts.
+                        {{ _('Data Prism recorded this forecast on its issue date, before the dates it predicts.') }}
                         {% elif check.evaluation_timing == 'retrospective' %}
-                        Data Prism recorded this forecast after its declared issue date. Treat its scores as a retrospective comparison.
+                        {{ _('Data Prism recorded this forecast after its declared issue date. Treat its scores as a retrospective comparison.') }}
                         {% else %}
-                        The recorded timestamp is insufficient to establish the timing of this forecast.
+                        {{ _('The recorded timestamp is insufficient to establish the timing of this forecast.') }}
                         {% endif %}
                     </p>
                     {% if check.series_label %}
-                    <p><strong>Shared daily series</strong> · {{ check.series_label }}</p>
-                    <p class="form-help">Adding or correcting an actual here updates all forecasts linked to this series that cover its date. Each forecast uses its own saved predictions and baseline. Shared actuals are kept while a saved forecast covers their dates.</p>
+                    <p><strong>{{ _('Shared daily series') }}</strong> · {{ check.series_label }}</p>
+                    <p class="form-help">{{ _('Adding or correcting an actual here updates all forecasts linked to this series that cover its date. Each forecast uses its own saved predictions and baseline. Shared actuals are kept while a saved forecast covers their dates.') }}</p>
                     {% endif %}
-                    <p><strong>{{ check.matched_count }} of {{ check.points|length }} forecast dates matched.</strong>
-                        {% if check.matched_count == 0 %}Accuracy is unknown until actuals are added.
-                        {% elif check.matched_count < check.points|length %}Partial results cover the matched dates only.
-                        {% else %}Errors cover all forecast dates using the reported actuals.{% endif %}
+                    <p><strong>{{ _('{matched_count} of {points} forecast dates matched.', matched_count=check.matched_count, points=check.points|length) }}</strong>
+                        {% if check.matched_count == 0 %}{{ _('Accuracy is unknown until actuals are added.') }}
+                        {% elif check.matched_count < check.points|length %}{{ _('Partial results cover the matched dates only.') }}
+                        {% else %}{{ _('Errors cover all forecast dates using the reported actuals.') }}{% endif %}
                     </p>
                     {% if check.model_scores %}
                     <table>
-                        <caption>Errors on the same matched dates</caption>
-                        <thead><tr><th scope="col">Metric</th><th scope="col">Model</th><th scope="col">Baseline</th></tr></thead>
+                        <caption>{{ _('Errors on the same matched dates') }}</caption>
+                        <thead><tr><th scope="col">{{ _('Metric') }}</th><th scope="col">{{ _('Model') }}</th><th scope="col">{{ _('Baseline') }}</th></tr></thead>
                         <tbody>
-                            <tr><th scope="row">MAE</th><td>{{ '%.8g'|format(check.model_scores.mae) }}</td><td>{{ '%.8g'|format(check.baseline_scores.mae) }}</td></tr>
-                            <tr><th scope="row">RMSE</th><td>{{ '%.8g'|format(check.model_scores.rmse) }}</td><td>{{ '%.8g'|format(check.baseline_scores.rmse) }}</td></tr>
+                            <tr><th scope="row">{{ _('MAE') }}</th><td>{{ '%.8g'|format(check.model_scores.mae) }}</td><td>{{ '%.8g'|format(check.baseline_scores.mae) }}</td></tr>
+                            <tr><th scope="row">{{ _('RMSE') }}</th><td>{{ '%.8g'|format(check.model_scores.rmse) }}</td><td>{{ '%.8g'|format(check.baseline_scores.rmse) }}</td></tr>
                             {% if check.model_scores.weighted_absolute_error is defined %}
-                            <tr><th scope="row">Weighted absolute error</th><td>{{ '%.8g'|format(check.model_scores.weighted_absolute_error) }}</td><td>{{ '%.8g'|format(check.baseline_scores.weighted_absolute_error) }}</td></tr>
+                            <tr><th scope="row">{{ _('Weighted absolute error') }}</th><td>{{ '%.8g'|format(check.model_scores.weighted_absolute_error) }}</td><td>{{ '%.8g'|format(check.baseline_scores.weighted_absolute_error) }}</td></tr>
                             {% endif %}
                         </tbody>
                     </table>
                     {% endif %}
-                    <p class="form-help">Model {{ check.model_name }} · baseline {{ check.baseline_name }}. Lower errors are better. Data Prism uses the facts you supply, and cannot verify when they became available.</p>
+                    <p class="form-help">{{ _('Model {model_name} · baseline {baseline_name}. Lower errors are better. Data Prism uses the facts you supply, and cannot verify when they became available.', model_name=check.model_name, baseline_name=check.baseline_name) }}</p>
                     {% if check.series_label %}
                     {% set evaluation = check.series_evaluation %}
                     {% set breaches = evaluation.leads|selectattr('quality_status', 'equalto', 'above_limit')|map(attribute='lead_days')|list %}
                     {% if breaches %}
-                    <p class="notice notice-error"><strong>Model MAE above limit.</strong> Affected lead times in days {{ breaches|join(', ') }}.</p>
+                    <p class="notice notice-error"><strong>{{ _('Model MAE above limit.') }}</strong> {{ _('Affected lead times in days {breaches}.', breaches=breaches|join(', ')) }}</p>
                     {% endif %}
                     <details class="model-inference actual-correction">
-                        <summary>Prospective accuracy by lead time</summary>
-                        <p class="form-help">This comparison uses saved prospective forecasts for this series and this model. A lead of 1 means the next day. Coverage shows how many actuals you supplied out of the dates due after the reporting delay. Both MAE values use the same reported actuals.</p>
+                        <summary>{{ _('Prospective accuracy by lead time') }}</summary>
+                        <p class="form-help">{{ _('This comparison uses saved prospective forecasts for this series and this model. A lead of 1 means the next day. Coverage shows how many actuals you supplied out of the dates due after the reporting delay. Both MAE values use the same reported actuals.') }}</p>
                         {% if evaluation.maximum_mae is not none %}
-                        <p class="form-help">The model’s MAE limit is {{ '%.8g'|format(evaluation.maximum_mae) }} ({{ check.target_unit }}). Each lead needs at least {{ evaluation.minimum_quality_dates }} dates with all due actuals reported before the limit is checked.</p>
+                        <p class="form-help">{{ _('The model’s MAE limit is {value} ({target_unit}). Each lead needs at least {minimum_quality_dates} dates with all due actuals reported before the limit is checked.', value='%.8g'|format(evaluation.maximum_mae), target_unit=check.target_unit, minimum_quality_dates=evaluation.minimum_quality_dates) }}</p>
                         {% set quality_labels = {
-                            'too_few_dates': 'Too few dates',
-                            'missing_actuals': 'Missing actuals',
-                            'above_limit': 'Above limit',
-                            'within_limit': 'Within limit'
+                            'too_few_dates': _('Too few dates'),
+                            'missing_actuals': _('Missing actuals'),
+                            'above_limit': _('Above limit'),
+                            'within_limit': _('Within limit')
                         } %}
                         {% endif %}
                         {% if evaluation.forecast_count == 0 %}
-                        <p>No prospective forecasts are saved for this model and series.</p>
+                        <p>{{ _('No prospective forecasts are saved for this model and series.') }}</p>
                         {% elif evaluation.leads|sum(attribute='due_count') == 0 %}
-                        <p>Actuals are still pending under the reporting delay.</p>
+                        <p>{{ _('Actuals are still pending under the reporting delay.') }}</p>
                         {% else %}
-                        <p>{{ evaluation.forecast_count }} saved prospective {{ 'forecast' if evaluation.forecast_count == 1 else 'forecasts' }}.</p>
+                        <p>{{ plural(evaluation.forecast_count, '{count} saved prospective forecast.', '{count} saved prospective forecasts.') }}</p>
                         <table>
-                            <caption>Mean absolute error by lead time</caption>
-                            <thead><tr><th scope="col">Lead (days)</th><th scope="col">Matched / due</th><th scope="col">Model MAE</th><th scope="col">Baseline MAE</th>{% if evaluation.maximum_mae is not none %}<th scope="col">Limit status</th>{% endif %}</tr></thead>
+                            <caption>{{ _('Mean absolute error by lead time') }}</caption>
+                            <thead><tr><th scope="col">{{ _('Lead (days)') }}</th><th scope="col">{{ _('Matched / due') }}</th><th scope="col">{{ _('Model MAE') }}</th><th scope="col">{{ _('Baseline MAE') }}</th>{% if evaluation.maximum_mae is not none %}<th scope="col">{{ _('Limit status') }}</th>{% endif %}</tr></thead>
                             <tbody>
                                 {% for lead in evaluation.leads %}
                                 <tr>
                                     <th scope="row">{{ lead.lead_days }}</th>
                                     <td>{{ lead.matched_count }} / {{ lead.due_count }}</td>
-                                    <td>{{ '%.8g'|format(lead.model_mae) if lead.model_mae is not none else 'Pending' }}</td>
-                                    <td>{{ '%.8g'|format(lead.baseline_mae) if lead.baseline_mae is not none else 'Pending' }}</td>
+                                    <td>{{ '%.8g'|format(lead.model_mae) if lead.model_mae is not none else _('Pending') }}</td>
+                                    <td>{{ '%.8g'|format(lead.baseline_mae) if lead.baseline_mae is not none else _('Pending') }}</td>
                                     {% if lead.quality_status %}<td>{{ quality_labels[lead.quality_status] }}</td>{% endif %}
                                 </tr>
                                 {% endfor %}
@@ -307,69 +308,69 @@
                     </details>
                     {% if evaluation.comparison_options or evaluation.comparison_unavailable %}
                     <details class="model-inference actual-correction"{% if evaluation.comparison or evaluation.comparison_unavailable %} open{% endif %}>
-                        <summary>Compare model versions</summary>
+                        <summary>{{ _('Compare model versions') }}</summary>
                         {% if candidate_review_error %}
                         <p class="notice notice-error" role="alert" tabindex="-1" autofocus>{{ candidate_review_error }}
-                            <a href="{{ url_for('vibedash.forecast_outcome', prediction_id=check.prediction_id, compare=evaluation.comparison.sha if evaluation.comparison else none, _anchor='forecast-quality') }}">Reload comparison</a>
+                            <a href="{{ url_for('vibedash.forecast_outcome', prediction_id=check.prediction_id, compare=evaluation.comparison.sha if evaluation.comparison else none, _anchor='forecast-quality') }}">{{ _('Reload comparison') }}</a>
                         </p>
                         {% endif %}
-                        <p id="forecast-comparison-help" class="form-help">Both versions must have saved prospective forecasts for the same issue date and lead time. The comparison uses the same reported actuals for both versions.</p>
+                        <p id="forecast-comparison-help" class="form-help">{{ _('Both versions must have saved prospective forecasts for the same issue date and lead time. The comparison uses the same reported actuals for both versions.') }}</p>
                         {% if evaluation.comparison_options %}
                         <form class="model-inference-form" method="get"
                             action="{{ url_for('vibedash.forecast_outcome', prediction_id=check.prediction_id, _anchor='forecast-quality') }}">
-                            <label for="forecast-comparison-model">Comparison model</label>
+                            <label for="forecast-comparison-model">{{ _('Comparison model') }}</label>
                             <select id="forecast-comparison-model" name="compare" aria-describedby="forecast-comparison-help" required>
-                                <option value="">Choose a model version</option>
+                                <option value="">{{ _('Choose a model version') }}</option>
                                 {% for model in evaluation.comparison_options %}
-                                <option value="{{ model.sha }}"{% if evaluation.comparison and evaluation.comparison.sha == model.sha %} selected{% endif %}>{{ model.model_name }} · {{ model.sha[:12] }} · trained through {{ model.trained_through }}</option>
+                                <option value="{{ model.sha }}"{% if evaluation.comparison and evaluation.comparison.sha == model.sha %} selected{% endif %}>{{ _('{model_name} · {value} · trained through {trained_through}', model_name=model.model_name, value=model.sha[:12], trained_through=model.trained_through) }}</option>
                                 {% endfor %}
                             </select>
-                            <button type="submit" class="button button-primary">Compare versions</button>
+                            <button type="submit" class="button button-primary">{{ _('Compare versions') }}</button>
                         </form>
                         {% endif %}
                         {% if evaluation.comparison_unavailable %}
-                        <p role="status">Choose an available model version from this shared series.</p>
+                        <p role="status">{{ _('Choose an available model version from this shared series.') }}</p>
                         {% elif evaluation.comparison %}
                         {% set policy = evaluation.comparison.review_policy %}
                         {% if policy %}
-                        <p class="form-help">Candidate review uses the selected model’s recorded criteria. The candidate needs strictly lower weighted error and at least {{ '%.8g'|format(100 * policy.minimum_improvement) }}% improvement{% if policy.maximum_mae is not none %}, with MAE at or below {{ '%.8g'|format(policy.maximum_mae) }} ({{ check.target_unit }}){% endif %}. Each lead needs at least {{ evaluation.minimum_quality_dates }} due dates, a paired forecast for every selected-model issue since the candidate’s first retained prospective issue, and all corresponding actuals.</p>
+                        <p class="form-help">{{ _('Candidate review uses the selected model’s recorded criteria. The candidate needs strictly lower weighted error and at least {value}% improvement', value='%.8g'|format(100 * policy.minimum_improvement)) }}{% if policy.maximum_mae is not none %}{{ _(', with MAE at or below {value} ({target_unit})', value='%.8g'|format(policy.maximum_mae), target_unit=check.target_unit) }}{% endif %}{{ _('. Each lead needs at least {minimum_quality_dates} due dates, a paired forecast for every selected-model issue since the candidate’s first retained prospective issue, and all corresponding actuals.', minimum_quality_dates=evaluation.minimum_quality_dates) }}</p>
                         {% set review_labels = {
-                            'too_few_dates': 'Too few dates',
-                            'missing_issues': 'Missing paired forecasts',
-                            'missing_actuals': 'Missing actuals',
-                            'meets_criteria': 'Meets criteria',
-                            'below_criteria': 'Below criteria'
+                            'too_few_dates': _('Too few dates'),
+                            'missing_issues': _('Missing paired forecasts'),
+                            'missing_actuals': _('Missing actuals'),
+                            'meets_criteria': _('Meets criteria'),
+                            'below_criteria': _('Below criteria')
                         } %}
                         {% else %}
-                        <p class="form-help">Candidate review requires recorded decision criteria from the selected model.</p>
+                        <p class="form-help">{{ _('Candidate review requires recorded decision criteria from the selected model.') }}</p>
                         {% endif %}
                         {% if evaluation.comparison.leads %}
                         {% set recorded_evidence = check.candidate_reviews|map(attribute='evidence_sha256')|list %}
                         <table>
-                            <caption>Paired MAE by lead time ({{ check.target_unit }})</caption>
-                            <thead><tr><th scope="col">Lead (days)</th><th scope="col">Matched / due pairs</th><th scope="col">Selected model MAE</th><th scope="col">Comparison model MAE</th>{% if policy %}<th scope="col">Candidate review</th>{% endif %}</tr></thead>
+                            <caption>{{ _('Paired MAE by lead time ({target_unit})', target_unit=check.target_unit) }}</caption>
+                            <thead><tr><th scope="col">{{ _('Lead (days)') }}</th><th scope="col">{{ _('Matched / due pairs') }}</th><th scope="col">{{ _('Selected model MAE') }}</th><th scope="col">{{ _('Comparison model MAE') }}</th>{% if policy %}<th scope="col">{{ _('Candidate review') }}</th>{% endif %}</tr></thead>
                             <tbody>
                                 {% for lead in evaluation.comparison.leads %}
                                 <tr>
                                     <th scope="row">{{ lead.lead_days }}</th>
                                     <td>{{ lead.matched_count }} / {{ lead.due_count }}</td>
-                                    <td>{{ '%.8g'|format(lead.current_mae) if lead.current_mae is not none else 'Pending' }}</td>
-                                    <td>{{ '%.8g'|format(lead.candidate_mae) if lead.candidate_mae is not none else 'Pending' }}</td>
+                                    <td>{{ '%.8g'|format(lead.current_mae) if lead.current_mae is not none else _('Pending') }}</td>
+                                    <td>{{ '%.8g'|format(lead.candidate_mae) if lead.candidate_mae is not none else _('Pending') }}</td>
                                     {% if policy %}
                                     <td>
                                         <strong>{{ review_labels[lead.review.status] }}</strong>
                                         {% if lead.review.status == 'missing_issues' %}
-                                        <br>{{ lead.due_count }} / {{ lead.review.expected }} forecast pairs
+                                        <br>{{ _('{due_count} / {expected} forecast pairs', due_count=lead.due_count, expected=lead.review.expected) }}
                                         {% elif lead.review.checks is defined %}
-                                            <br>Weighted error {{ '%.8g'|format(lead.review.current_weighted_error) }} → {{ '%.8g'|format(lead.review.candidate_weighted_error) }}
+                                            <br>{{ _('Weighted error {value} → {value2}', value='%.8g'|format(lead.review.current_weighted_error), value2='%.8g'|format(lead.review.candidate_weighted_error)) }}
                                             {% if not lead.review.checks.strictly_lower_weighted_error or not lead.review.checks.minimum_improvement %}
-                                            <br>Weighted improvement target unmet
+                                            <br>{{ _('Weighted improvement target unmet') }}
                                             {% endif %}
                                             {% if not lead.review.checks.maximum_mae %}
-                                            <br>MAE above limit
+                                            <br>{{ _('MAE above limit') }}
                                             {% endif %}
                                             {% if lead.evidence_sha256 in recorded_evidence %}
-                                            <br><a href="#candidate-review-history">Decision recorded</a>
+                                            <br><a href="#candidate-review-history">{{ _('Decision recorded') }}</a>
                                             {% endif %}
                                         {% endif %}
                                     </td>
@@ -383,44 +384,42 @@
                         <form class="model-inference-form" method="post"
                             action="{{ url_for('vibedash.forecast_candidate_review', prediction_id=check.prediction_id, compare=evaluation.comparison.sha, _anchor='forecast-quality') }}">
                             <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
-                            <label for="candidate-decision">Decision by forecast lead</label>
+                            <label for="candidate-decision">{{ _('Decision by forecast lead') }}</label>
                             <select id="candidate-decision" name="candidate_decision" required>
-                                <option value="">Choose a lead and decision</option>
+                                <option value="">{{ _('Choose a lead and decision') }}</option>
                                 {% for lead in reviewable %}
-                                <option value="{{ lead.evidence_sha256 }}:keep_selected">{{ lead.lead_days }}-day lead · Keep selected model</option>
+                                <option value="{{ lead.evidence_sha256 }}:keep_selected">{{ _('{lead_days}-day lead · Keep selected model', lead_days=lead.lead_days) }}</option>
                                 {% if lead.review.status == 'meets_criteria' %}
-                                <option value="{{ lead.evidence_sha256 }}:recommend">{{ lead.lead_days }}-day lead · Recommend candidate</option>
+                                <option value="{{ lead.evidence_sha256 }}:recommend">{{ _('{lead_days}-day lead · Recommend candidate', lead_days=lead.lead_days) }}</option>
                                 {% endif %}
                                 {% endfor %}
                             </select>
-                            <button type="submit" class="button button-primary">Record decision</button>
+                            <button type="submit" class="button button-primary">{{ _('Record decision') }}</button>
                         </form>
                         {% endif %}
                         {% else %}
-                        <p>No paired dates are due for these versions yet.</p>
+                        <p>{{ _('No paired dates are due for these versions yet.') }}</p>
                         {% endif %}
                         {% endif %}
                     </details>
                     {% endif %}
                     {% if check.candidate_reviews %}
                     <details class="model-inference actual-correction" id="candidate-review-history" open>
-                        <summary>Recorded model decisions</summary>
+                        <summary>{{ _('Recorded model decisions') }}</summary>
                         <ul>
                             {% for record in check.candidate_reviews %}
                             {% set evidence = record.evidence %}
                             <li>
-                                <strong>{{ 'Candidate recommended' if record.decision == 'recommend' else 'Selected model kept' }}</strong>
-                                · {{ evidence.lead_days }}-day lead ·
-                                <time datetime="{{ record.recorded_at }}">{{ record.recorded_at[:16]|replace('T', ' ') }} UTC</time>
-                                <br>{{ evidence.selected_sha[:12] }} → {{ evidence.candidate_sha[:12] }}
-                                · {{ evidence.matched_count }} paired dates from {{ evidence.first_date }} through {{ evidence.last_date }}
-                                <br>MAE {{ '%.8g'|format(evidence.current_mae) }} → {{ '%.8g'|format(evidence.candidate_mae) }} ({{ check.target_unit }})
-                                · Weighted error {{ '%.8g'|format(evidence.review.current_weighted_error) }} → {{ '%.8g'|format(evidence.review.candidate_weighted_error) }}
-                                <br>Required improvement {{ '%.8g'|format(100 * evidence.policy.minimum_improvement) }}%
+                                <strong>{{ _('Candidate recommended') if record.decision == 'recommend' else _('Selected model kept') }}</strong>
+                                {{ _('· {lead_days}-day lead ·', lead_days=evidence.lead_days) }}
+                                <time datetime="{{ record.recorded_at }}">{{ _('{value} UTC', value=record.recorded_at[:16]|replace('T', ' ')) }}</time>
+                                <br>{{ _('{value} → {value2} · {matched_count} paired dates from {first_date} through {last_date}', value=evidence.selected_sha[:12], value2=evidence.candidate_sha[:12], matched_count=evidence.matched_count, first_date=evidence.first_date, last_date=evidence.last_date) }}
+                                <br>{{ _('MAE {value} → {value2} ({target_unit}) · Weighted error {value3} → {value4}', value='%.8g'|format(evidence.current_mae), value2='%.8g'|format(evidence.candidate_mae), target_unit=check.target_unit, value3='%.8g'|format(evidence.review.current_weighted_error), value4='%.8g'|format(evidence.review.candidate_weighted_error)) }}
+                                <br>{{ _('Required improvement {value}%', value='%.8g'|format(100 * evidence.policy.minimum_improvement)) }}
                                 {% if evidence.policy.maximum_mae is not none %}
-                                · MAE limit {{ '%.8g'|format(evidence.policy.maximum_mae) }} ({{ check.target_unit }})
+                                {{ _('· MAE limit {value} ({target_unit})', value='%.8g'|format(evidence.policy.maximum_mae), target_unit=check.target_unit) }}
                                 {% endif %}
-                                · Error weights {{ '%.8g'|format(evidence.policy.underprediction_weight) }} under / {{ '%.8g'|format(evidence.policy.overprediction_weight) }} over
+                                {{ _('· Error weights {value} under / {value2} over', value='%.8g'|format(evidence.policy.underprediction_weight), value2='%.8g'|format(evidence.policy.overprediction_weight)) }}
                             </li>
                             {% endfor %}
                         </ul>
@@ -428,11 +427,11 @@
                     {% endif %}
                     {% endif %}
                     <table>
-                        <caption>{{ check.target_column }} ({{ check.target_unit }}) by date</caption>
-                        <thead><tr><th scope="col">Date</th><th scope="col">Model</th><th scope="col">Baseline</th><th scope="col">Actual</th></tr></thead>
+                        <caption>{{ _('{target_column} ({target_unit}) by date', target_column=check.target_column, target_unit=check.target_unit) }}</caption>
+                        <thead><tr><th scope="col">{{ _('Date') }}</th><th scope="col">{{ _('Model') }}</th><th scope="col">{{ _('Baseline') }}</th><th scope="col">{{ _('Actual') }}</th></tr></thead>
                         <tbody>
                             {% for point in check.points %}
-                            <tr><th scope="row">{{ point.date }}</th><td>{{ '%.8g'|format(point.prediction) }}</td><td>{{ '%.8g'|format(point.baseline) }}</td><td>{{ '%.8g'|format(point.actual) if point.actual is not none else 'Pending' }}</td></tr>
+                            <tr><th scope="row">{{ point.date }}</th><td>{{ '%.8g'|format(point.prediction) }}</td><td>{{ '%.8g'|format(point.baseline) }}</td><td>{{ '%.8g'|format(point.actual) if point.actual is not none else _('Pending') }}</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -440,30 +439,30 @@
                         action="{{ url_for('vibedash.forecast_outcome', prediction_id=check.prediction_id, _anchor='forecast-quality') }}">
                         <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
                         {% if actuals_error %}
-                        <p id="actuals-error" class="notice notice-error" role="alert" tabindex="-1" autofocus>{{ actuals_error }} <a href="#actuals-file">Review upload</a></p>
+                        <p id="actuals-error" class="notice notice-error" role="alert" tabindex="-1" autofocus>{{ actuals_error }} <a href="#actuals-file">{{ _('Review upload') }}</a></p>
                         {% endif %}
-                        <label for="actuals-file">Daily actuals CSV (required)</label>
+                        <label for="actuals-file">{{ _('Daily actuals CSV (required)') }}</label>
                         <input id="actuals-file" name="actuals_csv" type="file" accept=".csv,text/csv" required
                             aria-describedby="actuals-help{% if actuals_error %} actuals-error{% endif %}"{% if actuals_error %} aria-invalid="true"{% endif %}>
-                        <p id="actuals-help" class="form-help">UTF-8, up to 16 KiB. Use the header <code>date,actual</code> and one row per forecast date you can report. Dates are eligible after the {{ check.reporting_delay_days }}-day reporting delay, using today in UTC. Use the correction form to revise a saved value.</p>
-                        <button type="submit" class="button button-primary">Add actuals</button>
+                        <p id="actuals-help" class="form-help">{{ _('UTF-8, up to 16 KiB. Use the header') }} <code>date,actual</code> {{ _('and one row per forecast date you can report. Dates are eligible after the {reporting_delay_days}-day reporting delay, using today in UTC. Use the correction form to revise a saved value.', reporting_delay_days=check.reporting_delay_days) }}</p>
+                        <button type="submit" class="button button-primary">{{ _('Add actuals') }}</button>
                     </form>
                     {% if check.matched_count or correction_error %}
                     <details class="model-inference actual-correction"{% if correction_error %} open{% endif %}>
-                        <summary>Correct a saved actual</summary>
+                        <summary>{{ _('Correct a saved actual') }}</summary>
                         <form class="model-inference-form" method="post"
                             action="{{ url_for('vibedash.forecast_outcome_correct', prediction_id=check.prediction_id, _anchor='forecast-quality') }}">
                             <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
                             {% if correction_error %}
                             <p class="notice notice-error" role="alert" tabindex="-1" autofocus>
-                                {% if correction_error.field %}<a href="#correction-{{ correction_error.field }}">Review the correction</a>
+                                {% if correction_error.field %}<a href="#correction-{{ correction_error.field }}">{{ _('Review the correction') }}</a>
                                 {% else %}{{ correction_error.message }}{% endif %}
                             </p>
                             {% endif %}
-                            <label for="correction-date">Date and current actual (required)</label>
+                            <label for="correction-date">{{ _('Date and current actual (required)') }}</label>
                             <select id="correction-date" name="correction_date" required
                                 {% if correction_error and correction_error.field == 'date' %}aria-invalid="true" aria-describedby="correction-date-error"{% endif %}>
-                                <option value="">Choose a date</option>
+                                <option value="">{{ _('Choose a date') }}</option>
                                 {% for point in check.points if point.actual is not none %}
                                 <option value="{{ point.date }}:{{ point.revision }}">{{ point.date }} · {{ point.actual }}</option>
                                 {% endfor %}
@@ -471,37 +470,37 @@
                             {% if correction_error and correction_error.field == 'date' %}
                             <p id="correction-date-error" class="form-help">{{ correction_error.message }}</p>
                             {% endif %}
-                            <label for="correction-value">Corrected actual (required)</label>
+                            <label for="correction-value">{{ _('Corrected actual (required)') }}</label>
                             <input id="correction-value" name="correction_value" type="text" inputmode="decimal" maxlength="100" required
                                 {% if correction_error and correction_error.field == 'value' %}aria-invalid="true" aria-describedby="correction-value-error"{% endif %}>
                             {% if correction_error and correction_error.field == 'value' %}
                             <p id="correction-value-error" class="form-help">{{ correction_error.message }}</p>
                             {% endif %}
-                            <label for="correction-reason">Reason for correction (required)</label>
+                            <label for="correction-reason">{{ _('Reason for correction (required)') }}</label>
                             <input id="correction-reason" name="correction_reason" type="text" maxlength="300" required
                                 aria-describedby="correction-help{% if correction_error and correction_error.field == 'reason' %} correction-reason-error{% endif %}"
                                 {% if correction_error and correction_error.field == 'reason' %}aria-invalid="true"{% endif %}>
                             {% if correction_error and correction_error.field == 'reason' %}
                             <p id="correction-reason-error" class="form-help">{{ correction_error.message }}</p>
                             {% endif %}
-                            <p id="correction-help" class="form-help">The correction and reason are saved in this forecast’s history. Keep the reason brief and omit sensitive information.</p>
-                            <button type="submit" class="button button-primary">Save correction</button>
+                            <p id="correction-help" class="form-help">{{ _('The correction and reason are saved in this forecast’s history. Keep the reason brief and omit sensitive information.') }}</p>
+                            <button type="submit" class="button button-primary">{{ _('Save correction') }}</button>
                         </form>
                     </details>
                     {% endif %}
                     {% if check.corrections %}
                     <details class="model-inference actual-correction">
-                        <summary>Actual correction history</summary>
-                        <p class="form-help">The score above uses the current value for each date. This history shows the absolute error for each version against the same saved predictions.</p>
+                        <summary>{{ _('Actual correction history') }}</summary>
+                        <p class="form-help">{{ _('The score above uses the current value for each date. This history shows the absolute error for each version against the same saved predictions.') }}</p>
                         {% for item in check.corrections %}
                         <h4>{{ item.date }}</h4>
                         <ol>
                             {% for version in item.versions %}
                             <li>
-                                <strong>{{ version.value }}{% if loop.last %} (current){% endif %}</strong> ·
-                                <time datetime="{{ version.received_at }}">{{ version.received_at[:19]|replace('T', ' ') }} UTC</time><br>
-                                Model error {{ '%.8g'|format(version.model_error) }} · baseline error {{ '%.8g'|format(version.baseline_error) }}<br>
-                                {{ version.reason if version.reason is not none else 'Original reported actual' }}
+                                <strong>{{ version.value }}{% if loop.last %} {{ _('(current)') }}{% endif %}</strong> ·
+                                <time datetime="{{ version.received_at }}">{{ _('{value} UTC', value=version.received_at[:19]|replace('T', ' ')) }}</time><br>
+                                {{ _('Model error {value} · baseline error {value2}', value='%.8g'|format(version.model_error), value2='%.8g'|format(version.baseline_error)) }}<br>
+                                {{ version.reason if version.reason is not none else _('Original reported actual') }}
                             </li>
                             {% endfor %}
                         </ol>
@@ -513,44 +512,44 @@
             </section>
             {% endif %}
             <section class="export-card" aria-labelledby="account-export-title">
-                <h2 id="account-export-title">Export account data</h2>
-                <p class="form-help">Download the newest 50 jobs, newest 100 decision cases, and retained security activity owned by this account.</p>
-                <p class="form-help">Raw datasets, prompts, filenames, schema/session data, and global pilot metrics are excluded. The export is assembled in memory and is not written as an artifact.</p>
+                <h2 id="account-export-title">{{ _('Export account data') }}</h2>
+                <p class="form-help">{{ _('Download the newest 50 jobs, newest 100 decision cases, and retained security activity owned by this account.') }}</p>
+                <p class="form-help">{{ _('Raw datasets, prompts, filenames, schema/session data, and global pilot metrics are excluded. The export is assembled in memory and is not written as an artifact.') }}</p>
                 <form method="post" action="{{ url_for('vibedash.account_export') }}" class="export-form">
                     <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
-                    <button type="submit" class="button button-secondary">Download account export</button>
+                    <button type="submit" class="button button-secondary">{{ _('Download account export') }}</button>
                 </form>
             </section>
 
             <section class="danger-zone" aria-labelledby="account-delete-title">
-                <p class="eyebrow danger-eyebrow">Danger zone</p>
-                <h2 id="account-delete-title">Delete pilot account</h2>
-                <p class="danger-lead">This is permanent for the account record. To continue, enter your current password and type <code>DELETE</code> exactly.</p>
+                <p class="eyebrow danger-eyebrow">{{ _('Danger zone') }}</p>
+                <h2 id="account-delete-title">{{ _('Delete pilot account') }}</h2>
+                <p class="danger-lead">{{ _('This is permanent for the account record. To continue, enter your current password and type') }} <code>{{ _('DELETE') }}</code> {{ _('exactly.') }}</p>
                 <div class="danger-notice" role="note">
-                    <h3>What to expect</h3>
+                    <h3>{{ _('What to expect') }}</h3>
                     <ul>
-                        <li>Deletion is blocked while this account has queued or running jobs. Wait for them to finish, then retry.</li>
-                        <li>Account-owned jobs, decision cases, opt-in pilot measurements, and server artifacts that can be safely identified as this account's are purged.</li>
-                        <li>Classic analysis and monitoring data are not account-owned by this action.</li>
-                        <li>Local copies and downloads, plus historical offline backups, are not erased. Free-host storage may disappear earlier after a restart or redeploy.</li>
-                        <li>Deletion is not cross-store atomic; unidentifiable orphan files may remain until normal retention cleanup.</li>
+                        <li>{{ _('Deletion is blocked while this account has queued or running jobs. Wait for them to finish, then retry.') }}</li>
+                        <li>{{ _('Account-owned jobs, decision cases, opt-in pilot measurements, and server artifacts that can be safely identified as this account\'s are purged.') }}</li>
+                        <li>{{ _('Classic analysis and monitoring data are not account-owned by this action.') }}</li>
+                        <li>{{ _('Local copies and downloads, plus historical offline backups, are not erased. Free-host storage may disappear earlier after a restart or redeploy.') }}</li>
+                        <li>{{ _('Deletion is not cross-store atomic; unidentifiable orphan files may remain until normal retention cleanup.') }}</li>
                     </ul>
                 </div>
                 <form method="post" action="{{ url_for('vibedash.account_delete') }}" class="delete-form">
                     <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
-                    <label for="delete-current-password">Current password</label>
+                    <label for="delete-current-password">{{ _('Current password') }}</label>
                     <input id="delete-current-password" name="current_password" type="password" autocomplete="current-password" required>
-                    <label for="delete-confirmation">Type DELETE to confirm</label>
-                    <input id="delete-confirmation" name="delete_confirmation" type="text" value="" autocomplete="off" autocapitalize="characters" spellcheck="false" pattern="DELETE" title="Type DELETE exactly." required aria-describedby="delete-confirmation-help">
-                    <p id="delete-confirmation-help" class="form-help">Enter the uppercase word <code>DELETE</code>. This browser check does not replace server-side validation.</p>
-                    <button type="submit" class="button button-danger">Delete account permanently</button>
+                    <label for="delete-confirmation">{{ _('Type DELETE to confirm') }}</label>
+                    <input id="delete-confirmation" name="delete_confirmation" type="text" value="" autocomplete="off" autocapitalize="characters" spellcheck="false" pattern="DELETE" title="{{ _('Type DELETE exactly.') }}" required aria-describedby="delete-confirmation-help">
+                    <p id="delete-confirmation-help" class="form-help">{{ _('Enter the uppercase word') }} <code>{{ _('DELETE') }}</code>{{ _('. This browser check does not replace server-side validation.') }}</p>
+                    <button type="submit" class="button button-danger">{{ _('Delete account permanently') }}</button>
                 </form>
             </section>
 
             <aside class="disclosure" aria-labelledby="pilot-disclosure-title">
-                <h2 id="pilot-disclosure-title">Pilot account notes</h2>
-                <p>Password recovery requires a saved one-time code. There is no email recovery or email verification in this pilot, and support cannot bypass a missing code.</p>
-                <p>Free-host storage is ephemeral and may be erased after a restart or redeploy. Keep your own copy of important results.</p>
+                <h2 id="pilot-disclosure-title">{{ _('Pilot account notes') }}</h2>
+                <p>{{ _('Password recovery requires a saved one-time code. There is no email recovery or email verification in this pilot, and support cannot bypass a missing code.') }}</p>
+                <p>{{ _('Free-host storage is ephemeral and may be erased after a restart or redeploy. Keep your own copy of important results.') }}</p>
             </aside>
         </section>
     </main>

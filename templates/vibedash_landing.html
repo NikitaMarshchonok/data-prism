@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang or 'en' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Data Prism turns tabular data into evidence-backed insights, validated analysis, and monitoring-ready dashboards.">
-    <title>Data Prism · Evidence-first analytics</title>
+    <meta name="description" content="{{ _('Data Prism turns tabular data into evidence-backed insights, validated analysis, and monitoring-ready dashboards.') }}">
+    <title>{{ _('Data Prism · Evidence-first analytics') }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -14,33 +14,34 @@
     <div class="page-glow page-glow-one" aria-hidden="true"></div>
     <div class="page-glow page-glow-two" aria-hidden="true"></div>
 
-    <nav class="site-nav" aria-label="Main navigation">
-        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="Data Prism home">
-            <span class="brand-mark" aria-hidden="true">DP</span>
-            <span>Data Prism</span>
+    <nav class="site-nav" aria-label="{{ _('Main navigation') }}">
+        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="{{ _('Data Prism home') }}">
+            <span class="brand-mark" aria-hidden="true">{{ _('DP') }}</span>
+            <span>{{ _('Data Prism') }}</span>
         </a>
         <div class="nav-links">
-            <a href="#workspace">Workspace</a>
-            <a href="#capabilities">Capabilities</a>
-            <a href="{{ url_for('vibedash.analysis_history') }}">History</a>
-            <a href="{{ url_for('vibedash.decision_cases') }}">Decisions</a>
-            <a href="{{ url_for('vibedash.pricing') }}">Pricing</a>
-            <a href="{{ url_for('upload_file') }}">Classic analysis</a>
+            <a href="#workspace">{{ _('Workspace') }}</a>
+            <a href="#capabilities">{{ _('Capabilities') }}</a>
+            <a href="{{ url_for('vibedash.analysis_history') }}">{{ _('History') }}</a>
+            <a href="{{ url_for('vibedash.decision_cases') }}">{{ _('Decisions') }}</a>
+            <a href="{{ url_for('vibedash.pricing') }}">{{ _('Pricing') }}</a>
+            <a href="{{ url_for('upload_file') }}">{{ _('Classic analysis') }}</a>
         </div>
-        <div class="engine-status" title="Deterministic analytics work without an external model">
+        <div class="engine-status" title="{{ _('Deterministic analytics work without an external model') }}">
             <span class="status-dot"></span>
-            Evidence engine ready
+            {{ _('Evidence engine ready') }}
         </div>
-        <div class="account-nav" aria-label="Account">
+        {% include '_language_switch.html' %}
+        <div class="account-nav" aria-label="{{ _('Account') }}">
             {% if account %}
                 <a class="account-email" href="{{ url_for('vibedash.account_settings') }}">{{ account.email }}</a>
                 <form method="post" action="/vibedash/logout">
                     <input type="hidden" name="csrf_token" value="{{ auth_csrf_token }}">
-                    <button type="submit" class="account-link">Sign out</button>
+                    <button type="submit" class="account-link">{{ _('Sign out') }}</button>
                 </form>
             {% else %}
-                <a href="/vibedash/login">Sign in</a>
-                <a class="account-join" href="/vibedash/register">Create account</a>
+                <a href="/vibedash/login">{{ _('Sign in') }}</a>
+                <a class="account-join" href="/vibedash/register">{{ _('Create account') }}</a>
             {% endif %}
         </div>
     </nav>
@@ -48,9 +49,9 @@
     <main>
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
-                <section class="flash-stack" aria-label="Notifications">
+                <section class="flash-stack" aria-label="{{ _('Notifications') }}">
                     {% for category, message in messages %}
-                        <div class="flash-message flash-{{ category }}">{{ message }}</div>
+                        <div class="flash-message flash-{{ category }}">{{ _(message) }}</div>
                     {% endfor %}
                 </section>
             {% endif %}
@@ -58,105 +59,104 @@
 
         <section class="hero">
             <div class="hero-copy">
-                <div class="eyebrow"><span></span> Evidence-first automated data science</div>
-                <h1>From raw tables to <em>defensible decisions.</em></h1>
+                <div class="eyebrow"><span></span> {{ _('Evidence-first automated data science') }}</div>
+                <h1>{{ _('From raw tables to') }} <em>{{ _('defensible decisions.') }}</em></h1>
                 <p class="hero-description">
-                    Profile data quality, validate statistical signals, explore anomalies,
-                    and turn findings into a monitoring-ready dashboard—without hiding the evidence.
+                    {{ _('Profile data quality, validate statistical signals, explore anomalies, and turn findings into a monitoring-ready dashboard—without hiding the evidence.') }}
                 </p>
                 {% set landing_variant = product_variant('landing_demo_first') if product_variant is defined else None %}
                 <div class="hero-actions{% if landing_variant == 'demo_first' %} demo-first{% endif %}">
-                    <a class="button {{ 'button-secondary' if landing_variant == 'demo_first' else 'button-primary' }}" href="#workspace">Analyze your data</a>
+                    <a class="button {{ 'button-secondary' if landing_variant == 'demo_first' else 'button-primary' }}" href="#workspace">{{ _('Analyze your data') }}</a>
                     <form id="demo-form" method="POST" action="{{ url_for('vibedash.preview') }}">
                         <input type="hidden" name="csrf_token" value="{{ pilot_csrf_token }}">
                         <input type="hidden" name="demo_dataset" value="saas_growth">
                         <input type="hidden" name="prompt" value="{{ demo_prompt }}">
                         <button class="button {{ 'button-primary' if landing_variant == 'demo_first' else 'button-secondary' }} demo-submit" id="demo-submit" type="submit" aria-describedby="demo-loading-status">
-                            <span id="demo-submit-label">Run the live demo</span>
+                            <span id="demo-submit-label">{{ _('Run the live demo') }}</span>
                             <span id="demo-submit-arrow" aria-hidden="true">→</span>
                         </button>
                         <span class="demo-loading-status" id="demo-loading-status" role="status" aria-live="polite" hidden>
-                            Building the evidence dashboard. This can take up to a minute.
+                            {{ _('Building the evidence dashboard. This can take up to a minute.') }}
                         </span>
                     </form>
                 </div>
                 <label class="pilot-consent">
                     <input type="checkbox" form="demo-form" name="pilot_metrics" value="yes">
-                    <span>Optional: share usage milestones for this demo. <a href="#pilot-privacy">What is collected?</a></span>
+                    <span>{{ _('Optional: share usage milestones for this demo.') }} <a href="#pilot-privacy">{{ _('What is collected?') }}</a></span>
                 </label>
-                <ul class="trust-list" aria-label="Product guarantees">
-                    <li><span>✓</span> No demo setup</li>
-                    <li><span>✓</span> Synthetic, privacy-safe data</li>
-                    <li><span>✓</span> Metrics before narrative</li>
+                <ul class="trust-list" aria-label="{{ _('Product guarantees') }}">
+                    <li><span>✓</span> {{ _('No demo setup') }}</li>
+                    <li><span>✓</span> {{ _('Synthetic, privacy-safe data') }}</li>
+                    <li><span>✓</span> {{ _('Metrics before narrative') }}</li>
                 </ul>
             </div>
 
-            <aside class="evidence-preview" aria-label="Example evidence report">
+            <aside class="evidence-preview" aria-label="{{ _('Example evidence report') }}">
                 <div class="preview-header">
                     <div>
-                        <span class="preview-label">SaaS growth · daily</span>
-                        <h2>Evidence report</h2>
+                        <span class="preview-label">{{ _('SaaS growth · daily') }}</span>
+                        <h2>{{ _('Evidence report') }}</h2>
                     </div>
-                    <span class="support-badge">High support</span>
+                    <span class="support-badge">{{ _('High support') }}</span>
                 </div>
                 <div class="metric-grid">
                     <div class="metric-card">
-                        <span>Rows</span>
+                        <span>{{ _('Rows') }}</span>
                         <strong>360</strong>
-                        <small>12 months</small>
+                        <small>{{ _('12 months') }}</small>
                     </div>
                     <div class="metric-card">
-                        <span>Signals</span>
+                        <span>{{ _('Signals') }}</span>
                         <strong>11</strong>
-                        <small>mixed types</small>
+                        <small>{{ _('mixed types') }}</small>
                     </div>
                     <div class="metric-card accent-card">
-                        <span>Designed events</span>
+                        <span>{{ _('Designed events') }}</span>
                         <strong>3</strong>
-                        <small>detectable anomalies</small>
+                        <small>{{ _('detectable anomalies') }}</small>
                     </div>
                 </div>
                 <div class="finding-card">
                     <div class="finding-heading">
                         <span class="finding-icon">↗</span>
                         <div>
-                            <small>Example finding</small>
-                            <h3>Revenue follows customer growth</h3>
+                            <small>{{ _('Example finding') }}</small>
+                            <h3>{{ _('Revenue follows customer growth') }}</h3>
                         </div>
                     </div>
                     <div class="evidence-line"><span style="width: 84%"></span></div>
-                    <p>Confirm the relationship with calculated correlation, confidence, and sample-size evidence.</p>
+                    <p>{{ _('Confirm the relationship with calculated correlation, confidence, and sample-size evidence.') }}</p>
                 </div>
                 <div class="preview-footer">
-                    <span>Quality</span><span>Statistics</span><span>Anomalies</span><span>Monitoring</span>
+                    <span>{{ _('Quality') }}</span><span>{{ _('Statistics') }}</span><span>{{ _('Anomalies') }}</span><span>{{ _('Monitoring') }}</span>
                 </div>
             </aside>
         </section>
 
-        <section class="workflow" aria-label="Analysis workflow">
-            <div><span>01</span><strong>Load</strong><small>Validate tabular input</small></div>
-            <div><span>02</span><strong>Interrogate</strong><small>Calculate evidence</small></div>
-            <div><span>03</span><strong>Validate</strong><small>Measure uncertainty</small></div>
-            <div><span>04</span><strong>Monitor</strong><small>Detect change over time</small></div>
+        <section class="workflow" aria-label="{{ _('Analysis workflow') }}">
+            <div><span>01</span><strong>{{ _('Load') }}</strong><small>{{ _('Validate tabular input') }}</small></div>
+            <div><span>02</span><strong>{{ _('Interrogate') }}</strong><small>{{ _('Calculate evidence') }}</small></div>
+            <div><span>03</span><strong>{{ _('Validate') }}</strong><small>{{ _('Measure uncertainty') }}</small></div>
+            <div><span>04</span><strong>{{ _('Monitor') }}</strong><small>{{ _('Detect change over time') }}</small></div>
         </section>
 
         <section class="workspace" id="workspace">
             <aside class="pilot-guide" aria-labelledby="pilot-guide-heading">
-                <div class="eyebrow"><span></span> Start with one weekly review</div>
-                <h2 id="pilot-guide-heading">What changed in our SaaS metrics—and what should we investigate?</h2>
+                <div class="eyebrow"><span></span> {{ _('Start with one weekly review') }}</div>
+                <h2 id="pilot-guide-heading">{{ _('What changed in our SaaS metrics—and what should we investigate?') }}</h2>
                 <ol>
-                    <li><strong>Prepare comparable periods.</strong> Use a table with one consistent row unit, a date, and numeric business metrics such as revenue, customer count, or an already calculated churn rate. Include plan or region only if available.</li>
-                    <li><strong>Check the evidence.</strong> Review data-quality warnings, trends, and supporting numbers. A relationship is not proof of its cause; metric definitions and denominators still need your review.</li>
-                    <li><strong>Choose one next action.</strong> In the result, track a priority with an owner, a success metric, and a review date. Return to Decisions to record what actually happened.</li>
+                    <li><strong>{{ _('Prepare comparable periods.') }}</strong> {{ _('Use a table with one consistent row unit, a date, and numeric business metrics such as revenue, customer count, or an already calculated churn rate. Include plan or region only if available.') }}</li>
+                    <li><strong>{{ _('Check the evidence.') }}</strong> {{ _('Review data-quality warnings, trends, and supporting numbers. A relationship is not proof of its cause; metric definitions and denominators still need your review.') }}</li>
+                    <li><strong>{{ _('Choose one next action.') }}</strong> {{ _('In the result, track a priority with an owner, a success metric, and a review date. Return to Decisions to record what actually happened.') }}</li>
                 </ol>
-                <p>Start with synthetic or approved, de-identified data. This public pilot is not a secure enterprise workspace.</p>
+                <p>{{ _('Start with synthetic or approved, de-identified data. This public pilot is not a secure enterprise workspace.') }}</p>
             </aside>
             <div class="section-heading">
                 <div>
-                    <div class="eyebrow"><span></span> Interactive workspace</div>
-                    <h2>Bring a question and a table.</h2>
+                    <div class="eyebrow"><span></span> {{ _('Interactive workspace') }}</div>
+                    <h2>{{ _('Bring a question and a table.') }}</h2>
                 </div>
-                <p>Describe the decision you need to support. Data Prism creates the initial specification, then calculates the evidence locally.</p>
+                <p>{{ _('Describe the decision you need to support. Data Prism creates the initial specification, then calculates the evidence locally.') }}</p>
             </div>
 
             <form class="analysis-form" id="analysis-form" method="POST" action="{{ url_for('vibedash.preview') }}" enctype="multipart/form-data">
@@ -167,152 +167,152 @@
                 <div class="field-card upload-card">
                     <label for="datafile">
                         <span class="field-number">1</span>
-                        <span><strong>Select a data file</strong><small>CSV, Excel or Parquet · Temporary storage · {{ retention_hours }}-hour retention window.</small></span>
+                        <span><strong>{{ _('Select a data file') }}</strong><small>{{ _('CSV, Excel or Parquet · Temporary storage · {retention_hours}-hour retention window.', retention_hours=retention_hours) }}</small></span>
                     </label>
                     <input type="file" name="datafile" id="datafile" accept="{{ upload_accept }}" required>
-                    <p id="file-selected-name">No file selected</p>
+                    <p id="file-selected-name">{{ _('No file selected') }}</p>
                 </div>
 
                 <div class="field-card prompt-card">
                     <label for="prompt">
                         <span class="field-number">2</span>
-                        <span><strong>Describe the analysis</strong><small>Be specific about KPIs, comparisons, and trends.</small></span>
+                        <span><strong>{{ _('Describe the analysis') }}</strong><small>{{ _('Be specific about KPIs, comparisons, and trends.') }}</small></span>
                     </label>
-                    <textarea id="prompt" name="prompt" rows="5" maxlength="4000" required placeholder="Example: Compare revenue and churn by plan and region, identify anomalies, validate the strongest differences, and recommend what to investigate next."></textarea>
-                    <div class="prompt-presets" aria-label="Prompt templates">
-                        <button type="button" data-prompt="{{ preset_prompts.saas_review|e }}">Weekly SaaS review</button>
-                        <button type="button" data-prompt="{{ preset_prompts.sales|e }}">Revenue</button>
-                        <button type="button" data-prompt="{{ preset_prompts.finance|e }}">Finance</button>
-                        <button type="button" data-prompt="{{ preset_prompts.real_estate|e }}">Real estate</button>
+                    <textarea id="prompt" name="prompt" rows="5" maxlength="4000" required placeholder="{{ _('Example: Compare revenue and churn by plan and region, identify anomalies, validate the strongest differences, and recommend what to investigate next.') }}"></textarea>
+                    <div class="prompt-presets" aria-label="{{ _('Prompt templates') }}">
+                        <button type="button" data-prompt="{{ preset_prompts.saas_review|e }}">{{ _('Weekly SaaS review') }}</button>
+                        <button type="button" data-prompt="{{ preset_prompts.sales|e }}">{{ _('Revenue') }}</button>
+                        <button type="button" data-prompt="{{ preset_prompts.finance|e }}">{{ _('Finance') }}</button>
+                        <button type="button" data-prompt="{{ preset_prompts.real_estate|e }}">{{ _('Real estate') }}</button>
                     </div>
                 </div>
 
                 <section class="readiness-panel" id="readiness-panel" aria-live="polite" hidden>
                     <div class="readiness-panel-header">
                         <div>
-                            <span class="readiness-kicker">Dataset preflight</span>
-                            <h3 id="readiness-title">Checking readiness…</h3>
+                            <span class="readiness-kicker">{{ _('Dataset preflight') }}</span>
+                            <h3 id="readiness-title">{{ _('Checking readiness…') }}</h3>
                         </div>
-                        <div class="readiness-score" id="readiness-score" aria-label="Dataset readiness score">—</div>
+                        <div class="readiness-score" id="readiness-score" aria-label="{{ _('Dataset readiness score') }}">—</div>
                     </div>
-                    <p class="readiness-summary" id="readiness-summary">The file is being checked before any analysis job is created.</p>
+                    <p class="readiness-summary" id="readiness-summary">{{ _('The file is being checked before any analysis job is created.') }}</p>
                     <div class="readiness-checks" id="readiness-checks"></div>
-                    <p class="readiness-privacy">Preflight creates no retained Data Prism working copy of the uploaded rows.</p>
+                    <p class="readiness-privacy">{{ _('Preflight creates no retained Data Prism working copy of the uploaded rows.') }}</p>
                 </section>
 
                 <section class="semantic-panel" id="semantic-panel" aria-labelledby="semantic-heading" hidden>
                     <div class="semantic-panel-header">
                         <div>
-                            <span class="readiness-kicker">Required semantic review</span>
-                            <h3 id="semantic-heading">Review the task and column meanings</h3>
+                            <span class="readiness-kicker">{{ _('Required semantic review') }}</span>
+                            <h3 id="semantic-heading">{{ _('Review the task and column meanings') }}</h3>
                         </div>
-                        <span class="semantic-status" id="semantic-status">Not confirmed</span>
+                        <span class="semantic-status" id="semantic-status">{{ _('Not confirmed') }}</span>
                     </div>
-                    <p class="semantic-intro">Data Prism inferred these roles and units from the schema and observed values. Correct any mistakes before analysis; the confirmed contract controls calculations, charts, and the audit record.</p>
+                    <p class="semantic-intro">{{ _('Data Prism inferred these roles and units from the schema and observed values. Correct any mistakes before analysis; the confirmed contract controls calculations, charts, and the audit record.') }}</p>
                     <div class="semantic-error" id="semantic-error" role="alert" tabindex="-1" hidden></div>
                     <div class="semantic-primary-fields">
                         <label for="analysis-mode">
-                            <span>What result do you need?</span>
-                            <select id="analysis-mode" name="analysis_mode"><option value="evidence">Descriptive evidence</option><option value="forecast">Daily forecast evaluation (pilot)</option></select>
-                            <small>Forecasting compares past-only models with simple baselines. Training does not establish usefulness.</small>
+                            <span>{{ _('What result do you need?') }}</span>
+                            <select id="analysis-mode" name="analysis_mode"><option value="evidence">{{ _('Descriptive evidence') }}</option><option value="forecast">{{ _('Daily forecast evaluation (pilot)') }}</option></select>
+                            <small>{{ _('Forecasting compares past-only models with simple baselines. Training does not establish usefulness.') }}</small>
                         </label>
                         <label for="task-observation-unit">
-                            <span>What does one row represent?</span>
+                            <span>{{ _('What does one row represent?') }}</span>
                             <input id="task-observation-unit" name="task_observation_unit" type="text" maxlength="240" required aria-describedby="task-unit-guidance">
-                            <small id="task-unit-guidance">For example: one day for one location, one order, or one customer. Do not enter personal or confidential information.</small>
+                            <small id="task-unit-guidance">{{ _('For example: one day for one location, one order, or one customer. Do not enter personal or confidential information.') }}</small>
                         </label>
                         <label for="semantic-target-column">
-                            <span>Outcome / target</span>
-                            <select id="semantic-target-column"><option value="">No target selected</option></select>
-                            <small>Optional. Automatically excluded from predictive inputs.</small>
+                            <span>{{ _('Outcome / target') }}</span>
+                            <select id="semantic-target-column"><option value="">{{ _('No target selected') }}</option></select>
+                            <small>{{ _('Optional. Automatically excluded from predictive inputs.') }}</small>
                         </label>
                         <label for="semantic-time-column">
-                            <span>Time axis</span>
-                            <select id="semantic-time-column"><option value="">No time column selected</option></select>
-                            <small>Optional. Only columns confirmed as temporal are eligible.</small>
+                            <span>{{ _('Time axis') }}</span>
+                            <select id="semantic-time-column"><option value="">{{ _('No time column selected') }}</option></select>
+                            <small>{{ _('Optional. Only columns confirmed as temporal are eligible.') }}</small>
                         </label>
                     </div>
                     <div class="task-result-plan" aria-labelledby="task-result-heading">
-                        <h4 id="task-result-heading">Planned result</h4>
-                        <p id="task-result-description">A descriptive evidence summary with calculations and limitations.</p>
-                        <p>This is a structured request, not automatic understanding of your business. Data and methodological checks still apply. Unsupported work is not replaced by another task.</p>
+                        <h4 id="task-result-heading">{{ _('Planned result') }}</h4>
+                        <p id="task-result-description">{{ _('A descriptive evidence summary with calculations and limitations.') }}</p>
+                        <p>{{ _('This is a structured request, not automatic understanding of your business. Data and methodological checks still apply. Unsupported work is not replaced by another task.') }}</p>
                     </div>
                     <fieldset id="forecast-settings" class="semantic-primary-fields" hidden disabled>
-                        <legend>Daily forecast settings</legend>
-                        <label for="forecast-horizon"><span>Forecast horizon (days)</span><input id="forecast-horizon" name="forecast_horizon" type="number" min="1" max="90" step="1" value="7" required></label>
-                        <label for="forecast-period"><span>Seasonal baseline period (days)</span><input id="forecast-period" name="forecast_period" type="number" min="1" max="90" step="1" value="7" required><small>Seven means the same day last week. This is your assumption, not detected seasonality.</small></label>
-                        <label for="forecast-reporting-delay"><span>Target reporting delay (whole days)</span><input id="forecast-reporting-delay" name="forecast_reporting_delay" type="number" min="0" max="30" step="1" value="0" required aria-describedby="forecast-delay-guidance"><small>Fixed delay, 0–30 calendar days. Zero means a completed day’s target is known at that day’s end.</small></label>
-                        <label for="forecast-origin"><span>Forecast issue date (optional, end of day)</span><input id="forecast-origin" name="forecast_origin" type="date" aria-describedby="forecast-origin-guidance"><small id="forecast-origin-guidance">Set a date to use available history only. The file must end exactly at this date minus the reporting delay. Leave empty for retrospective mode: origin is the last file date and its unavailable tail is withheld.</small></label>
-                        <p id="forecast-delay-guidance">With delay 2 and an issue date of 10 January, upload available targets through 8 January to predict 11 January onward. Do not add invented targets or empty rows for 9–10 January. The gap is predicted recursively, not filled with actual values. Neither mode assumes today’s date.</p>
-                        <label class="forecast-decision" for="forecast-decision"><span>What decision will this forecast support?</span><input id="forecast-decision" name="forecast_decision" type="text" maxlength="500" required aria-describedby="forecast-policy-guidance"><small>For example: plan next week’s staffing. Do not enter personal or confidential information.</small></label>
-                        <label for="forecast-under-weight"><span>Underprediction penalty per unit</span><input id="forecast-under-weight" name="forecast_under_weight" type="number" min="0.001" max="1000" step="any" value="1" required></label>
-                        <label for="forecast-over-weight"><span>Overprediction penalty per unit</span><input id="forecast-over-weight" name="forecast_over_weight" type="number" min="0.001" max="1000" step="any" value="1" required></label>
-                        <p id="forecast-policy-guidance">These are relative error weights, not currency. Values 5 and 1 penalize each unit of underprediction five times as much as overprediction. Methods and the reference baseline are selected on earlier validation using this weighted error; model fitting itself is unchanged.</p>
-                        <label for="forecast-minimum-improvement"><span>Required weighted-error reduction (%)</span><input id="forecast-minimum-improvement" name="forecast_minimum_improvement" type="number" min="0" max="99.999" step="any" value="10" required><small>Compared with the validation-selected baseline. Strict improvement is always required.</small></label>
-                        <label for="forecast-maximum-mae"><span>Maximum acceptable MAE (optional)</span><input id="forecast-maximum-mae" name="forecast_maximum_mae" type="number" min="0" step="any"><small>In the target’s stored units per day. Empty means no absolute error limit was supplied.</small></label>
-                        <label for="forecast-policy-confirmed"><input id="forecast-policy-confirmed" name="forecast_policy_confirmed" type="checkbox" value="yes" required><span>I set these criteria before evaluation. Meeting them on one historical holdout does not approve operational use.</span></label>
-                        <p id="forecast-guidance">Select a numeric measure target and a time column above. Use one complete observation per day, without gaps. Only past target values are used; all other columns are ignored. First review the data and date plan, then start evaluation. Forecast review accepts files up to 16 MiB, 5,000 rows and 512 columns.</p>
-                        <label for="forecast-available"><input id="forecast-available" name="forecast_available" type="checkbox" value="yes" required><span>I reviewed the issue date, history mode and fixed reporting delay. Targets through origin minus this delay are available and final at each origin. Variable delays, later revisions and historical data vintages are not supported or independently verified.</span></label>
+                        <legend>{{ _('Daily forecast settings') }}</legend>
+                        <label for="forecast-horizon"><span>{{ _('Forecast horizon (days)') }}</span><input id="forecast-horizon" name="forecast_horizon" type="number" min="1" max="90" step="1" value="7" required></label>
+                        <label for="forecast-period"><span>{{ _('Seasonal baseline period (days)') }}</span><input id="forecast-period" name="forecast_period" type="number" min="1" max="90" step="1" value="7" required><small>{{ _('Seven means the same day last week. This is your assumption, not detected seasonality.') }}</small></label>
+                        <label for="forecast-reporting-delay"><span>{{ _('Target reporting delay (whole days)') }}</span><input id="forecast-reporting-delay" name="forecast_reporting_delay" type="number" min="0" max="30" step="1" value="0" required aria-describedby="forecast-delay-guidance"><small>{{ _('Fixed delay, 0–30 calendar days. Zero means a completed day’s target is known at that day’s end.') }}</small></label>
+                        <label for="forecast-origin"><span>{{ _('Forecast issue date (optional, end of day)') }}</span><input id="forecast-origin" name="forecast_origin" type="date" aria-describedby="forecast-origin-guidance"><small id="forecast-origin-guidance">{{ _('Set a date to use available history only. The file must end exactly at this date minus the reporting delay. Leave empty for retrospective mode: origin is the last file date and its unavailable tail is withheld.') }}</small></label>
+                        <p id="forecast-delay-guidance">{{ _('With delay 2 and an issue date of 10 January, upload available targets through 8 January to predict 11 January onward. Do not add invented targets or empty rows for 9–10 January. The gap is predicted recursively, not filled with actual values. Neither mode assumes today’s date.') }}</p>
+                        <label class="forecast-decision" for="forecast-decision"><span>{{ _('What decision will this forecast support?') }}</span><input id="forecast-decision" name="forecast_decision" type="text" maxlength="500" required aria-describedby="forecast-policy-guidance"><small>{{ _('For example: plan next week’s staffing. Do not enter personal or confidential information.') }}</small></label>
+                        <label for="forecast-under-weight"><span>{{ _('Underprediction penalty per unit') }}</span><input id="forecast-under-weight" name="forecast_under_weight" type="number" min="0.001" max="1000" step="any" value="1" required></label>
+                        <label for="forecast-over-weight"><span>{{ _('Overprediction penalty per unit') }}</span><input id="forecast-over-weight" name="forecast_over_weight" type="number" min="0.001" max="1000" step="any" value="1" required></label>
+                        <p id="forecast-policy-guidance">{{ _('These are relative error weights, not currency. Values 5 and 1 penalize each unit of underprediction five times as much as overprediction. Methods and the reference baseline are selected on earlier validation using this weighted error; model fitting itself is unchanged.') }}</p>
+                        <label for="forecast-minimum-improvement"><span>{{ _('Required weighted-error reduction (%)') }}</span><input id="forecast-minimum-improvement" name="forecast_minimum_improvement" type="number" min="0" max="99.999" step="any" value="10" required><small>{{ _('Compared with the validation-selected baseline. Strict improvement is always required.') }}</small></label>
+                        <label for="forecast-maximum-mae"><span>{{ _('Maximum acceptable MAE (optional)') }}</span><input id="forecast-maximum-mae" name="forecast_maximum_mae" type="number" min="0" step="any"><small>{{ _('In the target’s stored units per day. Empty means no absolute error limit was supplied.') }}</small></label>
+                        <label for="forecast-policy-confirmed"><input id="forecast-policy-confirmed" name="forecast_policy_confirmed" type="checkbox" value="yes" required><span>{{ _('I set these criteria before evaluation. Meeting them on one historical holdout does not approve operational use.') }}</span></label>
+                        <p id="forecast-guidance">{{ _('Select a numeric measure target and a time column above. Use one complete observation per day, without gaps. Only past target values are used; all other columns are ignored. First review the data and date plan, then start evaluation. Forecast review accepts files up to 16 MiB, 5,000 rows and 512 columns.') }}</p>
+                        <label for="forecast-available"><input id="forecast-available" name="forecast_available" type="checkbox" value="yes" required><span>{{ _('I reviewed the issue date, history mode and fixed reporting delay. Targets through origin minus this delay are available and final at each origin. Variable delays, later revisions and historical data vintages are not supported or independently verified.') }}</span></label>
                         <div class="forecast-model-choice">
                             {% if forecast_model_storage_available %}
-                            <label for="forecast-model-retention">Save the evaluated model to your account (optional)</label>
+                            <label for="forecast-model-retention">{{ _('Save the evaluated model to your account (optional)') }}</label>
                             <select id="forecast-model-retention" name="forecast_model_retention_days" aria-describedby="forecast-model-storage-help" autocomplete="off">
-                                <option value="" selected>Do not save</option>
-                                <option value="1">Save for 1 day</option>
-                                <option value="7">Save for 7 days</option>
-                                <option value="14">Save for 14 days</option>
-                                <option value="30">Save for 30 days</option>
+                                <option value="" selected>{{ _('Do not save') }}</option>
+                                <option value="1">{{ _('Save for 1 day') }}</option>
+                                <option value="7">{{ _('Save for 7 days') }}</option>
+                                <option value="14">{{ _('Save for 14 days') }}</option>
+                                <option value="30">{{ _('Save for 30 days') }}</option>
                             </select>
-                            <p id="forecast-model-storage-help">For number or count targets. The saved JSON contains fitted parameters, recent target values and decision settings, not the full dataset. It is available in Account settings until expiry. Your forecast report has a separate retention period.</p>
+                            <p id="forecast-model-storage-help">{{ _('For number or count targets. The saved JSON contains fitted parameters, recent target values and decision settings, not the full dataset. It is available in Account settings until expiry. Your forecast report has a separate retention period.') }}</p>
                             {% elif account %}
-                            <p>Model saving is unavailable on this deployment. You can still evaluate the forecast without saving a model.</p>
+                            <p>{{ _('Model saving is unavailable on this deployment. You can still evaluate the forecast without saving a model.') }}</p>
                             {% else %}
-                            <p>Model saving requires a signed-in account and persistent storage. You can still evaluate the forecast without saving a model.</p>
+                            <p>{{ _('Model saving requires a signed-in account and persistent storage. You can still evaluate the forecast without saving a model.') }}</p>
                             {% endif %}
                         </div>
                     </fieldset>
                     <div class="semantic-table-wrap">
                         <table class="semantic-table">
                             <thead>
-                                <tr><th>Column</th><th>Analytical role</th><th>Unit</th><th>Exclude from ML</th></tr>
+                                <tr><th>{{ _('Column') }}</th><th>{{ _('Analytical role') }}</th><th>{{ _('Unit') }}</th><th>{{ _('Exclude from ML') }}</th></tr>
                             </thead>
                             <tbody id="semantic-columns"></tbody>
                         </table>
                     </div>
                     <label class="semantic-confirmation" for="semantic-confirmed">
                         <input type="checkbox" id="semantic-confirmed" name="task_brief_confirmed" value="yes">
-                        <span>I reviewed the question, row meaning, planned result and column meanings, and confirm they match my task and dataset.</span>
+                        <span>{{ _('I reviewed the question, row meaning, planned result and column meanings, and confirm they match my task and dataset.') }}</span>
                     </label>
-                    <p class="readiness-privacy">The retained contract contains schema metadata only—never source row values.</p>
-                    <p class="readiness-privacy">The confirmed question and row description are retained with the analysis for its retention window. The audit manifest contains only a task fingerprint and fixed metadata, not these texts.</p>
+                    <p class="readiness-privacy">{{ _('The retained contract contains schema metadata only—never source row values.') }}</p>
+                    <p class="readiness-privacy">{{ _('The confirmed question and row description are retained with the analysis for its retention window. The audit manifest contains only a task fingerprint and fixed metadata, not these texts.') }}</p>
                 </section>
 
                 <section id="forecast-plan-review" class="field-card form-wide forecast-plan-review" aria-labelledby="forecast-plan-heading" hidden>
-                    <h3 id="forecast-plan-heading" tabindex="-1">Review the daily forecast plan</h3>
-                    <p>Input checks passed for the supported daily evaluation protocol. No model has been trained and no forecast quality has been established.</p>
+                    <h3 id="forecast-plan-heading" tabindex="-1">{{ _('Review the daily forecast plan') }}</h3>
+                    <p>{{ _('Input checks passed for the supported daily evaluation protocol. No model has been trained and no forecast quality has been established.') }}</p>
                     <dl id="forecast-plan-details"></dl>
                     <p id="forecast-plan-coverage"></p>
-                    <p>Only past target values will be used. Your reporting delay and row meanings are declarations, not independently verified business definitions. Review the plan, then choose “Run reviewed forecast”. Changing the request requires a new review.</p>
+                    <p>{{ _('Only past target values will be used. Your reporting delay and row meanings are declarations, not independently verified business definitions. Review the plan, then choose “Run reviewed forecast”. Changing the request requires a new review.') }}</p>
                 </section>
                 <label class="pilot-consent form-wide">
                     <input type="checkbox" name="pilot_metrics" value="yes">
-                    <span>Optional: share usage milestones for this analysis and enable a short feedback form. <a href="#pilot-privacy">What is collected?</a></span>
+                    <span>{{ _('Optional: share usage milestones for this analysis and enable a short feedback form.') }} <a href="#pilot-privacy">{{ _('What is collected?') }}</a></span>
                 </label>
                 <button class="button button-primary submit-button" id="submit-btn" type="submit">
-                    Create evidence dashboard <span aria-hidden="true">→</span>
+                    {{ _('Create evidence dashboard') }} <span aria-hidden="true">→</span>
                 </button>
                 <div class="loading-indicator" id="loading-indicator" role="status" aria-live="polite" hidden>
-                    Calculating evidence and building the dashboard…
+                    {{ _('Calculating evidence and building the dashboard…') }}
                 </div>
             </form>
 
             <section class="period-comparison" aria-labelledby="period-comparison-heading">
                 <div class="period-comparison-heading">
                     <div>
-                        <div class="eyebrow"><span></span> Separate workflow</div>
-                        <h2 id="period-comparison-heading">Compare two periods.</h2>
+                        <div class="eyebrow"><span></span> {{ _('Separate workflow') }}</div>
+                        <h2 id="period-comparison-heading">{{ _('Compare two periods.') }}</h2>
                     </div>
-                    <p>Run an independent observational comparison against two table snapshots (CSV, Excel or Parquet). Keep the same row unit and metric definitions in both files; processing is temporary.</p>
+                    <p>{{ _('Run an independent observational comparison against two table snapshots (CSV, Excel or Parquet). Keep the same row unit and metric definitions in both files; processing is temporary.') }}</p>
                 </div>
                 <form class="period-comparison-form" id="period-comparison-form" method="POST" action="{{ url_for('vibedash.create_period_comparison_job') }}" enctype="multipart/form-data" novalidate>
                     <input type="hidden" name="csrf_token" value="{{ pilot_csrf_token }}">
@@ -322,37 +322,37 @@
                         <div class="field-card period-file-card">
                             <label for="baseline-file">
                                 <span class="field-number">A</span>
-                                <span><strong>Baseline file</strong><small>Earlier period</small></span>
+                                <span><strong>{{ _('Baseline file') }}</strong><small>{{ _('Earlier period') }}</small></span>
                             </label>
                             <input type="file" name="baseline_file" id="baseline-file" accept="{{ upload_accept }}" required>
-                            <p class="period-file-name" id="baseline-file-name">No file selected</p>
-                            <label class="period-label" for="baseline-label">Period label</label>
+                            <p class="period-file-name" id="baseline-file-name">{{ _('No file selected') }}</p>
+                            <label class="period-label" for="baseline-label">{{ _('Period label') }}</label>
                             <input class="text-input" type="text" name="baseline_label" id="baseline-label" value="Baseline" maxlength="80" required>
                         </div>
                         <div class="field-card period-file-card">
                             <label for="current-file">
                                 <span class="field-number">B</span>
-                                <span><strong>Current file</strong><small>Later period</small></span>
+                                <span><strong>{{ _('Current file') }}</strong><small>{{ _('Later period') }}</small></span>
                             </label>
                             <input type="file" name="current_file" id="current-file" accept="{{ upload_accept }}" required>
-                            <p class="period-file-name" id="current-file-name">No file selected</p>
-                            <label class="period-label" for="current-label">Period label</label>
+                            <p class="period-file-name" id="current-file-name">{{ _('No file selected') }}</p>
+                            <label class="period-label" for="current-label">{{ _('Period label') }}</label>
                             <input class="text-input" type="text" name="current_label" id="current-label" value="Current" maxlength="80" required>
                         </div>
                     </div>
                     <fieldset class="semantic-panel comparison-semantic-review" id="comparison-semantic-review" hidden>
-                        <legend>Review both period definitions</legend>
-                        <p class="semantic-intro">Confirm the role and stored unit for each column. Shared columns must use the same role and scale in both files. Ratio means a decimal such as 0.05; percent means a whole value such as 5. Values are not converted automatically.</p>
+                        <legend>{{ _('Review both period definitions') }}</legend>
+                        <p class="semantic-intro">{{ _('Confirm the role and stored unit for each column. Shared columns must use the same role and scale in both files. Ratio means a decimal such as 0.05; percent means a whole value such as 5. Values are not converted automatically.') }}</p>
                         <div id="comparison-semantic-columns"></div>
                         <p class="semantic-error" id="comparison-semantic-conflicts" role="status" hidden></p>
                         <label class="semantic-confirmation" for="comparison-semantics-confirmed">
                             <input type="checkbox" id="comparison-semantics-confirmed" name="comparison_semantics_confirmed" value="yes">
-                            <span>I reviewed both files: each row represents the same unit of observation, and shared metrics use matching definitions, scales, and currency.</span>
+                            <span>{{ _('I reviewed both files: each row represents the same unit of observation, and shared metrics use matching definitions, scales, and currency.') }}</span>
                         </label>
                     </fieldset>
-                    <p class="period-comparison-note">Use the same row unit and metric definitions in both files. This is an independent observational comparison, not a causal estimate. Source files are removed after worker processing; the aggregate report and session are retained for up to {{ retention_hours }} hours.</p>
+                    <p class="period-comparison-note">{{ _('Use the same row unit and metric definitions in both files. This is an independent observational comparison, not a causal estimate. Source files are removed after worker processing; the aggregate report and session are retained for up to {retention_hours} hours.', retention_hours=retention_hours) }}</p>
                     <div class="period-comparison-actions">
-                        <button class="button button-primary" id="period-comparison-submit" type="submit"><span id="period-comparison-submit-label">Review both files</span> <span aria-hidden="true">→</span></button>
+                        <button class="button button-primary" id="period-comparison-submit" type="submit"><span id="period-comparison-submit-label">{{ _('Review both files') }}</span> <span aria-hidden="true">→</span></button>
                         <div class="period-comparison-status" id="period-comparison-status" role="status" aria-live="polite" hidden></div>
                         <div class="period-comparison-error" id="period-comparison-error" role="alert" tabindex="-1" aria-live="assertive" hidden></div>
                     </div>
@@ -361,43 +361,45 @@
         </section>
 
         <details class="pilot-privacy" id="pilot-privacy">
-            <summary>Optional pilot measurement &amp; privacy</summary>
-            <p>Unchecked by default and chosen separately for each run. Analysis works without opting in. Measurement records contain a job ID, a keyed pseudonymous guest-browser or pilot-account scope token, demo/upload type, milestone timestamps, and optional fixed-choice feedback. They do not contain source rows, filenames, prompts, IP addresses, or decision text. These measurements stay on this service; no third-party analytics tracker is used.</p>
-            <p>This applies only to pilot measurement. The analysis itself temporarily stores your uploaded data and results; decision cases store the evidence summary and text you provide. Measurement records expire 30 days after a run starts and are removed during subsequent application activity. The service keeps at most 10,000 measurement records. Demo activity is reported separately from uploads.</p>
-            <p>{% if account %}Your analyses, decisions, and pilot measurements use this pilot account’s shared scope across browsers. Clearing cookies signs out this browser; sign in again to restore the account scope. {% else %}Guest access and pilot measurements are tied to this browser. Clearing cookies loses access to this guest scope and its deletion control. {% endif %}Free hosting may erase runtime data on restart or redeploy; do not use it as your only record.</p>
-            <noscript><p>JavaScript is disabled: only synchronous preview is available and pilot usage is not collected.</p></noscript>
+            <summary>{{ _('Optional pilot measurement & privacy') }}</summary>
+            <p>{{ _('Unchecked by default and chosen separately for each run. Analysis works without opting in. Measurement records contain a job ID, a keyed pseudonymous guest-browser or pilot-account scope token, demo/upload type, milestone timestamps, and optional fixed-choice feedback. They do not contain source rows, filenames, prompts, IP addresses, or decision text. These measurements stay on this service; no third-party analytics tracker is used.') }}</p>
+            <p>{{ _('This applies only to pilot measurement. The analysis itself temporarily stores your uploaded data and results; decision cases store the evidence summary and text you provide. Measurement records expire 30 days after a run starts and are removed during subsequent application activity. The service keeps at most 10,000 measurement records. Demo activity is reported separately from uploads.') }}</p>
+            <p>{% if account %}{{ _('Your analyses, decisions, and pilot measurements use this pilot account’s shared scope across browsers. Clearing cookies signs out this browser; sign in again to restore the account scope.') }} {% else %}{{ _('Guest access and pilot measurements are tied to this browser. Clearing cookies loses access to this guest scope and its deletion control.') }} {% endif %}{{ _('Free hosting may erase runtime data on restart or redeploy; do not use it as your only record.') }}</p>
+            <noscript><p>{{ _('JavaScript is disabled: only synchronous preview is available and pilot usage is not collected.') }}</p></noscript>
             <form method="post" action="{{ url_for('vibedash.forget_pilot_metrics') }}">
                 <input type="hidden" name="csrf_token" value="{{ pilot_csrf_token }}">
-                <button class="button button-secondary" type="submit">Delete this {{ 'pilot account’s' if account else 'browser’s' }} pilot measurements</button>
+                <button class="button button-secondary" type="submit">{{ _('Delete this {value} pilot measurements', value=_('pilot account’s') if account else _('browser’s')) }}</button>
             </form>
-            <p>This deletes measurement records only, not your analyses or decision cases. Future runs are still opt-in.</p>
-            <p>Separately from this, the service counts which steps a browser reaches (for example: first screen, result, report downloaded) under a random code, with no data values; see <a href="{{ url_for('vibedash.privacy_policy') }}#product-analytics">Privacy</a> to turn it off.</p>
+            <p>{{ _('This deletes measurement records only, not your analyses or decision cases. Future runs are still opt-in.') }}</p>
+            <p>{{ _('Separately from this, the service counts which steps a browser reaches (for example: first screen, result, report downloaded) under a random code, with no data values; see') }} <a href="{{ url_for('vibedash.privacy_policy') }}#product-analytics">{{ _('Privacy') }}</a> {{ _('to turn it off.') }}</p>
         </details>
 
         <section class="capabilities" id="capabilities">
             <div class="section-heading compact-heading">
                 <div>
-                    <div class="eyebrow"><span></span> What gets calculated</div>
-                    <h2>Analysis with an audit trail.</h2>
+                    <div class="eyebrow"><span></span> {{ _('What gets calculated') }}</div>
+                    <h2>{{ _('Analysis with an audit trail.') }}</h2>
                 </div>
             </div>
             <div class="capability-grid">
-                <article><span>01</span><h3>Data quality</h3><p>Missingness, duplicates, constants, schema, and outlier diagnostics.</p></article>
-                <article><span>02</span><h3>Validated evidence</h3><p>Effect sizes, confidence intervals, FDR correction, and explicit limitations.</p></article>
-                <article><span>03</span><h3>Model diagnostics</h3><p>Leakage-safe evaluation, baselines, calibration, stability, and explainability.</p></article>
-                <article><span>04</span><h3>Drift monitoring</h3><p>Aggregate baselines, persistent history, deduplicated alerts, API, and CLI.</p></article>
+                <article><span>01</span><h3>{{ _('Data quality') }}</h3><p>{{ _('Missingness, duplicates, constants, schema, and outlier diagnostics.') }}</p></article>
+                <article><span>02</span><h3>{{ _('Validated evidence') }}</h3><p>{{ _('Effect sizes, confidence intervals, FDR correction, and explicit limitations.') }}</p></article>
+                <article><span>03</span><h3>{{ _('Model diagnostics') }}</h3><p>{{ _('Leakage-safe evaluation, baselines, calibration, stability, and explainability.') }}</p></article>
+                <article><span>04</span><h3>{{ _('Drift monitoring') }}</h3><p>{{ _('Aggregate baselines, persistent history, deduplicated alerts, API, and CLI.') }}</p></article>
             </div>
         </section>
     </main>
 
     <footer>
-        <span>Data Prism</span>
-        <p>Decision support for tabular data. Statistical findings are observational, not causal.</p>
-        <span class="model-status">Optional local model: {{ 'available' if ollama_available else 'heuristic mode' }}</span>
-        <p class="footer-links"><a href="{{ url_for('vibedash.pricing') }}">Pricing</a> · <a href="{{ url_for('vibedash.terms') }}">Terms</a> · <a href="{{ url_for('vibedash.privacy_policy') }}">Privacy</a></p>
+        <span>{{ _('Data Prism') }}</span>
+        <p>{{ _('Decision support for tabular data. Statistical findings are observational, not causal.') }}</p>
+        <span class="model-status">{{ _('Optional local model: {value}', value='available' if ollama_available else _('heuristic mode')) }}</span>
+        <p class="footer-links"><a href="{{ url_for('vibedash.pricing') }}">{{ _('Pricing') }}</a> · <a href="{{ url_for('vibedash.terms') }}">{{ _('Terms') }}</a> · <a href="{{ url_for('vibedash.privacy_policy') }}">{{ _('Privacy') }}</a></p>
     </footer>
 
     <script>
+        const DP_TEXT = {{ script_text('vibedash_landing.html') | tojson }};
+        const t = (text, values) => (DP_TEXT[text] || text).replace(/\{(\w+)\}/g, (match, key) => (values && key in values ? String(values[key]) : match));
         const fileInput = document.getElementById('datafile');
         const fileName = document.getElementById('file-selected-name');
         const prompt = document.getElementById('prompt');
@@ -478,7 +480,7 @@
             taskObservationUnit.value = '';
             document.getElementById('forecast-origin').value = '';
             const selectedFile = event.target.files[0];
-            fileName.textContent = selectedFile ? selectedFile.name : 'No file selected';
+            fileName.textContent = selectedFile ? selectedFile.name : t('No file selected');
             fileName.classList.toggle('has-file', Boolean(selectedFile));
             if (selectedFile) {
                 await checkDatasetReadiness(selectedFile);
@@ -555,7 +557,7 @@
             }
             semanticConfirmed.checked = false;
             semanticContractValue.value = '';
-            semanticStatus.textContent = 'Review changed';
+            semanticStatus.textContent = t('Review changed');
             semanticStatus.classList.remove('is-confirmed');
             hideSemanticError();
             syncTaskResult();
@@ -580,16 +582,16 @@
         function renderForecastPlan(plan) {
             forecastPlanDetails.replaceChildren();
             const fields = [
-                ['History supplied', `${plan.provided_rows} daily rows`],
-                ['Minimum for evaluation', `${plan.minimum_evaluation_rows} daily rows`],
-                ['History mode', plan.history_mode === 'available_history_only' ? 'Available history only' : 'Retrospective complete series'],
-                ['Forecast issue date', plan.forecast_origin],
-                ['Available targets through', plan.available_targets_through],
-                ['Historical holdout', `${plan.holdout_start} to ${plan.holdout_end}`],
-                ['Holdout training through', plan.holdout_training_through],
-                ['Future forecast period', `${plan.forecast_start} to ${plan.forecast_end}`],
-                ['Reporting delay', `${plan.reporting_delay_days} whole days`],
-                ['Validation selection', `${plan.validation_windows} earlier windows; ${plan.selection_objective === 'weighted_absolute_error' ? 'declared weighted error' : 'MAE'}`],
+                [t('History supplied'), t('{provided_rows} daily rows', {provided_rows: plan.provided_rows})],
+                [t('Minimum for evaluation'), t('{minimum_evaluation_rows} daily rows', {minimum_evaluation_rows: plan.minimum_evaluation_rows})],
+                [t('History mode'), plan.history_mode === 'available_history_only' ? t('Available history only') : t('Retrospective complete series')],
+                [t('Forecast issue date'), plan.forecast_origin],
+                [t('Available targets through'), plan.available_targets_through],
+                [t('Historical holdout'), t('{start} to {end}', {start: plan.holdout_start, end: plan.holdout_end})],
+                [t('Holdout training through'), plan.holdout_training_through],
+                [t('Future forecast period'), t('{start} to {end}', {start: plan.forecast_start, end: plan.forecast_end})],
+                [t('Reporting delay'), t('{reporting_delay_days} whole days', {reporting_delay_days: plan.reporting_delay_days})],
+                [t('Validation selection'), t('{validation_windows} earlier windows; {objective}', {validation_windows: plan.validation_windows, objective: plan.selection_objective === 'weighted_absolute_error' ? t('declared weighted error') : t('MAE')})],
             ];
             fields.forEach(([label, value]) => {
                 const pair = document.createElement('div');
@@ -601,8 +603,8 @@
                 forecastPlanDetails.append(pair);
             });
             forecastPlanCoverage.textContent = plan.historical_status === 'eligible'
-                ? `History is sufficient to attempt all three historical origins (minimum ${plan.minimum_historical_rows} rows). Their results are not known yet.`
-                : `Limited historical coverage: all three historical origins require ${plan.minimum_historical_rows} rows; only ${plan.provided_rows} were supplied. The main evaluation can run, but this additional backtest will remain unevaluated.`;
+                ? t('History is sufficient to attempt all three historical origins (minimum {minimum_historical_rows} rows). Their results are not known yet.', {minimum_historical_rows: plan.minimum_historical_rows})
+                : t('Limited historical coverage: all three historical origins require {minimum_historical_rows} rows; only {provided_rows} were supplied. The main evaluation can run, but this additional backtest will remain unevaluated.', {minimum_historical_rows: plan.minimum_historical_rows, provided_rows: plan.provided_rows});
             forecastPlanPanel.hidden = false;
             document.getElementById('forecast-plan-heading').focus();
         }
@@ -613,17 +615,17 @@
             forecastSettings.hidden = !forecasting;
             forecastSettings.disabled = !forecasting;
             submitButton.firstChild.textContent = forecasting
-                ? (reviewedForecastPlan ? 'Run reviewed forecast ' : 'Review daily forecast ')
-                : 'Create evidence dashboard ';
+                ? (reviewedForecastPlan ? t('Run reviewed forecast ') : t('Review daily forecast '))
+                : t('Create evidence dashboard ');
             taskType.value = forecasting ? 'daily_forecast' : 'descriptive_analysis';
             taskDeliverable.value = forecasting ? 'forecast_evaluation' : 'evidence_summary';
             taskResultDescription.textContent = forecasting
-                ? 'A daily forecast evaluation against simple baselines, plus an exploratory future forecast.'
-                : 'A descriptive evidence summary with calculations and limitations.';
+                ? t('A daily forecast evaluation against simple baselines, plus an exploratory future forecast.')
+                : t('A descriptive evidence summary with calculations and limitations.');
         }
 
         function showTaskQuestions(review) {
-            showSemanticError(review.message || 'Review the missing task information.');
+            showSemanticError(review.message || t('Review the missing task information.'));
             const fields = {question: 'prompt', observation_unit: 'task-observation-unit',
                 deliverable: 'analysis-mode', task_type: 'analysis-mode', confirmed: 'semantic-confirmed'};
             const list = document.createElement('ul');
@@ -685,13 +687,13 @@
                 semanticTarget,
                 states.filter((column) => ['measure', 'category'].includes(column.role)),
                 previousTarget,
-                'No target selected',
+                t('No target selected'),
             );
             replaceColumnOptions(
                 semanticTime,
                 states.filter((column) => column.role === 'temporal'),
                 previousTime,
-                'No time column selected',
+                t('No time column selected'),
             );
             rows.forEach((row) => {
                 const excluded = row.querySelector('[data-semantic-exclude]');
@@ -718,7 +720,7 @@
             semanticColumns.replaceChildren();
             semanticContractValue.value = '';
             semanticConfirmed.checked = false;
-            semanticStatus.textContent = 'Not confirmed';
+            semanticStatus.textContent = t('Not confirmed');
             semanticStatus.classList.remove('is-confirmed');
             hideSemanticError();
 
@@ -730,19 +732,19 @@
                 nameCell.textContent = column.name;
                 const roleCell = document.createElement('td');
                 roleCell.append(makeSemanticSelect('semanticRole', [
-                    ['measure', 'Measure'],
-                    ['category', 'Category'],
-                    ['temporal', 'Time'],
-                    ['identifier', 'Identifier'],
+                    ['measure', t('Measure')],
+                    ['category', t('Category')],
+                    ['temporal', t('Time')],
+                    ['identifier', t('Identifier')],
                 ], column.role));
                 const unitCell = document.createElement('td');
                 unitCell.append(makeSemanticSelect('semanticUnit', [
-                    ['none', 'No numeric unit'],
-                    ['number', 'Number'],
-                    ['count', 'Count'],
-                    ['currency', 'Currency'],
-                    ['ratio', 'Ratio (stored as decimal)'],
-                    ['percent', 'Percent (stored as whole value)'],
+                    ['none', t('No numeric unit')],
+                    ['number', t('Number')],
+                    ['count', t('Count')],
+                    ['currency', t('Currency')],
+                    ['ratio', t('Ratio (stored as decimal)')],
+                    ['percent', t('Percent (stored as whole value)')],
                 ], column.unit));
                 const excludeCell = document.createElement('td');
                 const excludeLabel = document.createElement('label');
@@ -752,7 +754,7 @@
                 exclude.dataset.semanticExclude = '';
                 exclude.checked = column.exclude_from_predictors;
                 const excludeText = document.createElement('span');
-                excludeText.textContent = 'Exclude';
+                excludeText.textContent = t('Exclude');
                 excludeLabel.append(exclude, excludeText);
                 excludeCell.append(excludeLabel);
                 row.append(nameCell, roleCell, unitCell, excludeCell);
@@ -796,11 +798,11 @@
                 syncSemanticDependencies();
                 semanticConfirmed.checked = false;
                 semanticContractValue.value = '';
-                semanticStatus.textContent = 'Review changed';
+                semanticStatus.textContent = t('Review changed');
                 semanticStatus.classList.remove('is-confirmed');
                 hideSemanticError();
             } else {
-                semanticStatus.textContent = semanticConfirmed.checked ? 'Confirmed' : 'Not confirmed';
+                semanticStatus.textContent = semanticConfirmed.checked ? t('Confirmed') : t('Not confirmed');
                 semanticStatus.classList.toggle('is-confirmed', semanticConfirmed.checked);
                 hideSemanticError();
             }
@@ -819,7 +821,7 @@
             const description = document.createElement('p');
             description.textContent = check.description;
             const recommendation = document.createElement('small');
-            recommendation.textContent = `Next step: ${check.recommendation}`;
+            recommendation.textContent = t('Next step: {recommendation}', {recommendation: check.recommendation});
             article.append(heading, description, recommendation);
             readinessChecks.append(article);
         }
@@ -829,9 +831,9 @@
             const warnings = Array.isArray(input.warnings) ? input.warnings : [];
             addReadinessCheck({
                 status: warnings.length ? 'warning' : 'info',
-                title: 'How the file was read',
+                title: t('How the file was read'),
                 description: [input.summary, ...warnings].join(' '),
-                recommendation: 'check that the column names and numbers look right; if not, save the file as CSV UTF-8 and upload it again.',
+                recommendation: t('check that the column names and numbers look right; if not, save the file as CSV UTF-8 and upload it again.'),
             });
         }
 
@@ -854,7 +856,7 @@
             readinessState = 'error';
             readinessPanel.hidden = false;
             readinessPanel.className = 'readiness-panel status-error';
-            readinessTitle.textContent = 'Preflight could not finish';
+            readinessTitle.textContent = t('Preflight could not finish');
             readinessScore.textContent = '—';
             readinessSummary.textContent = message;
             readinessChecks.replaceChildren();
@@ -870,9 +872,9 @@
             readinessState = 'checking';
             readinessPanel.hidden = false;
             readinessPanel.className = 'readiness-panel status-checking';
-            readinessTitle.textContent = 'Checking readiness…';
+            readinessTitle.textContent = t('Checking readiness…');
             readinessScore.textContent = '…';
-            readinessSummary.textContent = 'Validating structure, quality risks, identifiers, and analytical coverage.';
+            readinessSummary.textContent = t('Validating structure, quality risks, identifiers, and analytical coverage.');
             readinessChecks.replaceChildren();
             submitButton.disabled = true;
 
@@ -889,7 +891,7 @@
                 const payload = await readResponse(response);
                 if (readinessRequest !== controller) return;
                 if (!response.ok) {
-                    throw new Error(payload.error || 'The dataset preflight could not be completed.');
+                    throw new Error(payload.error || t('The dataset preflight could not be completed.'));
                 }
                 renderReadiness(payload.readiness, payload.input);
                 if (payload.readiness.analysis_allowed) {
@@ -911,20 +913,20 @@
                 });
                 const job = await readResponse(response);
                 if (!response.ok) {
-                    throw new Error(job.error || 'Could not read the analysis status.');
+                    throw new Error(job.error || t('Could not read the analysis status.'));
                 }
                 if (job.status === 'completed') {
                     window.location.assign(job.result_url);
                     return;
                 }
                 if (job.status === 'failed') {
-                    throw new Error(job.error || 'The analysis could not be completed.');
+                    throw new Error(job.error || t('The analysis could not be completed.'));
                 }
                 statusNode.textContent = job.status === 'queued'
-                    ? 'Analysis queued. Waiting for an available worker…'
-                    : 'Calculating evidence and building the dashboard…';
+                    ? t('Analysis queued. Waiting for an available worker…')
+                    : t('Calculating evidence and building the dashboard…');
             }
-            throw new Error('The analysis is taking longer than expected. Please try again.');
+            throw new Error(t('The analysis is taking longer than expected. Please try again.'));
         }
 
         async function queueAnalysis(form, statusNode) {
@@ -936,13 +938,13 @@
             });
             const job = await readResponse(response);
             if (!response.ok) {
-                const error = new Error(job.error || 'The analysis could not be started.');
+                const error = new Error(job.error || t('The analysis could not be started.'));
                 error.readiness = job.readiness;
                 error.semanticContract = job.semantic_contract_error === true;
                 error.taskBrief = job.task_brief;
                 throw error;
             }
-            statusNode.textContent = 'Analysis queued. Waiting for an available worker…';
+            statusNode.textContent = t('Analysis queued. Waiting for an available worker…');
             await waitForJob(job.status_url, statusNode);
         }
 
@@ -957,7 +959,7 @@
             }
             if (!semanticProposal || !semanticConfirmed.checked) {
                 semanticPanel.hidden = false;
-                showSemanticError('Review the column meanings and confirm the semantic contract before analysis.');
+                showSemanticError(t('Review the column meanings and confirm the semantic contract before analysis.'));
                 updateAnalysisSubmitState();
                 return;
             }
@@ -965,7 +967,7 @@
                 const selectedTarget = Array.from(semanticColumns.querySelectorAll('tr'))
                     .map(semanticRowState).find((column) => column.name === semanticTarget.value);
                 if (!selectedTarget || selectedTarget.role !== 'measure' || !semanticTime.value) {
-                    showSemanticError('Daily forecasting requires a numeric measure target and a time column. Select them above, then confirm the review again.');
+                    showSemanticError(t('Daily forecasting requires a numeric measure target and a time column. Select them above, then confirm the review again.'));
                     return;
                 }
             }
@@ -980,7 +982,7 @@
             submitButton.disabled = true;
             loadingIndicator.hidden = false;
             loadingIndicator.classList.remove('has-error');
-            loadingIndicator.textContent = 'Reviewing task context before starting analysis…';
+            loadingIndicator.textContent = t('Reviewing task context before starting analysis…');
             try {
                 const response = await fetch(taskBriefUrl, {
                     method: 'POST', credentials: 'same-origin',
@@ -994,10 +996,10 @@
                 if (revision !== taskRevision || selectedFile !== fileInput.files[0]
                     || !semanticConfirmed.checked || readinessState !== 'allowed'
                     || JSON.stringify(serializeSemanticContract()) !== reviewedSemantics) {
-                    throw new Error('The request changed during review. Review and confirm it again before starting.');
+                    throw new Error(t('The request changed during review. Review and confirm it again before starting.'));
                 }
                 if (!response.ok || review.status !== 'ready_for_dataset_review') {
-                    const error = new Error(review.error || review.message || 'The task review could not finish.');
+                    const error = new Error(review.error || review.message || t('The task review could not finish.'));
                     error.taskBrief = review.task_brief || review;
                     throw error;
                 }
@@ -1007,7 +1009,7 @@
                     && reviewedForecastPlan.signature === forecastSignature)) {
                     const controller = new AbortController();
                     forecastPlanRequest = controller;
-                    loadingIndicator.textContent = 'Checking daily forecast inputs and planning evaluation dates…';
+                    loadingIndicator.textContent = t('Checking daily forecast inputs and planning evaluation dates…');
                     const planResponse = await fetch(forecastPlanUrl, {
                         method: 'POST', credentials: 'same-origin', cache: 'no-store',
                         headers: {'Accept': 'application/json'}, body: new FormData(analysisForm),
@@ -1017,12 +1019,12 @@
                     if (forecastPlanRequest !== controller || revision !== taskRevision
                         || selectedFile !== fileInput.files[0] || !semanticConfirmed.checked
                         || forecastRequestSignature() !== forecastSignature) {
-                        throw new Error('The request changed during review. Confirm the updated request and review again.');
+                        throw new Error(t('The request changed during review. Confirm the updated request and review again.'));
                     }
                     forecastPlanRequest = null;
                     if (!planResponse.ok || plan.status !== 'eligible_for_evaluation') {
-                        showSemanticError(plan.error || 'The forecast inputs did not pass review.');
-                        throw new Error(plan.error || 'The forecast plan could not be reviewed.');
+                        showSemanticError(plan.error || t('The forecast inputs did not pass review.'));
+                        throw new Error(plan.error || t('The forecast plan could not be reviewed.'));
                     }
                     reviewedForecastPlan = {revision, file: selectedFile, signature: forecastSignature};
                     analysisBusy = false;
@@ -1033,19 +1035,19 @@
                     return;
                 }
                 if (analysisMode.value === 'forecast' && forecastRequestSignature() !== forecastSignature) {
-                    throw new Error('The forecast settings changed. Confirm the updated request and review again.');
+                    throw new Error(t('The forecast settings changed. Confirm the updated request and review again.'));
                 }
                 await queueAnalysis(analysisForm, loadingIndicator);
             } catch (error) {
                 analysisBusy = false;
                 const errorMessage = error.name === 'AbortError'
-                    ? 'Forecast settings changed during review. Confirm the updated request and review again.'
+                    ? t('Forecast settings changed during review. Confirm the updated request and review again.')
                     : error.message;
                 if (error.readiness) renderReadiness(error.readiness);
                 if (error.semanticContract) {
                     semanticConfirmed.checked = false;
                     semanticContractValue.value = '';
-                    semanticStatus.textContent = 'Review required';
+                    semanticStatus.textContent = t('Review required');
                     semanticStatus.classList.remove('is-confirmed');
                     showSemanticError(error.message);
                 }
@@ -1062,7 +1064,7 @@
 
         function updatePeriodFileName(input, output) {
             const selectedFile = input.files[0];
-            output.textContent = selectedFile ? selectedFile.name : 'No file selected';
+            output.textContent = selectedFile ? selectedFile.name : t('No file selected');
             output.classList.toggle('has-file', Boolean(selectedFile));
         }
 
@@ -1078,7 +1080,7 @@
             comparisonColumns.replaceChildren();
             comparisonBusy = false;
             comparisonSubmit.disabled = false;
-            comparisonSubmitLabel.textContent = 'Review both files';
+            comparisonSubmitLabel.textContent = t('Review both files');
             comparisonStatus.hidden = true;
             comparisonError.hidden = true;
             document.getElementById('baseline-semantic-contract').value = '';
@@ -1123,7 +1125,7 @@
             });
             comparisonConflicts.hidden = conflicts.length === 0;
             comparisonConflicts.textContent = conflicts.length
-                ? `Different definitions for: ${conflicts.map((column) => column.name).join(', ')}. Align roles and stored units in both files. Rescale source data first if necessary.`
+                ? t('Different definitions for: {join}. Align roles and stored units in both files. Rescale source data first if necessary.', {join: conflicts.map((column) => column.name).join(', ')})
                 : '';
             comparisonConfirmed.disabled = conflicts.length > 0;
             if (conflicts.length) comparisonConfirmed.checked = false;
@@ -1141,10 +1143,10 @@
                 const table = document.createElement('table');
                 table.className = 'semantic-table';
                 const caption = document.createElement('caption');
-                caption.textContent = period === 'baseline' ? 'Baseline definitions' : 'Current definitions';
+                caption.textContent = period === 'baseline' ? t('Baseline definitions') : t('Current definitions');
                 const head = document.createElement('thead');
                 const heading = document.createElement('tr');
-                for (const label of ['Column', 'Analytical role', 'Stored unit']) {
+                for (const label of [t('Column'), t('Analytical role'), t('Stored unit')]) {
                     const cell = document.createElement('th');
                     cell.scope = 'col';
                     cell.textContent = label;
@@ -1159,12 +1161,12 @@
                     name.scope = 'row';
                     name.textContent = column.name;
                     const roleCell = document.createElement('td');
-                    const role = makeSemanticSelect('periodRole', [['measure', 'Measure'], ['category', 'Category'], ['temporal', 'Time'], ['identifier', 'Identifier']], column.role);
-                    role.setAttribute('aria-label', `${period}: role of ${column.name}`);
+                    const role = makeSemanticSelect('periodRole', [['measure', t('Measure')], ['category', t('Category')], ['temporal', t('Time')], ['identifier', t('Identifier')]], column.role);
+                    role.setAttribute('aria-label', t('{period}: role of {name}', {period: period, name: column.name}));
                     roleCell.append(role);
                     const unitCell = document.createElement('td');
-                    const unit = makeSemanticSelect('periodUnit', [['none', 'No numeric unit'], ['number', 'Number'], ['count', 'Count'], ['currency', 'Currency'], ['ratio', 'Ratio (decimal)'], ['percent', 'Percent (whole value)']], column.unit);
-                    unit.setAttribute('aria-label', `${period}: stored unit of ${column.name}`);
+                    const unit = makeSemanticSelect('periodUnit', [['none', t('No numeric unit')], ['number', t('Number')], ['count', t('Count')], ['currency', t('Currency')], ['ratio', t('Ratio (decimal)')], ['percent', t('Percent (whole value)')]], column.unit);
+                    unit.setAttribute('aria-label', t('{period}: stored unit of {name}', {period: period, name: column.name}));
                     unitCell.append(unit);
                     row.append(name, roleCell, unitCell);
                     body.append(row);
@@ -1174,7 +1176,7 @@
                 comparisonColumns.append(wrapper);
             }
             comparisonReview.hidden = false;
-            comparisonSubmitLabel.textContent = 'Compare periods';
+            comparisonSubmitLabel.textContent = t('Compare periods');
             updateComparisonAgreement();
             comparisonColumns.querySelector('select')?.focus();
         }
@@ -1194,26 +1196,26 @@
             comparisonError.hidden = true;
             comparisonError.textContent = '';
             if (!baselineFile || !currentFile) {
-                comparisonError.textContent = 'Select both a baseline file and a current file.';
+                comparisonError.textContent = t('Select both a baseline file and a current file.');
                 comparisonError.hidden = false;
                 return;
             }
             if (!baselineLabel || !currentLabel) {
-                comparisonError.textContent = 'Enter a label for each period.';
+                comparisonError.textContent = t('Enter a label for each period.');
                 comparisonError.hidden = false;
                 return;
             }
             if (baselineLabel.toLocaleLowerCase() === currentLabel.toLocaleLowerCase()) {
-                comparisonError.textContent = 'Use different labels for the baseline and current periods.';
+                comparisonError.textContent = t('Use different labels for the baseline and current periods.');
                 comparisonError.hidden = false;
                 return;
             }
             comparisonBusy = true;
             const revision = comparisonRevision;
             comparisonSubmit.disabled = true;
-            comparisonSubmitLabel.textContent = comparisonProposal ? 'Starting comparison…' : 'Checking both files…';
+            comparisonSubmitLabel.textContent = comparisonProposal ? t('Starting comparison…') : t('Checking both files…');
             comparisonStatus.hidden = false;
-            comparisonStatus.textContent = 'Uploading both files and checking the comparison request…';
+            comparisonStatus.textContent = t('Uploading both files and checking the comparison request…');
             let queued = false;
             try {
                 if (!comparisonProposal) {
@@ -1225,17 +1227,17 @@
                     });
                     const proposal = await readResponse(response);
                     if (revision !== comparisonRevision) return;
-                    if (!response.ok) throw new Error(proposal.error || 'The period preflight could not finish.');
+                    if (!response.ok) throw new Error(proposal.error || t('The period preflight could not finish.'));
                     if (!proposal.analysis_allowed) {
                         const blocked = Object.entries(proposal.readiness).filter(([, report]) => !report.analysis_allowed);
                         throw new Error(blocked.map(([period, report]) => `${period}: ${report.summary}`).join(' '));
                     }
                     comparisonBusy = false;
                     renderComparisonSemantics(proposal.semantic_contracts);
-                    comparisonStatus.textContent = 'Review the definitions below and confirm before comparing.';
+                    comparisonStatus.textContent = t('Review the definitions below and confirm before comparing.');
                     return;
                 }
-                if (!comparisonConfirmed.checked || comparisonConfirmed.disabled) throw new Error('Review and confirm both period definitions.');
+                if (!comparisonConfirmed.checked || comparisonConfirmed.disabled) throw new Error(t('Review and confirm both period definitions.'));
                 for (const period of ['baseline', 'current']) {
                     document.getElementById(`${period}-semantic-contract`).value = JSON.stringify({
                         contract: comparisonProposal[period].contract, confirmed: true, columns: periodColumns(period),
@@ -1253,22 +1255,22 @@
                 const job = await readResponse(response);
                 if (!response.ok) {
                     if (job.semantic_contract_error) comparisonConfirmed.checked = false;
-                    throw new Error(job.error || 'The period comparison could not be started.');
+                    throw new Error(job.error || t('The period comparison could not be started.'));
                 }
-                comparisonStatus.textContent = 'Comparison queued. Waiting for the evidence report…';
+                comparisonStatus.textContent = t('Comparison queued. Waiting for the evidence report…');
                 await waitForJob(job.status_url, comparisonStatus);
             } catch (error) {
                 if (error.name === 'AbortError' || revision !== comparisonRevision) return;
-                comparisonError.textContent = error.message || 'The period comparison could not be completed.';
+                comparisonError.textContent = error.message || t('The period comparison could not be completed.');
                 comparisonError.hidden = false;
                 comparisonError.focus();
-                comparisonStatus.textContent = 'Comparison stopped.';
+                comparisonStatus.textContent = t('Comparison stopped.');
             } finally {
                 if (revision === comparisonRevision) {
                     comparisonRequest = null;
                     comparisonBusy = false;
                     if (queued) [baselineFileInput, currentFileInput, baselineLabelInput, currentLabelInput, comparisonReview].forEach((element) => { element.disabled = false; });
-                    comparisonSubmitLabel.textContent = comparisonProposal ? 'Compare periods' : 'Review both files';
+                    comparisonSubmitLabel.textContent = comparisonProposal ? t('Compare periods') : t('Review both files');
                     if (comparisonProposal) updateComparisonAgreement();
                     else comparisonSubmit.disabled = false;
                 }
@@ -1279,7 +1281,7 @@
             event.preventDefault();
             demoSubmit.disabled = true;
             demoSubmit.classList.add('is-loading');
-            demoSubmitLabel.textContent = 'Analyzing demo…';
+            demoSubmitLabel.textContent = t('Analyzing demo…');
             demoSubmitArrow.hidden = true;
             demoLoadingStatus.hidden = false;
             try {
@@ -1289,7 +1291,7 @@
                 demoLoadingStatus.classList.add('has-error');
                 demoSubmit.disabled = false;
                 demoSubmit.classList.remove('is-loading');
-                demoSubmitLabel.textContent = 'Run the live demo';
+                demoSubmitLabel.textContent = t('Run the live demo');
                 demoSubmitArrow.hidden = false;
             }
         });
@@ -1301,22 +1303,22 @@
             syncTaskResult();
             demoSubmit.disabled = false;
             demoSubmit.classList.remove('is-loading');
-            demoSubmitLabel.textContent = 'Run the live demo';
+            demoSubmitLabel.textContent = t('Run the live demo');
             demoSubmitArrow.hidden = false;
             demoLoadingStatus.hidden = true;
             demoLoadingStatus.classList.remove('has-error');
-            demoLoadingStatus.textContent = 'Building the evidence dashboard. This can take up to a minute.';
+            demoLoadingStatus.textContent = t('Building the evidence dashboard. This can take up to a minute.');
             submitButton.disabled = false;
             loadingIndicator.hidden = true;
             loadingIndicator.classList.remove('has-error');
-            loadingIndicator.textContent = 'Calculating evidence and building the dashboard…';
+            loadingIndicator.textContent = t('Calculating evidence and building the dashboard…');
             comparisonBusy = false;
             comparisonForm.reset();
             resetComparisonSemantics();
             updatePeriodFileName(baselineFileInput, baselineFileName);
             updatePeriodFileName(currentFileInput, currentFileName);
             comparisonSubmit.disabled = false;
-            comparisonSubmitLabel.textContent = 'Review both files';
+            comparisonSubmitLabel.textContent = t('Review both files');
             comparisonStatus.hidden = true;
             comparisonStatus.textContent = '';
             comparisonError.hidden = true;

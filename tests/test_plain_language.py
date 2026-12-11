@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from src.demo_data import create_saas_growth_demo
 from vibedash.audit_report import build_audit_report_context
@@ -196,6 +197,7 @@ class ReportIntegrationTests(unittest.TestCase):
 
     def test_rendered_report_keeps_technical_detail_and_escapes_names(self):
         app = Flask(__name__, template_folder=str(ROOT / "templates"))
+        install_i18n(app)
         dashboard = dict(self.temporal)
         dashboard["insights"] = [
             {

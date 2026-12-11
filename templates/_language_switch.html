@@ -1,0 +1,7 @@
+{% if languages is defined %}<nav class="language-switch" aria-label="{{ _('Language') }}">{% for code, name in languages.items() %}{% if code == lang %}<span aria-current="true" title="{{ name }}">{{ code | upper }}</span>{% else %}<a href="{{ language_url(code) }}" hreflang="{{ code }}" lang="{{ code }}" title="{{ name }}">{{ code | upper }}</a>{% endif %}{% endfor %}</nav>
+<style>
+.language-switch { display: inline-flex; gap: 2px; margin: 0 6px; padding: 2px; border: 1px solid rgba(148, 163, 184, .35); border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .04em; }
+.language-switch a, .language-switch span { padding: 3px 9px; border-radius: 999px; text-decoration: none; color: inherit; opacity: .7; }
+.language-switch span[aria-current] { opacity: 1; background: rgba(114, 224, 182, .18); }
+.language-switch a:hover, .language-switch a:focus-visible { opacity: 1; }
+</style>{% endif %}

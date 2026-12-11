@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang or 'en' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="An aggregate, observational comparison of two CSV periods.">
-    <title>Period comparison · Data Prism</title>
+    <meta name="description" content="{{ _('An aggregate, observational comparison of two CSV periods.') }}">
+    <title>{{ _('Period comparison · Data Prism') }}</title>
     {% if export_mode|default(false) %}
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; style-src-attr 'none'; img-src data:; font-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none';">
     <style>{{ comparison_css|default('', true)|safe }}</style>
@@ -26,10 +26,10 @@
     {% set raw_current_input = input_data.get('current') %}
     {% set baseline_input = raw_baseline_input if raw_baseline_input is mapping else {} %}
     {% set current_input = raw_current_input if raw_current_input is mapping else {} %}
-    {% set baseline_display_label = baseline_label|default(baseline_input.get('label') or 'Baseline', true) %}
-    {% set current_display_label = current_label|default(current_input.get('label') or 'Current', true) %}
-    {% set baseline_display_filename = baseline_filename|default('Baseline CSV', true) %}
-    {% set current_display_filename = current_filename|default('Current CSV', true) %}
+    {% set baseline_display_label = baseline_label|default(baseline_input.get('label') or _('Baseline'), true) %}
+    {% set current_display_label = current_label|default(current_input.get('label') or _('Current'), true) %}
+    {% set baseline_display_filename = baseline_filename|default(_('Baseline CSV'), true) %}
+    {% set current_display_filename = current_filename|default(_('Current CSV'), true) %}
     {% set raw_schema = comparison.get('schema_changes') %}
     {% set schema = raw_schema if raw_schema is mapping else {} %}
     {% set raw_new_columns = schema.get('new_columns') %}
@@ -55,90 +55,91 @@
     {% macro value_or_dash(value) %}{% if value is none %}—{% else %}{{ value }}{% endif %}{% endmacro %}
     {% macro semantic_value(value, unit, delta=false) %}
         {%- if value is not number -%}{{ value_or_dash(value) }}
-        {%- elif unit == 'ratio' -%}{{ '%.4g'|format(value * 100) }}{% if delta %} pp{% else %}%{% endif %}
-        {%- elif unit == 'percent' -%}{{ '%.4g'|format(value) }}{% if delta %} pp{% else %}%{% endif %}
+        {%- elif unit == 'ratio' -%}{{ '%.4g'|format(value * 100) }}{% if delta %} {{ _('pp') }}{% else %}%{% endif %}
+        {%- elif unit == 'percent' -%}{{ '%.4g'|format(value) }}{% if delta %} {{ _('pp') }}{% else %}%{% endif %}
         {%- else -%}{{ value }}{%- endif -%}
     {% endmacro %}
 
-    {% if not export_mode|default(false) %}<nav class="topbar" aria-label="Period comparison navigation">
-        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="Data Prism home">
-            <span class="brand-mark" aria-hidden="true">DP</span>
-            <span>Data Prism</span>
+    {% if not export_mode|default(false) %}<nav class="topbar" aria-label="{{ _('Period comparison navigation') }}">
+        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="{{ _('Data Prism home') }}">
+            <span class="brand-mark" aria-hidden="true">{{ _('DP') }}</span>
+            <span>{{ _('Data Prism') }}</span>
         </a>
         <div class="nav-actions">
-            <a class="button button-secondary" href="{{ url_for('vibedash.index') }}">Back to workspace</a>
-            <a class="button button-secondary" href="{{ url_for('vibedash.analysis_history') }}">History</a>
+            <a class="button button-secondary" href="{{ url_for('vibedash.index') }}">{{ _('Back to workspace') }}</a>
+            <a class="button button-secondary" href="{{ url_for('vibedash.analysis_history') }}">{{ _('History') }}</a>
         </div>
+        {% include '_language_switch.html' %}
     </nav>{% endif %}
 
     <main class="comparison-shell">
         <header class="comparison-header">
             <div>
-                <div class="eyebrow">Aggregate evidence · period comparison</div>
-                <h1>What changed between periods?</h1>
-                <p>Independent observational evidence across two CSV snapshots. The report contains aggregates and diagnostics only; source rows and category values are not displayed.</p>
+                <div class="eyebrow">{{ _('Aggregate evidence · period comparison') }}</div>
+                <h1>{{ _('What changed between periods?') }}</h1>
+                <p>{{ _('Independent observational evidence across two CSV snapshots. The report contains aggregates and diagnostics only; source rows and category values are not displayed.') }}</p>
             </div>
-            <div class="status-card status-{{ comparison.get('status', 'unknown') }}" role="status" aria-label="Comparison status">
-                <span class="status-kicker">Comparison status</span>
-                <strong>{{ comparison.get('status') or 'Unavailable' }}</strong>
+            <div class="status-card status-{{ comparison.get('status', 'unknown') }}" role="status" aria-label="{{ _('Comparison status') }}">
+                <span class="status-kicker">{{ _('Comparison status') }}</span>
+                <strong>{{ comparison.get('status') or _('Unavailable') }}</strong>
             </div>
         </header>
 
         <section class="summary-panel" aria-labelledby="summary-heading">
             <div>
-                <div class="eyebrow">Summary</div>
-                <h2 id="summary-heading">Evidence snapshot</h2>
+                <div class="eyebrow">{{ _('Summary') }}</div>
+                <h2 id="summary-heading">{{ _('Evidence snapshot') }}</h2>
             </div>
-            <p>{{ comparison.get('summary') or 'No summary is available for this comparison.' }}</p>
-            {% if comparison.get('semantics') is mapping %}<p>Column roles and stored units were confirmed for both periods. Shared definitions were aligned; source values were not rescaled.</p>{% endif %}
+            <p>{{ comparison.get('summary') or _('No summary is available for this comparison.') }}</p>
+            {% if comparison.get('semantics') is mapping %}<p>{{ _('Column roles and stored units were confirmed for both periods. Shared definitions were aligned; source values were not rescaled.') }}</p>{% endif %}
         </section>
 
         <section aria-labelledby="inputs-heading">
-            <div class="section-heading"><div><div class="eyebrow">Inputs</div><h2 id="inputs-heading">Two bounded snapshots</h2></div><p>Labels identify the periods; row values remain private to the analysis job.</p></div>
+            <div class="section-heading"><div><div class="eyebrow">{{ _('Inputs') }}</div><h2 id="inputs-heading">{{ _('Two bounded snapshots') }}</h2></div><p>{{ _('Labels identify the periods; row values remain private to the analysis job.') }}</p></div>
             <div class="input-grid">
                 <article class="input-card">
-                    <span class="input-kicker">Baseline period</span>
+                    <span class="input-kicker">{{ _('Baseline period') }}</span>
                     <h3>{{ baseline_display_label }}</h3>
                     <p class="filename">{{ baseline_display_filename }}</p>
                     {% set raw_baseline_readiness = baseline_input.get('readiness') %}
                     {% set baseline_readiness = raw_baseline_readiness if raw_baseline_readiness is mapping else {} %}
                     <dl class="input-facts">
-                        <div><dt>Rows</dt><dd>{{ value_or_dash(baseline_input.get('rows')) }}</dd></div>
-                        <div><dt>Columns</dt><dd>{{ value_or_dash(baseline_input.get('columns')) }}</dd></div>
-                        <div><dt>Readiness</dt><dd>{{ baseline_readiness.get('status_label') or baseline_readiness.get('status') or '—' }}</dd></div>
+                        <div><dt>{{ _('Rows') }}</dt><dd>{{ value_or_dash(baseline_input.get('rows')) }}</dd></div>
+                        <div><dt>{{ _('Columns') }}</dt><dd>{{ value_or_dash(baseline_input.get('columns')) }}</dd></div>
+                        <div><dt>{{ _('Readiness') }}</dt><dd>{{ baseline_readiness.get('status_label') or baseline_readiness.get('status') or '—' }}</dd></div>
                     </dl>
                 </article>
                 <article class="input-card input-card-current">
-                    <span class="input-kicker">Current period</span>
+                    <span class="input-kicker">{{ _('Current period') }}</span>
                     <h3>{{ current_display_label }}</h3>
                     <p class="filename">{{ current_display_filename }}</p>
                     {% set raw_current_readiness = current_input.get('readiness') %}
                     {% set current_readiness = raw_current_readiness if raw_current_readiness is mapping else {} %}
                     <dl class="input-facts">
-                        <div><dt>Rows</dt><dd>{{ value_or_dash(current_input.get('rows')) }}</dd></div>
-                        <div><dt>Columns</dt><dd>{{ value_or_dash(current_input.get('columns')) }}</dd></div>
-                        <div><dt>Readiness</dt><dd>{{ current_readiness.get('status_label') or current_readiness.get('status') or '—' }}</dd></div>
+                        <div><dt>{{ _('Rows') }}</dt><dd>{{ value_or_dash(current_input.get('rows')) }}</dd></div>
+                        <div><dt>{{ _('Columns') }}</dt><dd>{{ value_or_dash(current_input.get('columns')) }}</dd></div>
+                        <div><dt>{{ _('Readiness') }}</dt><dd>{{ current_readiness.get('status_label') or current_readiness.get('status') or '—' }}</dd></div>
                     </dl>
                 </article>
             </div>
         </section>
 
         <section class="report-section" aria-labelledby="schema-heading">
-            <div class="section-heading"><div><div class="eyebrow">Schema</div><h2 id="schema-heading">Structure changes</h2></div><p>Column names and inferred types are compared; no raw records are included.</p></div>
+            <div class="section-heading"><div><div class="eyebrow">{{ _('Schema') }}</div><h2 id="schema-heading">{{ _('Structure changes') }}</h2></div><p>{{ _('Column names and inferred types are compared; no raw records are included.') }}</p></div>
             <div class="schema-grid">
-                <article class="report-card"><h3>Added in current</h3>{% if new_columns %}<ul>{% for column in new_columns %}<li>{{ column }}</li>{% endfor %}</ul>{% else %}<p class="empty-copy">No added columns.</p>{% endif %}</article>
-                <article class="report-card"><h3>Removed from current</h3>{% if missing_columns %}<ul>{% for column in missing_columns %}<li>{{ column }}</li>{% endfor %}</ul>{% else %}<p class="empty-copy">No removed columns.</p>{% endif %}</article>
-                <article class="report-card"><h3>Type changes</h3>{% set raw_type_changes = schema.get('type_changes') %}{% set type_changes = raw_type_changes if raw_type_changes is sequence and raw_type_changes is not string and raw_type_changes is not mapping else [] %}{% if type_changes %}<ul class="type-change-list">{% for change in type_changes %}{% set change_data = change if change is mapping else {} %}<li><strong>{{ change_data.get('feature') or change_data.get('column') or 'Column' }}</strong><span>{{ change_data.get('baseline_type') or '—' }} → {{ change_data.get('current_type') or '—' }}</span></li>{% endfor %}</ul>{% else %}<p class="empty-copy">No type changes.</p>{% endif %}</article>
+                <article class="report-card"><h3>{{ _('Added in current') }}</h3>{% if new_columns %}<ul>{% for column in new_columns %}<li>{{ column }}</li>{% endfor %}</ul>{% else %}<p class="empty-copy">{{ _('No added columns.') }}</p>{% endif %}</article>
+                <article class="report-card"><h3>{{ _('Removed from current') }}</h3>{% if missing_columns %}<ul>{% for column in missing_columns %}<li>{{ column }}</li>{% endfor %}</ul>{% else %}<p class="empty-copy">{{ _('No removed columns.') }}</p>{% endif %}</article>
+                <article class="report-card"><h3>{{ _('Type changes') }}</h3>{% set raw_type_changes = schema.get('type_changes') %}{% set type_changes = raw_type_changes if raw_type_changes is sequence and raw_type_changes is not string and raw_type_changes is not mapping else [] %}{% if type_changes %}<ul class="type-change-list">{% for change in type_changes %}{% set change_data = change if change is mapping else {} %}<li><strong>{{ change_data.get('feature') or change_data.get('column') or _('Column') }}</strong><span>{{ change_data.get('baseline_type') or '—' }} → {{ change_data.get('current_type') or '—' }}</span></li>{% endfor %}</ul>{% else %}<p class="empty-copy">{{ _('No type changes.') }}</p>{% endif %}</article>
             </div>
         </section>
 
         <section class="report-section" aria-labelledby="metrics-heading">
-            <div class="section-heading"><div><div class="eyebrow">Numeric metrics</div><h2 id="metrics-heading">Current − baseline</h2></div><p>Means, medians, uncertainty, adjusted significance, and effect size are shown for eligible shared numeric columns. Direction: <code>current_minus_baseline</code>.</p></div>
+            <div class="section-heading"><div><div class="eyebrow">{{ _('Numeric metrics') }}</div><h2 id="metrics-heading">{{ _('Current − baseline') }}</h2></div><p>{{ _('Means, medians, uncertainty, adjusted significance, and effect size are shown for eligible shared numeric columns. Direction:') }} <code>current_minus_baseline</code>.</p></div>
             {% if metrics %}
             <div class="table-wrap">
                 <table class="metrics-table">
-                    <caption>Numeric comparison; all deltas use current minus baseline.</caption>
-                    <thead><tr><th scope="col">Metric</th><th scope="col">Baseline mean<br><span>median</span></th><th scope="col">Current mean<br><span>median</span></th><th scope="col">Delta<br><span>relative change %</span></th><th scope="col">95% CI for delta</th><th scope="col">Adjusted p</th><th scope="col">Hedges g<br><span>magnitude</span></th><th scope="col">Status</th></tr></thead>
+                    <caption>{{ _('Numeric comparison; all deltas use current minus baseline.') }}</caption>
+                    <thead><tr><th scope="col">{{ _('Metric') }}</th><th scope="col">{{ _('Baseline mean') }}<br><span>{{ _('median') }}</span></th><th scope="col">{{ _('Current mean') }}<br><span>{{ _('median') }}</span></th><th scope="col">{{ _('Delta') }}<br><span>{{ _('relative change %') }}</span></th><th scope="col">{{ _('95% CI for delta') }}</th><th scope="col">{{ _('Adjusted p') }}</th><th scope="col">{{ _('Hedges g') }}<br><span>{{ _('magnitude') }}</span></th><th scope="col">{{ _('Status') }}</th></tr></thead>
                     <tbody>
                     {% for metric in metrics %}
                         {% set metric_data = metric if metric is mapping else {} %}
@@ -149,7 +150,7 @@
                         {% set current_stats = raw_current_stats if raw_current_stats is mapping else {} %}
                         {% set interval = raw_interval if raw_interval is mapping else {} %}
                         <tr>
-                            <th scope="row">{{ metric_data.get('column') or 'Unnamed metric' }}{% if metric_data.get('unit') %}<br><small>{{ metric_data.get('unit') }}</small>{% endif %}</th>
+                            <th scope="row">{{ metric_data.get('column') or _('Unnamed metric') }}{% if metric_data.get('unit') %}<br><small>{{ metric_data.get('unit') }}</small>{% endif %}</th>
                             <td>{{ semantic_value(baseline_stats.get('mean'), metric_data.get('unit')) }}<br><span>{{ semantic_value(baseline_stats.get('median'), metric_data.get('unit')) }}</span></td>
                             <td>{{ semantic_value(current_stats.get('mean'), metric_data.get('unit')) }}<br><span>{{ semantic_value(current_stats.get('median'), metric_data.get('unit')) }}</span></td>
                             <td>{{ semantic_value(metric_data.get('absolute_change'), metric_data.get('unit'), true) }}<br><span>{% if metric_data.get('percent_change') is not none %}{{ metric_data.get('percent_change') }}%{% else %}—{% endif %}</span>{% if metric_data.get('percent_change_reason') %}<small>{{ metric_data.get('percent_change_reason') }}</small>{% endif %}</td>
@@ -162,47 +163,47 @@
                     </tbody>
                 </table>
             </div>
-            <p class="empty-copy">For ratio/percent metrics, absolute deltas and confidence intervals are in percentage points (pp); relative change uses the baseline mean. Currency values retain the confirmed shared currency without assuming a symbol.</p>
+            <p class="empty-copy">{{ _('For ratio/percent metrics, absolute deltas and confidence intervals are in percentage points (pp); relative change uses the baseline mean. Currency values retain the confirmed shared currency without assuming a symbol.') }}</p>
             {% else %}
-            <div class="empty-state"><h3>No eligible numeric metrics</h3><p>There are no shared numeric columns with enough evidence to display. Schema and drift sections may still contain useful diagnostics.</p></div>
+            <div class="empty-state"><h3>{{ _('No eligible numeric metrics') }}</h3><p>{{ _('There are no shared numeric columns with enough evidence to display. Schema and drift sections may still contain useful diagnostics.') }}</p></div>
             {% endif %}
         </section>
 
         <section class="report-section" aria-labelledby="drift-heading">
-            <div class="section-heading"><div><div class="eyebrow">Distribution drift</div><h2 id="drift-heading">Signals to review</h2></div><p>These are screening signals based on aggregate distributions and missingness, not proof of a material change.</p></div>
+            <div class="section-heading"><div><div class="eyebrow">{{ _('Distribution drift') }}</div><h2 id="drift-heading">{{ _('Signals to review') }}</h2></div><p>{{ _('These are screening signals based on aggregate distributions and missingness, not proof of a material change.') }}</p></div>
             {% if drift_signals %}
-            <div class="drift-list">{% for signal in drift_signals %}{% set signal_data = signal if signal is mapping else {} %}<article class="drift-card"><div><h3>{{ signal_data.get('feature') or 'Unnamed feature' }}</h3><span>{{ signal_data.get('feature_type') or 'Feature' }} · {{ signal_data.get('metric') or 'Screening score' }}</span></div><strong>{{ signal_data.get('severity') or '—' }}</strong><dl><div><dt>Score</dt><dd>{{ value_or_dash(signal_data.get('score')) }}</dd></div><div><dt>Missing-rate Δ</dt><dd>{{ value_or_dash(signal_data.get('missing_rate_delta')) }}</dd></div></dl></article>{% endfor %}</div>
+            <div class="drift-list">{% for signal in drift_signals %}{% set signal_data = signal if signal is mapping else {} %}<article class="drift-card"><div><h3>{{ signal_data.get('feature') or _('Unnamed feature') }}</h3><span>{{ signal_data.get('feature_type') or _('Feature') }} · {{ signal_data.get('metric') or _('Screening score') }}</span></div><strong>{{ signal_data.get('severity') or '—' }}</strong><dl><div><dt>{{ _('Score') }}</dt><dd>{{ value_or_dash(signal_data.get('score')) }}</dd></div><div><dt>{{ _('Missing-rate Δ') }}</dt><dd>{{ value_or_dash(signal_data.get('missing_rate_delta')) }}</dd></div></dl></article>{% endfor %}</div>
             {% else %}
-            <div class="empty-state"><h3>No distribution drift signals</h3><p>No aggregate drift signal crossed the screening thresholds for the displayed features.</p></div>
+            <div class="empty-state"><h3>{{ _('No distribution drift signals') }}</h3><p>{{ _('No aggregate drift signal crossed the screening thresholds for the displayed features.') }}</p></div>
             {% endif %}
         </section>
 
         <section class="limitations" aria-labelledby="limitations-heading">
-            <div class="eyebrow">Interpret with care</div>
-            <h2 id="limitations-heading">Limitations</h2>
-            <ul>{% for limitation in limitations %}<li>{{ limitation }}</li>{% else %}<li>This is an observational, non-causal comparison and does not establish that period changes caused outcomes.</li><li>Seasonality, changing population mix, confounding, and metric-definition changes may explain differences.</li>{% endfor %}</ul>
-            <p class="noncausal-note">Do not treat a delta, p-value, confidence interval, or drift signal as causal evidence. Validate the row unit, definitions, sampling process, and business context before acting.</p>
+            <div class="eyebrow">{{ _('Interpret with care') }}</div>
+            <h2 id="limitations-heading">{{ _('Limitations') }}</h2>
+            <ul>{% for limitation in limitations %}<li>{{ limitation }}</li>{% else %}<li>{{ _('This is an observational, non-causal comparison and does not establish that period changes caused outcomes.') }}</li><li>{{ _('Seasonality, changing population mix, confounding, and metric-definition changes may explain differences.') }}</li>{% endfor %}</ul>
+            <p class="noncausal-note">{{ _('Do not treat a delta, p-value, confidence interval, or drift signal as causal evidence. Validate the row unit, definitions, sampling process, and business context before acting.') }}</p>
         </section>
 
         {% if guidance %}
         <section class="decision-guidance" aria-labelledby="decision-guidance-heading">
-            <div class="eyebrow">Before action</div>
-            <h2 id="decision-guidance-heading">Evidence checks</h2>
-            <div class="guidance-snapshot" aria-label="Evidence snapshot counts">
-                <span>Status <strong>{{ guidance_snapshot.get('status') or 'unknown' }}</strong></span>
-                <span>Metrics tested <strong>{{ guidance_snapshot.get('tested_metrics') or 0 }}</strong></span>
-                <span>Drift signals <strong>{{ guidance_snapshot.get('drift_signals') or 0 }}</strong></span>
-                <span>Schema changes <strong>{{ guidance_snapshot.get('schema_changes') or 0 }}</strong></span>
+            <div class="eyebrow">{{ _('Before action') }}</div>
+            <h2 id="decision-guidance-heading">{{ _('Evidence checks') }}</h2>
+            <div class="guidance-snapshot" aria-label="{{ _('Evidence snapshot counts') }}">
+                <span>{{ _('Status') }} <strong>{{ guidance_snapshot.get('status') or _('unknown') }}</strong></span>
+                <span>{{ _('Metrics tested') }} <strong>{{ guidance_snapshot.get('tested_metrics') or 0 }}</strong></span>
+                <span>{{ _('Drift signals') }} <strong>{{ guidance_snapshot.get('drift_signals') or 0 }}</strong></span>
+                <span>{{ _('Schema changes') }} <strong>{{ guidance_snapshot.get('schema_changes') or 0 }}</strong></span>
             </div>
             <ul>{% for question in guidance_questions %}<li>{{ question }}</li>{% endfor %}</ul>
         </section>
         {% endif %}
 
         <footer class="comparison-footer">
-            <span>Data Prism</span>
-            {% if export_mode|default(false) %}<p>Source CSVs are removed after worker processing. This standalone report is an in-memory export.</p>{% else %}<p>Source CSVs are removed after worker processing. Aggregate evidence and the audit manifest are retained temporarily.</p>{% endif %}
-            {% if not export_mode|default(false) and comparison_export_url and analysis_job_id %}<a class="button button-primary" href="{{ comparison_export_url }}" download>Download HTML report</a>{% endif %}
-            {% if not export_mode|default(false) and manifest_url %}<a class="button button-secondary" href="{{ manifest_url }}">Open audit manifest</a>{% elif not export_mode|default(false) %}<span class="manifest-unavailable">Audit manifest unavailable</span>{% endif %}
+            <span>{{ _('Data Prism') }}</span>
+            {% if export_mode|default(false) %}<p>{{ _('Source CSVs are removed after worker processing. This standalone report is an in-memory export.') }}</p>{% else %}<p>{{ _('Source CSVs are removed after worker processing. Aggregate evidence and the audit manifest are retained temporarily.') }}</p>{% endif %}
+            {% if not export_mode|default(false) and comparison_export_url and analysis_job_id %}<a class="button button-primary" href="{{ comparison_export_url }}" download>{{ _('Download HTML report') }}</a>{% endif %}
+            {% if not export_mode|default(false) and manifest_url %}<a class="button button-secondary" href="{{ manifest_url }}">{{ _('Open audit manifest') }}</a>{% elif not export_mode|default(false) %}<span class="manifest-unavailable">{{ _('Audit manifest unavailable') }}</span>{% endif %}
         </footer>
     </main>
 </body>

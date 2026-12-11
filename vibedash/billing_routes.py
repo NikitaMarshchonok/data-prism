@@ -9,6 +9,7 @@ rules are in ``billing.py``.
 from flask import current_app, flash, jsonify, redirect, render_template, request, url_for
 
 from . import legal, vibedash_bp
+from .i18n import gettext as _
 from .accounts import account_scope_id
 from .billing import (
     PLANS,
@@ -57,8 +58,9 @@ def _limit_reached(scope_id, demo_dataset=''):
 
 
 def _limit_message(allowance):
-    return (f"You have used all {allowance['limit']} analyses of the {allowance['title']} plan this month. "
-            "Upgrade on the pricing page, or wait for the first of next month.")
+    return _("You have used all {limit} analyses of the {title} plan this month. "
+             "Upgrade on the pricing page, or wait for the first of next month.",
+             limit=allowance['limit'], title=_(allowance['title']))
 
 
 def _account_billing_view(account):
@@ -169,9 +171,9 @@ def _render_legal(title, sections, *, analytics_controls=False):
 
 @vibedash_bp.get('/terms')
 def terms():
-    return _render_legal('Terms of service', legal.terms(current_app.config))
+    return _render_legal(_('Terms of service'), legal.terms(current_app.config))
 
 
 @vibedash_bp.get('/privacy-policy')
 def privacy_policy():
-    return _render_legal('Privacy policy', legal.privacy(current_app.config), analytics_controls=True)
+    return _render_legal(_('Privacy policy'), legal.privacy(current_app.config), analytics_controls=True)

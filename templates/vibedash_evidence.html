@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang or 'en' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="A Data Prism evidence dashboard with traceable metrics, statistical validation, and anomaly diagnostics.">
-    <title>{{ viz_spec.title }} · Data Prism</title>
+    <meta name="description" content="{{ _('A Data Prism evidence dashboard with traceable metrics, statistical validation, and anomaly diagnostics.') }}">
+    <title>{{ _('{title} · Data Prism', title=viz_spec.title) }}</title>
     {% if not export_mode %}
     {% if config.get('DATA_PRISM_OFFLINE_ASSETS') %}{# on-prem without internet: nothing is fetched from outside #}
     <link rel="stylesheet" href="{{ url_for('static', filename='vibedash_preview.css') }}">
@@ -21,15 +21,16 @@
 </head>
 <body>
     {% if not export_mode %}
-    <nav class="topbar" aria-label="Dashboard navigation">
-        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="Data Prism home">
-            <span class="brand-mark" aria-hidden="true">DP</span>
-            <span>Data Prism</span>
+    <nav class="topbar" aria-label="{{ _('Dashboard navigation') }}">
+        <a class="brand" href="{{ url_for('vibedash.index') }}" aria-label="{{ _('Data Prism home') }}">
+            <span class="brand-mark" aria-hidden="true">{{ _('DP') }}</span>
+            <span>{{ _('Data Prism') }}</span>
         </a>
         <div class="topbar-nav">
-            <a href="{{ url_for('vibedash.analysis_history') }}">Analysis history</a>
-            <a href="{{ url_for('vibedash.decision_cases') }}">Decision cases</a>
-            <div class="topbar-status"><span></span> Evidence calculated locally</div>
+            <a href="{{ url_for('vibedash.analysis_history') }}">{{ _('Analysis history') }}</a>
+            <a href="{{ url_for('vibedash.decision_cases') }}">{{ _('Decision cases') }}</a>
+            {% include '_language_switch.html' %}
+            <div class="topbar-status"><span></span> {{ _('Evidence calculated locally') }}</div>
         </div>
     </nav>
     {% endif %}
@@ -37,33 +38,33 @@
     <main class="dashboard-shell">
         {% if not export_mode %}
         {% for category, message in get_flashed_messages(with_categories=true) %}
-        <p class="pilot-notice" role="status">{{ message }}</p>
+        <p class="pilot-notice" role="status">{{ _(message) }}</p>
         {% endfor %}
         {% endif %}
         <header class="dashboard-header">
             <div class="header-copy">
-                <div class="eyebrow">Analysis workspace</div>
+                <div class="eyebrow">{{ _('Analysis workspace') }}</div>
                 <h1>{{ viz_spec.title }}</h1>
-                <div class="dataset-meta" aria-label="Dataset metadata">
+                <div class="dataset-meta" aria-label="{{ _('Dataset metadata') }}">
                     <span>{{ filename }}</span>
-                    <span>{{ dashboard_data.df_shape[0] if dashboard_data.df_shape else 'N/A' }} rows</span>
-                    <span>{{ dashboard_data.df_shape[1] if dashboard_data.df_shape else 'N/A' }} columns</span>
+                    <span>{{ _('{value} rows', value=dashboard_data.df_shape[0] if dashboard_data.df_shape else 'N/A') }}</span>
+                    <span>{{ _('{value} columns', value=dashboard_data.df_shape[1] if dashboard_data.df_shape else 'N/A') }}</span>
                 </div>
             </div>
             {% if not export_mode %}
             <div class="header-actions">
-                {% if manifest_url %}<a class="button button-secondary" href="{{ manifest_url }}">Audit manifest <span aria-hidden="true">↓</span></a>{% endif %}
-                <a class="button button-primary" href="{{ url_for('vibedash.audit_report', session_id=session_id) }}">PDF report <span aria-hidden="true">↓</span></a>
-                <a class="button button-secondary" href="{{ url_for('vibedash.export', session_id=session_id) }}">Export HTML <span aria-hidden="true">↓</span></a>
-                <a class="button button-secondary" href="{{ url_for('vibedash.index') }}"><span aria-hidden="true">←</span> New analysis</a>
+                {% if manifest_url %}<a class="button button-secondary" href="{{ manifest_url }}">{{ _('Audit manifest') }} <span aria-hidden="true">↓</span></a>{% endif %}
+                <a class="button button-primary" href="{{ url_for('vibedash.audit_report', session_id=session_id) }}">{{ _('PDF report') }} <span aria-hidden="true">↓</span></a>
+                <a class="button button-secondary" href="{{ url_for('vibedash.export', session_id=session_id) }}">{{ _('Export HTML') }} <span aria-hidden="true">↓</span></a>
+                <a class="button button-secondary" href="{{ url_for('vibedash.index') }}"><span aria-hidden="true">←</span> {{ _('New analysis') }}</a>
             </div>
             {% endif %}
         </header>
 
         <section class="request-panel" aria-labelledby="request-heading">
             <div class="section-index">01</div>
-            <div><h2 id="request-heading">Decision question</h2><p>{{ prompt }}</p></div>
-            <span class="evidence-badge">Traceable output</span>
+            <div><h2 id="request-heading">{{ _('Decision question') }}</h2><p>{{ prompt }}</p></div>
+            <span class="evidence-badge">{{ _('Traceable output') }}</span>
         </section>
 
         {% if dashboard_data.two_level_report and dashboard_data.two_level_report.appendix %}
@@ -72,24 +73,24 @@
         <article class="decision-card level-card">
             <div class="decision-card-heading"><span>{{ item.ref }}</span><div><small>{{ item.expert.engine }}</small><h3>{{ item.plain.headline }}</h3></div><em title="{{ item.plain.certainty_note }}">{{ item.plain.certainty }}</em></div>
             {% if item.plain.meaning %}<p>{{ item.plain.meaning }}</p>{% endif %}
-            {% if item.plain.action or item.plain.caveat %}<div class="decision-guidance">{% if item.plain.action %}<p><strong>What to do</strong>{{ item.plain.action }}</p>{% endif %}{% if item.plain.caveat %}<p><strong>Keep in mind</strong>{{ item.plain.caveat }}</p>{% endif %}</div>{% endif %}
-            {% if not item.verified %}<p role="note">Technical wording: no plain version passed the checks.</p>{% endif %}
-            <details class="expert-detail"><summary>For experts</summary>
+            {% if item.plain.action or item.plain.caveat %}<div class="decision-guidance">{% if item.plain.action %}<p><strong>{{ _('What to do') }}</strong>{{ item.plain.action }}</p>{% endif %}{% if item.plain.caveat %}<p><strong>{{ _('Keep in mind') }}</strong>{{ item.plain.caveat }}</p>{% endif %}</div>{% endif %}
+            {% if not item.verified %}<p role="note">{{ _('Technical wording: no plain version passed the checks.') }}</p>{% endif %}
+            <details class="expert-detail"><summary>{{ _('For experts') }}</summary>
                 <dl>
-                    <dt>Result</dt><dd>{{ item.expert.headline }}</dd>
-                    <dt>Verdict · evidence</dt><dd>{{ item.verdict | replace('_', ' ') }} · {{ item.evidence }}</dd>
-                    {% if item.expert.effect %}<dt>Effect</dt><dd>{{ item.expert.effect }}</dd>{% endif %}
-                    {% if item.expert.baseline %}<dt>Compared with</dt><dd>{{ item.expert.baseline }}</dd>{% endif %}
-                    {% for check in item.expert.checks %}<dt>Check: {{ check.status }}</dt><dd>{{ check.name }}{% if check.detail %} ({{ check.detail }}){% endif %}</dd>{% endfor %}
-                    {% for limit in item.expert.limitations %}<dt>Limitation</dt><dd>{{ limit }}</dd>{% endfor %}
-                    <dt>Source</dt><dd>{{ item.expert.source }}</dd>
+                    <dt>{{ _('Result') }}</dt><dd>{{ item.expert.headline }}</dd>
+                    <dt>{{ _('Verdict · evidence') }}</dt><dd>{{ item.verdict | replace('_', ' ') }} · {{ item.evidence }}</dd>
+                    {% if item.expert.effect %}<dt>{{ _('Effect') }}</dt><dd>{{ item.expert.effect }}</dd>{% endif %}
+                    {% if item.expert.baseline %}<dt>{{ _('Compared with') }}</dt><dd>{{ item.expert.baseline }}</dd>{% endif %}
+                    {% for check in item.expert.checks %}<dt>{{ _('Check: {status}', status=check.status) }}</dt><dd>{{ check.name }}{% if check.detail %} ({{ check.detail }}){% endif %}</dd>{% endfor %}
+                    {% for limit in item.expert.limitations %}<dt>{{ _('Limitation') }}</dt><dd>{{ limit }}</dd>{% endfor %}
+                    <dt>{{ _('Source') }}</dt><dd>{{ item.expert.source }}</dd>
                 </dl>
             </details>
         </article>
         {%- endmacro %}
         <section class="dashboard-section decision-section two-level-answer" aria-labelledby="answer-heading">
-            <div class="section-heading"><div><h2 id="answer-heading">{% if levels.question_task %}Answer{% else %}What stands out{% endif %}</h2></div><p>Plain words first; open “For experts” for the numbers behind each one.</p></div>
-            <div class="decision-banner"><div><small>{% if levels.question_task_title %}{{ levels.question_task_title }}{% else %}Overview{% endif %}</small><strong>{{ levels.headline }}</strong>{% if levels.caution %}<p class="domain-caution" role="alert">{{ levels.caution }}</p>{% endif %}</div><span>{{ levels.counts.findings }} results checked</span></div>
+            <div class="section-heading"><div><h2 id="answer-heading">{% if levels.question_task %}{{ _('Answer') }}{% else %}{{ _('What stands out') }}{% endif %}</h2></div><p>{{ _('Plain words first; open “For experts” for the numbers behind each one.') }}</p></div>
+            <div class="decision-banner"><div><small>{% if levels.question_task_title %}{{ levels.question_task_title }}{% else %}{{ _('Overview') }}{% endif %}</small><strong>{{ levels.headline }}</strong>{% if levels.caution %}<p class="domain-caution" role="alert">{{ levels.caution }}</p>{% endif %}</div><span>{{ _('{findings} results checked', findings=levels.counts.findings) }}</span></div>
             <div class="decision-grid">
                 {% for item in (levels.data_checks or []) + levels.answer + levels.highlights + levels.not_checked %}{{ level_card(item) }}{% endfor %}
                 {% if levels.data %}{{ level_card(levels.data) }}{% endif %}
@@ -97,15 +98,15 @@
             {% if levels.also_checked.text %}<p class="guardrail">{{ levels.also_checked.text }}</p>{% endif %}
             {% if levels.domain %}
             <div class="domain-reading">
-                <h3>Read as {{ levels.domain.title }} data</h3>
-                <p>{% for metric in levels.domain.metrics %}<span>{{ metric.column }}: {{ metric.title }}{% if metric.direction == 'up' %} (higher is better){% elif metric.direction == 'down' %} (lower is better){% endif %}</span>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+                <h3>{{ _('Read as {title} data', title=levels.domain.title) }}</h3>
+                <p>{% for metric in levels.domain.metrics %}<span>{{ metric.column }}: {{ metric.title }}{% if metric.direction == 'up' %} {{ _('(higher is better)') }}{% elif metric.direction == 'down' %} {{ _('(lower is better)') }}{% endif %}</span>{% if not loop.last %} · {% endif %}{% endfor %}</p>
                 {% for note in levels.domain.notes %}<p>{{ note }}</p>{% endfor %}
-                {% if levels.domain.suggestions %}<p><strong>Questions this data can answer</strong></p>
+                {% if levels.domain.suggestions %}<p><strong>{{ _('Questions this data can answer') }}</strong></p>
                 <ul>{% for question in levels.domain.suggestions %}<li>{{ question.text }}</li>{% endfor %}</ul>{% endif %}
             </div>
             {% endif %}
-            <details class="expert-detail expert-appendix"><summary>All {{ levels.counts.findings }} results, for experts</summary>
-                <div class="table-scroll"><table><thead><tr><th scope="col">Ref</th><th scope="col">Engine</th><th scope="col">Verdict</th><th scope="col">Evidence</th><th scope="col">Result</th><th scope="col">Effect</th></tr></thead>
+            <details class="expert-detail expert-appendix"><summary>{{ _('All {findings} results, for experts', findings=levels.counts.findings) }}</summary>
+                <div class="table-scroll"><table><thead><tr><th scope="col">{{ _('Ref') }}</th><th scope="col">{{ _('Engine') }}</th><th scope="col">{{ _('Verdict') }}</th><th scope="col">{{ _('Evidence') }}</th><th scope="col">{{ _('Result') }}</th><th scope="col">{{ _('Effect') }}</th></tr></thead>
                 <tbody>{% for item in levels.appendix %}<tr><th scope="row">{{ item.ref }}</th><td>{{ item.expert.engine }}</td><td>{{ item.verdict | replace('_', ' ') }}</td><td>{{ item.evidence }}</td><td>{{ item.expert.headline }}</td><td>{{ item.expert.effect }}</td></tr>{% endfor %}</tbody></table></div>
             </details>
         </section>
@@ -113,11 +114,11 @@
 
         {% if dashboard_data.task_brief %}
         <section class="dashboard-section" aria-labelledby="task-brief-heading">
-            <div class="section-heading"><div><h2 id="task-brief-heading">Confirmed task context</h2></div><p>User-confirmed, not independently validated</p></div>
+            <div class="section-heading"><div><h2 id="task-brief-heading">{{ _('Confirmed task context') }}</h2></div><p>{{ _('User-confirmed, not independently validated') }}</p></div>
             <div class="readiness-issue" role="note">
-                <p>One row represents: {{ dashboard_data.task_brief.observation_unit }}</p>
-                <p>Planned result: {{ 'Daily forecast evaluation against simple baselines, with an exploratory future forecast' if dashboard_data.task_brief.deliverable == 'forecast_evaluation' else 'Descriptive evidence summary with calculations and limitations' }}.</p>
-                <p>These are the user’s definitions. Confirmation is not proof of correct business interpretation, data fitness, or operational usefulness.</p>
+                <p>{{ _('One row represents: {observation_unit}', observation_unit=dashboard_data.task_brief.observation_unit) }}</p>
+                <p>{{ _('Planned result: {value}.', value=_('Daily forecast evaluation against simple baselines, with an exploratory future forecast') if dashboard_data.task_brief.deliverable == 'forecast_evaluation' else _('Descriptive evidence summary with calculations and limitations')) }}</p>
+                <p>{{ _('These are the user’s definitions. Confirmation is not proof of correct business interpretation, data fitness, or operational usefulness.') }}</p>
             </div>
         </section>
         {% endif %}
@@ -125,137 +126,137 @@
         {% if dashboard_data.forecast %}
         {% set forecast = dashboard_data.forecast %}
         <section class="dashboard-section forecast-evaluation" aria-labelledby="forecast-heading">
-            <div class="section-heading"><div><h2 id="forecast-heading">Daily forecast evaluation</h2></div><p>{{ forecast.task.target_column }} · {{ forecast.task.horizon }} days · past target values only</p></div>
+            <div class="section-heading"><div><h2 id="forecast-heading">{{ _('Daily forecast evaluation') }}</h2></div><p>{{ _('{target_column} · {horizon} days · past target values only', target_column=forecast.task.target_column, horizon=forecast.task.horizon) }}</p></div>
             {% if model_retention_requested and not export_mode %}
             <div class="readiness-issue" role="note">
                 {% if saved_model %}
-                <h3>Model saved to your account</h3>
-                <p>Available until <time datetime="{{ saved_model.expires_at }}">{{ saved_model.expires_at[:16]|replace('T', ' ') }} UTC</time>. <a href="{{ url_for('vibedash.account_settings') }}#saved-model-{{ saved_model.model_id }}">Download from Account settings</a>. Saving does not approve operational use.</p>
+                <h3>{{ _('Model saved to your account') }}</h3>
+                <p>{{ _('Available until') }} <time datetime="{{ saved_model.expires_at }}">{{ _('{value} UTC', value=saved_model.expires_at[:16]|replace('T', ' ')) }}</time>. <a href="{{ url_for('vibedash.account_settings') }}#saved-model-{{ saved_model.model_id }}">{{ _('Download from Account settings') }}</a>{{ _('. Saving does not approve operational use.') }}</p>
                 {% else %}
-                <h3>No saved model is available</h3>
-                <p>Saving did not complete, access has expired, or model storage is unavailable. The forecast evaluation below remains available.</p>
+                <h3>{{ _('No saved model is available') }}</h3>
+                <p>{{ _('Saving did not complete, access has expired, or model storage is unavailable. The forecast evaluation below remains available.') }}</p>
                 {% endif %}
             </div>
             {% endif %}
             {% if forecast.availability %}
             <div class="readiness-issue" role="note">
-                <h3>Forecast origin and target availability</h3>
-                <p>Fixed target reporting delay: {{ forecast.availability.reporting_delay_days }} whole days. Final holdout origin: {{ forecast.holdout.forecast_origin }}; available training targets through {{ forecast.holdout.train_end }}.</p>
-                <p>Future forecast origin: {{ forecast.future_forecast_origin }} ({{ 'explicit end-of-day issue date' if forecast.availability.origin_source == 'explicit_task_date' else 'last date in the file' }}); refit uses targets only through {{ forecast.future_fit_through }}. The unavailable gap is bridged recursively without actual target updates.</p>
+                <h3>{{ _('Forecast origin and target availability') }}</h3>
+                <p>{{ _('Fixed target reporting delay: {reporting_delay_days} whole days. Final holdout origin: {forecast_origin}; available training targets through {train_end}.', reporting_delay_days=forecast.availability.reporting_delay_days, forecast_origin=forecast.holdout.forecast_origin, train_end=forecast.holdout.train_end) }}</p>
+                <p>{{ _('Future forecast origin: {future_forecast_origin} ({value}); refit uses targets only through {future_fit_through}. The unavailable gap is bridged recursively without actual target updates.', future_forecast_origin=forecast.future_forecast_origin, value=_('explicit end-of-day issue date') if forecast.availability.origin_source == 'explicit_task_date' else _('last date in the file'), future_fit_through=forecast.future_fit_through) }}</p>
                 {% if forecast.availability.history_mode == 'available_history_only' %}
-                <p>Available-history mode: the last source date is {{ forecast.availability.latest_input_date }}, exactly origin minus delay. No target rows for unavailable days are required, invented or imputed. Validation and holdout outcomes stop at {{ forecast.availability.evaluation_outcomes_available_through }}.</p>
+                <p>{{ _('Available-history mode: the last source date is {latest_input_date}, exactly origin minus delay. No target rows for unavailable days are required, invented or imputed. Validation and holdout outcomes stop at {evaluation_outcomes_available_through}.', latest_input_date=forecast.availability.latest_input_date, evaluation_outcomes_available_through=forecast.availability.evaluation_outcomes_available_through) }}</p>
                 {% else %}
-                <p>Validation and holdout outcomes stop at {{ forecast.availability.evaluation_outcomes_available_through }}. The final {{ forecast.availability.unavailable_tail_rows }} unavailable target rows are excluded from model selection, scoring and future fitting.</p>
+                <p>{{ _('Validation and holdout outcomes stop at {evaluation_outcomes_available_through}. The final {unavailable_tail_rows} unavailable target rows are excluded from model selection, scoring and future fitting.', evaluation_outcomes_available_through=forecast.availability.evaluation_outcomes_available_through, unavailable_tail_rows=forecast.availability.unavailable_tail_rows) }}</p>
                 {% endif %}
-                <p>Method selection uses validation outcomes only through {{ forecast.availability.selection_outcomes_available_through }}, already released at the final holdout origin.</p>
-                <p>This is an asserted fixed-delay simulation, not verified release timestamps or historical data vintages. Variable delays and revised targets are unsupported. Input dates are not assumed to be current.</p>
+                <p>{{ _('Method selection uses validation outcomes only through {selection_outcomes_available_through}, already released at the final holdout origin.', selection_outcomes_available_through=forecast.availability.selection_outcomes_available_through) }}</p>
+                <p>{{ _('This is an asserted fixed-delay simulation, not verified release timestamps or historical data vintages. Variable delays and revised targets are unsupported. Input dates are not assumed to be current.') }}</p>
             </div>
             {% endif %}
             {% if forecast.decision_policy %}
             <div class="readiness-issue issue-warning" role="note">
                 {% if forecast.business_evaluation.status == 'criteria_met_on_holdout' %}
-                <h3>Decision criteria met on this historical holdout only</h3>
+                <h3>{{ _('Decision criteria met on this historical holdout only') }}</h3>
                 {% elif forecast.business_evaluation.status == 'domain_constraint_failed' %}
-                <h3>Decision criteria blocked by a domain constraint</h3>
+                <h3>{{ _('Decision criteria blocked by a domain constraint') }}</h3>
                 {% else %}
-                <h3>Decision criteria not met or not established</h3>
+                <h3>{{ _('Decision criteria not met or not established') }}</h3>
                 {% endif %}
-                <p>Decision: {{ forecast.decision_policy.decision }}</p>
-                <p>Weighted error: {{ '%.3f'|format(forecast.business_evaluation.weighted_absolute_error) }}. Reference baseline: {{ '%.3f'|format(forecast.business_evaluation.baseline_weighted_absolute_error) }}. Relative reduction: {% if forecast.business_evaluation.relative_improvement is not none %}{{ '%+.1f%%'|format(forecast.business_evaluation.relative_improvement * 100) }}{% else %}Not defined{% endif %}.</p>
-                <p>Underprediction weight: {{ forecast.decision_policy.underprediction_weight }}; overprediction weight: {{ forecast.decision_policy.overprediction_weight }}. Required reduction: {{ '%.1f%%'|format(forecast.decision_policy.minimum_improvement * 100) }}. Maximum MAE: {{ forecast.decision_policy.maximum_mae if forecast.decision_policy.maximum_mae is not none else 'Not supplied' }}.</p>
-                <ul><li>Strictly lower weighted error: {{ 'Met' if forecast.business_evaluation.checks.strictly_lower_weighted_error else 'Not met' }}</li><li>Required relative reduction: {{ 'Met' if forecast.business_evaluation.checks.minimum_improvement else 'Not met or undefined' }}</li><li>Absolute MAE limit: {{ ('Met' if forecast.business_evaluation.checks.maximum_mae else 'Not met') if forecast.decision_policy.maximum_mae is not none else 'Not supplied — not assessed' }}</li></ul>
-                <p>Criteria were fixed before evaluation. Error weights are relative penalties, not financial savings. This is not approval for operational use or evidence of future reliability.</p>
+                <p>{{ _('Decision: {decision}', decision=forecast.decision_policy.decision) }}</p>
+                <p>{{ _('Weighted error: {value}. Reference baseline: {value2}. Relative reduction:', value='%.3f'|format(forecast.business_evaluation.weighted_absolute_error), value2='%.3f'|format(forecast.business_evaluation.baseline_weighted_absolute_error)) }} {% if forecast.business_evaluation.relative_improvement is not none %}{{ '%+.1f%%'|format(forecast.business_evaluation.relative_improvement * 100) }}{% else %}{{ _('Not defined') }}{% endif %}.</p>
+                <p>{{ _('Underprediction weight: {underprediction_weight}; overprediction weight: {overprediction_weight}. Required reduction: {value}. Maximum MAE: {value2}.', underprediction_weight=forecast.decision_policy.underprediction_weight, overprediction_weight=forecast.decision_policy.overprediction_weight, value='%.1f%%'|format(forecast.decision_policy.minimum_improvement * 100), value2=forecast.decision_policy.maximum_mae if forecast.decision_policy.maximum_mae is not none else _('Not supplied')) }}</p>
+                <ul><li>{{ _('Strictly lower weighted error: {value}', value=_('Met') if forecast.business_evaluation.checks.strictly_lower_weighted_error else _('Not met')) }}</li><li>{{ _('Required relative reduction: {value}', value=_('Met') if forecast.business_evaluation.checks.minimum_improvement else _('Not met or undefined')) }}</li><li>{{ _('Absolute MAE limit: {value}', value=(_('Met') if forecast.business_evaluation.checks.maximum_mae else _('Not met')) if forecast.decision_policy.maximum_mae is not none else _('Not supplied — not assessed')) }}</li></ul>
+                <p>{{ _('Criteria were fixed before evaluation. Error weights are relative penalties, not financial savings. This is not approval for operational use or evidence of future reliability.') }}</p>
             </div>
             {% endif %}
             <div class="readiness-issue issue-warning" role="note">
                 {% if forecast.domain_constraints.status == 'failed' %}
-                <h3>Forecast violates the confirmed count domain</h3><p>Negative count predictions were produced. Do not use this forecast operationally.</p>
+                <h3>{{ _('Forecast violates the confirmed count domain') }}</h3><p>{{ _('Negative count predictions were produced. Do not use this forecast operationally.') }}</p>
                 {% elif forecast.predictive_support.status == 'no_holdout_improvement' %}
-                <h3>No improvement over the baseline</h3><p>The selected model had higher or equal MAE on the final holdout. Training completed, but an advantage was not demonstrated.</p>
+                <h3>{{ _('No improvement over the baseline') }}</h3><p>{{ _('The selected model had higher or equal MAE on the final holdout. Training completed, but an advantage was not demonstrated.') }}</p>
                 {% elif forecast.predictive_support.status == 'baseline_selected' %}
-                <h3>Simple baseline retained</h3><p>Validation did not justify selecting a more complex model.</p>
+                <h3>{{ _('Simple baseline retained') }}</h3><p>{{ _('Validation did not justify selecting a more complex model.') }}</p>
                 {% elif forecast.predictive_support.status == 'observed_holdout_improvement' %}
-                <h3>Lower MAE on this holdout — exploratory result</h3><p>This historical improvement is not proof of future reliability or production readiness.</p>
+                <h3>{{ _('Lower MAE on this holdout — exploratory result') }}</h3><p>{{ _('This historical improvement is not proof of future reliability or production readiness.') }}</p>
                 {% else %}
-                <h3>Forecast support not established</h3><p>No supported evaluation status is available. Do not use this forecast operationally.</p>
+                <h3>{{ _('Forecast support not established') }}</h3><p>{{ _('No supported evaluation status is available. Do not use this forecast operationally.') }}</p>
                 {% endif %}
-                <p>Model: {{ forecast.model_name }}. Reference baseline: {{ forecast.baseline_name }}. Selected using three earlier validation periods, before the final holdout. Selection criterion: {{ forecast.selection_metric }}.</p>
-                <p>Holdout: {{ forecast.holdout.start }} to {{ forecast.holdout.end }}. Training ended {{ forecast.holdout.train_end }}. Errors use the target’s stored unit: {{ forecast.confirmed_task.target_unit }}.</p>
-                {% if not forecast.decision_policy %}<p>No decision criteria were supplied. Business suitability has not been assessed.</p>{% endif %}
+                <p>{{ _('Model: {model_name}. Reference baseline: {baseline_name}. Selected using three earlier validation periods, before the final holdout. Selection criterion: {selection_metric}.', model_name=forecast.model_name, baseline_name=forecast.baseline_name, selection_metric=forecast.selection_metric) }}</p>
+                <p>{{ _('Holdout: {start} to {end}. Training ended {train_end}. Errors use the target’s stored unit: {target_unit}.', start=forecast.holdout.start, end=forecast.holdout.end, train_end=forecast.holdout.train_end, target_unit=forecast.confirmed_task.target_unit) }}</p>
+                {% if not forecast.decision_policy %}<p>{{ _('No decision criteria were supplied. Business suitability has not been assessed.') }}</p>{% endif %}
             </div>
             <div class="kpi-grid">
-                <article class="kpi-card"><div class="kpi-label">Selected method MAE</div><strong>{{ "%.2f"|format(forecast.holdout.metrics.mae) }}</strong><small>Mean absolute error per day, not accuracy percent.</small></article>
-                <article class="kpi-card"><div class="kpi-label">Reference baseline MAE</div><strong>{{ "%.2f"|format(forecast.holdout.baseline_metrics.mae) }}</strong><small>Baseline selected on earlier validation only.</small></article>
-                <article class="kpi-card"><div class="kpi-label">MAE improvement vs baseline</div><strong>{% if forecast.holdout.mae_improvement is not none %}{{ "%+.1f%%"|format(forecast.holdout.mae_improvement * 100) }}{% else %}Not defined{% endif %}</strong><small>Negative means worse. Undefined when the baseline error is zero or the ratio is not representable.</small></article>
+                <article class="kpi-card"><div class="kpi-label">{{ _('Selected method MAE') }}</div><strong>{{ "%.2f"|format(forecast.holdout.metrics.mae) }}</strong><small>{{ _('Mean absolute error per day, not accuracy percent.') }}</small></article>
+                <article class="kpi-card"><div class="kpi-label">{{ _('Reference baseline MAE') }}</div><strong>{{ "%.2f"|format(forecast.holdout.baseline_metrics.mae) }}</strong><small>{{ _('Baseline selected on earlier validation only.') }}</small></article>
+                <article class="kpi-card"><div class="kpi-label">{{ _('MAE improvement vs baseline') }}</div><strong>{% if forecast.holdout.mae_improvement is not none %}{{ "%+.1f%%"|format(forecast.holdout.mae_improvement * 100) }}{% else %}{{ _('Not defined') }}{% endif %}</strong><small>{{ _('Negative means worse. Undefined when the baseline error is zero or the ratio is not representable.') }}</small></article>
             </div>
-            <article class="table-card"><h3>Final holdout predictions</h3><div class="table-scroll"><table><thead><tr><th>Date</th><th>Observed</th><th>Selected method</th><th>Baseline</th></tr></thead><tbody>{% for row in forecast.holdout.predictions %}<tr><td>{{ row.date }}</td><td>{{ "%.2f"|format(row.actual) }}</td><td>{{ "%.2f"|format(row.prediction) }}</td><td>{{ "%.2f"|format(row.baseline) }}</td></tr>{% endfor %}</tbody></table></div></article>
+            <article class="table-card"><h3>{{ _('Final holdout predictions') }}</h3><div class="table-scroll"><table><thead><tr><th>{{ _('Date') }}</th><th>{{ _('Observed') }}</th><th>{{ _('Selected method') }}</th><th>{{ _('Baseline') }}</th></tr></thead><tbody>{% for row in forecast.holdout.predictions %}<tr><td>{{ row.date }}</td><td>{{ "%.2f"|format(row.actual) }}</td><td>{{ "%.2f"|format(row.prediction) }}</td><td>{{ "%.2f"|format(row.baseline) }}</td></tr>{% endfor %}</tbody></table></div></article>
             {% if forecast.historical_backtest %}
             {% set backtest = forecast.historical_backtest %}
             <article class="table-card rolling-backtest" aria-labelledby="rolling-backtest-heading">
-                <h3 id="rolling-backtest-heading">Historical rolling-origin evaluation</h3>
-                <p>Three predeclared issue dates, {{ backtest.protocol.horizon }} days each. Each run uses only the history available at that date, including the confirmed reporting delay. This does not reselect the final future model.</p>
+                <h3 id="rolling-backtest-heading">{{ _('Historical rolling-origin evaluation') }}</h3>
+                <p>{{ _('Three predeclared issue dates, {horizon} days each. Each run uses only the history available at that date, including the confirmed reporting delay. This does not reselect the final future model.', horizon=backtest.protocol.horizon) }}</p>
                 {% if backtest.status == 'insufficient_history' %}
-                <p role="note">Not evaluated — insufficient history for all three windows. Required: {{ backtest.required_source_rows }} daily rows; supplied: {{ backtest.provided_source_rows }}. No shorter protocol was substituted.</p>
+                <p role="note">{{ _('Not evaluated — insufficient history for all three windows. Required: {required_source_rows} daily rows; supplied: {provided_source_rows}. No shorter protocol was substituted.', required_source_rows=backtest.required_source_rows, provided_source_rows=backtest.provided_source_rows) }}</p>
                 {% else %}
-                <p>{{ backtest.summary.scored_windows }} of {{ backtest.summary.scheduled_windows }} windows scored. Against the validation-selected reference: {{ backtest.summary.better }} better, {{ backtest.summary.tie }} tied, {{ backtest.summary.worse }} worse. These are window counts, not an accuracy percentage.</p>
-                {% if backtest.status != 'completed' %}<p role="note">Evaluation has issues: {{ backtest.summary.failed_windows }} failed windows, {{ backtest.summary.domain_failed_windows }} count-domain failures, {{ backtest.summary.candidate_failures }} candidate failures. Do not interpret incomplete results as acceptance.</p>{% endif %}
+                <p>{{ _('{scored_windows} of {scheduled_windows} windows scored. Against the validation-selected reference: {better} better, {tie} tied, {worse} worse. These are window counts, not an accuracy percentage.', scored_windows=backtest.summary.scored_windows, scheduled_windows=backtest.summary.scheduled_windows, better=backtest.summary.better, tie=backtest.summary.tie, worse=backtest.summary.worse) }}</p>
+                {% if backtest.status != 'completed' %}<p role="note">{{ _('Evaluation has issues: {failed_windows} failed windows, {domain_failed_windows} count-domain failures, {candidate_failures} candidate failures. Do not interpret incomplete results as acceptance.', failed_windows=backtest.summary.failed_windows, domain_failed_windows=backtest.summary.domain_failed_windows, candidate_failures=backtest.summary.candidate_failures) }}</p>{% endif %}
                 {% endif %}
-                <p>Comparison criterion: {{ 'weighted absolute error under the declared preferences' if backtest.protocol.objective == 'weighted_absolute_error' else 'MAE' }}. A lower error on these dependent historical windows is not proof of future reliability or business suitability.</p>
-                <div class="table-scroll" role="region" aria-label="Historical forecast comparison windows" tabindex="0"><table>
-                    <caption>Per-window errors and retained unsuccessful results</caption>
-                    <thead><tr><th scope="col">Issue date / scored period</th><th scope="col">Method</th><th scope="col">Method MAE</th><th scope="col">Reference MAE</th><th scope="col">Comparison</th></tr></thead>
+                <p>{{ _('Comparison criterion: {value}. A lower error on these dependent historical windows is not proof of future reliability or business suitability.', value=_('weighted absolute error under the declared preferences') if backtest.protocol.objective == 'weighted_absolute_error' else _('MAE')) }}</p>
+                <div class="table-scroll" role="region" aria-label="{{ _('Historical forecast comparison windows') }}" tabindex="0"><table>
+                    <caption>{{ _('Per-window errors and retained unsuccessful results') }}</caption>
+                    <thead><tr><th scope="col">{{ _('Issue date / scored period') }}</th><th scope="col">{{ _('Method') }}</th><th scope="col">{{ _('Method MAE') }}</th><th scope="col">{{ _('Reference MAE') }}</th><th scope="col">{{ _('Comparison') }}</th></tr></thead>
                     <tbody>{% for window in backtest.windows %}<tr>
-                        <th scope="row">{{ window.forecast_origin }}<br><small>{{ window.start }} to {{ window.end }}</small></th>
-                        <td>{{ window.model_name or 'Not evaluated' }}</td>
-                        <td>{% if window.metrics is not none %}{{ '%.3f'|format(window.metrics.mae) }}{% if backtest.protocol.objective == 'weighted_absolute_error' %}<br><small>Weighted loss: {{ '%.3f'|format(window.metrics.weighted_absolute_error) }}</small>{% endif %}{% else %}Not scored{% endif %}</td>
-                        <td>{% if window.baseline_metrics is not none %}{{ '%.3f'|format(window.baseline_metrics.mae) }}<br><small>{{ window.baseline_name }}</small>{% if backtest.protocol.objective == 'weighted_absolute_error' %}<br><small>Weighted loss: {{ '%.3f'|format(window.baseline_metrics.weighted_absolute_error) }}</small>{% endif %}{% else %}Not scored{% endif %}</td>
-                        <td>{% if window.comparison %}{{ {'better': 'Better', 'tie': 'Tied', 'worse': 'Worse'}.get(window.comparison.outcome, 'Not established') }}{% else %}Not scored{% endif %}{% if window.status not in ['scored', 'not_evaluated'] %}<br><small>{{ {'error': 'Evaluation failed', 'scored_domain_failure': 'Count-domain failure', 'scored_with_candidate_failures': 'Candidate failures'}.get(window.status, 'Not established') }}</small>{% endif %}
-                        {% if window.business_evaluation and window.business_evaluation.status != 'not_specified' %}<br><small>{{ 'Decision criteria met on this window only' if window.business_evaluation.status == 'criteria_met_on_holdout' else 'Decision criteria not met or blocked' }}</small>{% endif %}</td>
+                        <th scope="row">{{ window.forecast_origin }}<br><small>{{ _('{start} to {end}', start=window.start, end=window.end) }}</small></th>
+                        <td>{{ window.model_name or _('Not evaluated') }}</td>
+                        <td>{% if window.metrics is not none %}{{ '%.3f'|format(window.metrics.mae) }}{% if backtest.protocol.objective == 'weighted_absolute_error' %}<br><small>{{ _('Weighted loss: {value}', value='%.3f'|format(window.metrics.weighted_absolute_error)) }}</small>{% endif %}{% else %}{{ _('Not scored') }}{% endif %}</td>
+                        <td>{% if window.baseline_metrics is not none %}{{ '%.3f'|format(window.baseline_metrics.mae) }}<br><small>{{ window.baseline_name }}</small>{% if backtest.protocol.objective == 'weighted_absolute_error' %}<br><small>{{ _('Weighted loss: {value}', value='%.3f'|format(window.baseline_metrics.weighted_absolute_error)) }}</small>{% endif %}{% else %}{{ _('Not scored') }}{% endif %}</td>
+                        <td>{% if window.comparison %}{{ {'better': _('Better'), 'tie': _('Tied'), 'worse': _('Worse')}.get(window.comparison.outcome, _('Not established')) }}{% else %}{{ _('Not scored') }}{% endif %}{% if window.status not in ['scored', 'not_evaluated'] %}<br><small>{{ {'error': _('Evaluation failed'), 'scored_domain_failure': _('Count-domain failure'), 'scored_with_candidate_failures': _('Candidate failures')}.get(window.status, _('Not established')) }}</small>{% endif %}
+                        {% if window.business_evaluation and window.business_evaluation.status != 'not_specified' %}<br><small>{{ _('Decision criteria met on this window only') if window.business_evaluation.status == 'criteria_met_on_holdout' else _('Decision criteria not met or blocked') }}</small>{% endif %}</td>
                     </tr>{% endfor %}</tbody>
                 </table></div>
-                <p>Only one series and three historical origins are assessed. Missing evaluation is not success. No operational approval, confidence interval or live outcome monitoring is provided.</p>
+                <p>{{ _('Only one series and three historical origins are assessed. Missing evaluation is not success. No operational approval, confidence interval or live outcome monitoring is provided.') }}</p>
             </article>
             {% endif %}
             {% if forecast.error_diagnostics %}
             {% set diagnostics = forecast.error_diagnostics %}
             <article class="table-card rolling-backtest forecast-error-diagnostics" aria-labelledby="forecast-errors-heading">
-                <h3 id="forecast-errors-heading">Error direction and horizon risk</h3>
-                <p>Final holdout only: {{ diagnostics.holdout.model.observations }} days. Signed error is forecast minus observed: positive means overprediction, negative means underprediction. A mean near zero can hide errors that cancel each other.</p>
-                <div class="table-scroll" role="region" aria-label="Final holdout error direction" tabindex="0"><table>
-                    <caption>Direction, magnitude and worst observed errors in the target’s stored units</caption>
-                    <thead><tr><th scope="col">Diagnostic</th><th scope="col">Selected method</th><th scope="col">Reference baseline</th></tr></thead>
+                <h3 id="forecast-errors-heading">{{ _('Error direction and horizon risk') }}</h3>
+                <p>{{ _('Final holdout only: {observations} days. Signed error is forecast minus observed: positive means overprediction, negative means underprediction. A mean near zero can hide errors that cancel each other.', observations=diagnostics.holdout.model.observations) }}</p>
+                <div class="table-scroll" role="region" aria-label="{{ _('Final holdout error direction') }}" tabindex="0"><table>
+                    <caption>{{ _('Direction, magnitude and worst observed errors in the target’s stored units') }}</caption>
+                    <thead><tr><th scope="col">{{ _('Diagnostic') }}</th><th scope="col">{{ _('Selected method') }}</th><th scope="col">{{ _('Reference baseline') }}</th></tr></thead>
                     <tbody>
-                        <tr><th scope="row">Underpredicted days</th><td>{{ diagnostics.holdout.model.underpredicted_days }}</td><td>{{ diagnostics.holdout.baseline.underpredicted_days }}</td></tr>
-                        <tr><th scope="row">Overpredicted days</th><td>{{ diagnostics.holdout.model.overpredicted_days }}</td><td>{{ diagnostics.holdout.baseline.overpredicted_days }}</td></tr>
-                        <tr><th scope="row">Exact days</th><td>{{ diagnostics.holdout.model.exact_days }}</td><td>{{ diagnostics.holdout.baseline.exact_days }}</td></tr>
-                        <tr><th scope="row">Mean signed error</th><td>{{ '%+.3f'|format(diagnostics.holdout.model.mean_signed_error) }}</td><td>{{ '%+.3f'|format(diagnostics.holdout.baseline.mean_signed_error) }}</td></tr>
-                        <tr><th scope="row">Underprediction contribution to MAE</th><td>{{ '%.3f'|format(diagnostics.holdout.model.underprediction_mae_contribution) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.underprediction_mae_contribution) }}</td></tr>
-                        <tr><th scope="row">Overprediction contribution to MAE</th><td>{{ '%.3f'|format(diagnostics.holdout.model.overprediction_mae_contribution) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.overprediction_mae_contribution) }}</td></tr>
-                        <tr><th scope="row">Largest underprediction</th><td>{{ '%.3f'|format(diagnostics.holdout.model.maximum_underprediction) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.maximum_underprediction) }}</td></tr>
-                        <tr><th scope="row">Largest overprediction</th><td>{{ '%.3f'|format(diagnostics.holdout.model.maximum_overprediction) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.maximum_overprediction) }}</td></tr>
+                        <tr><th scope="row">{{ _('Underpredicted days') }}</th><td>{{ diagnostics.holdout.model.underpredicted_days }}</td><td>{{ diagnostics.holdout.baseline.underpredicted_days }}</td></tr>
+                        <tr><th scope="row">{{ _('Overpredicted days') }}</th><td>{{ diagnostics.holdout.model.overpredicted_days }}</td><td>{{ diagnostics.holdout.baseline.overpredicted_days }}</td></tr>
+                        <tr><th scope="row">{{ _('Exact days') }}</th><td>{{ diagnostics.holdout.model.exact_days }}</td><td>{{ diagnostics.holdout.baseline.exact_days }}</td></tr>
+                        <tr><th scope="row">{{ _('Mean signed error') }}</th><td>{{ '%+.3f'|format(diagnostics.holdout.model.mean_signed_error) }}</td><td>{{ '%+.3f'|format(diagnostics.holdout.baseline.mean_signed_error) }}</td></tr>
+                        <tr><th scope="row">{{ _('Underprediction contribution to MAE') }}</th><td>{{ '%.3f'|format(diagnostics.holdout.model.underprediction_mae_contribution) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.underprediction_mae_contribution) }}</td></tr>
+                        <tr><th scope="row">{{ _('Overprediction contribution to MAE') }}</th><td>{{ '%.3f'|format(diagnostics.holdout.model.overprediction_mae_contribution) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.overprediction_mae_contribution) }}</td></tr>
+                        <tr><th scope="row">{{ _('Largest underprediction') }}</th><td>{{ '%.3f'|format(diagnostics.holdout.model.maximum_underprediction) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.maximum_underprediction) }}</td></tr>
+                        <tr><th scope="row">{{ _('Largest overprediction') }}</th><td>{{ '%.3f'|format(diagnostics.holdout.model.maximum_overprediction) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.maximum_overprediction) }}</td></tr>
                         {% if forecast.decision_policy %}
-                        <tr><th scope="row">Weighted loss from underprediction</th><td>{{ '%.3f'|format(diagnostics.holdout.model.underprediction_weighted_contribution) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.underprediction_weighted_contribution) }}</td></tr>
-                        <tr><th scope="row">Weighted loss from overprediction</th><td>{{ '%.3f'|format(diagnostics.holdout.model.overprediction_weighted_contribution) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.overprediction_weighted_contribution) }}</td></tr>
+                        <tr><th scope="row">{{ _('Weighted loss from underprediction') }}</th><td>{{ '%.3f'|format(diagnostics.holdout.model.underprediction_weighted_contribution) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.underprediction_weighted_contribution) }}</td></tr>
+                        <tr><th scope="row">{{ _('Weighted loss from overprediction') }}</th><td>{{ '%.3f'|format(diagnostics.holdout.model.overprediction_weighted_contribution) }}</td><td>{{ '%.3f'|format(diagnostics.holdout.baseline.overprediction_weighted_contribution) }}</td></tr>
                         {% endif %}
                     </tbody>
                 </table></div>
-                <p>Contributions divide by all holdout days, including exact days. Underprediction and overprediction contributions sum to MAE. Day counts use unrounded values. Weighted contributions use the declared relative penalties, not currency. Largest errors describe this sample and are not future bounds.</p>
-                <h4>Historical errors by forecast lead</h4>
-                <p>{{ diagnostics.scored_origins }} of {{ diagnostics.scheduled_origins }} historical origins contribute. Each lead has at most three observations from dependent windows. Failed or unevaluated origins are missing observations, never zero-error forecasts. Scored results with candidate or count-domain failures remain included and flagged in the historical table above.</p>
-                <div class="table-scroll" role="region" aria-label="Historical errors by forecast lead" tabindex="0"><table>
-                    <caption>Day after each historical issue date; signed error uses forecast minus observed</caption>
-                    <thead><tr><th scope="col">Lead (days)</th><th scope="col">Observations</th><th scope="col">Method MAE</th><th scope="col">Reference MAE</th><th scope="col">Method mean error</th><th scope="col">Reference mean error</th>{% if forecast.decision_policy %}<th scope="col">Method weighted loss</th><th scope="col">Reference weighted loss</th>{% endif %}</tr></thead>
+                <p>{{ _('Contributions divide by all holdout days, including exact days. Underprediction and overprediction contributions sum to MAE. Day counts use unrounded values. Weighted contributions use the declared relative penalties, not currency. Largest errors describe this sample and are not future bounds.') }}</p>
+                <h4>{{ _('Historical errors by forecast lead') }}</h4>
+                <p>{{ _('{scored_origins} of {scheduled_origins} historical origins contribute. Each lead has at most three observations from dependent windows. Failed or unevaluated origins are missing observations, never zero-error forecasts. Scored results with candidate or count-domain failures remain included and flagged in the historical table above.', scored_origins=diagnostics.scored_origins, scheduled_origins=diagnostics.scheduled_origins) }}</p>
+                <div class="table-scroll" role="region" aria-label="{{ _('Historical errors by forecast lead') }}" tabindex="0"><table>
+                    <caption>{{ _('Day after each historical issue date; signed error uses forecast minus observed') }}</caption>
+                    <thead><tr><th scope="col">{{ _('Lead (days)') }}</th><th scope="col">{{ _('Observations') }}</th><th scope="col">{{ _('Method MAE') }}</th><th scope="col">{{ _('Reference MAE') }}</th><th scope="col">{{ _('Method mean error') }}</th><th scope="col">{{ _('Reference mean error') }}</th>{% if forecast.decision_policy %}<th scope="col">{{ _('Method weighted loss') }}</th><th scope="col">{{ _('Reference weighted loss') }}</th>{% endif %}</tr></thead>
                     <tbody>{% for lead in diagnostics.historical_by_lead %}<tr>
                         <th scope="row">{{ lead.lead_days }}</th><td>{{ lead.observations }}</td>
                         {% if lead.model is not none %}<td>{{ '%.3f'|format(lead.model.mae) }}</td><td>{{ '%.3f'|format(lead.baseline.mae) }}</td><td>{{ '%+.3f'|format(lead.model.mean_signed_error) }}</td><td>{{ '%+.3f'|format(lead.baseline.mean_signed_error) }}</td>{% if forecast.decision_policy %}<td>{{ '%.3f'|format(lead.model.weighted_absolute_error) }}</td><td>{{ '%.3f'|format(lead.baseline.weighted_absolute_error) }}</td>{% endif %}
-                        {% else %}<td>Not assessed</td><td>Not assessed</td><td>Not assessed</td><td>Not assessed</td>{% if forecast.decision_policy %}<td>Not assessed</td><td>Not assessed</td>{% endif %}{% endif %}
+                        {% else %}<td>{{ _('Not assessed') }}</td><td>{{ _('Not assessed') }}</td><td>{{ _('Not assessed') }}</td><td>{{ _('Not assessed') }}</td>{% if forecast.decision_policy %}<td>{{ _('Not assessed') }}</td><td>{{ _('Not assessed') }}</td>{% endif %}{% endif %}
                     </tr>{% endfor %}</tbody>
                 </table></div>
-                <p>The last historical window overlaps the final holdout. These summaries are separate views of historical evidence, not additional independent tests, calibrated intervals or operational approval. They do not change forecasts or model selection.</p>
+                <p>{{ _('The last historical window overlaps the final holdout. These summaries are separate views of historical evidence, not additional independent tests, calibrated intervals or operational approval. They do not change forecasts or model selection.') }}</p>
             </article>
             {% endif %}
             {% if forecast.domain_constraints.status != 'failed' %}
-            <article class="table-card"><h3>Exploratory future point forecast</h3><p>Separate refit through {{ forecast.future_fit_through }} after evaluation. Not approved for operational use. No calibrated prediction interval or automated monitoring is available.</p><div class="table-scroll"><table><thead><tr><th>Date</th><th>Point forecast</th></tr></thead><tbody>{% for row in forecast.future_forecast %}<tr><td>{{ row.date }}</td><td>{{ "%.2f"|format(row.prediction) }}</td></tr>{% endfor %}</tbody></table></div></article>
+            <article class="table-card"><h3>{{ _('Exploratory future point forecast') }}</h3><p>{{ _('Separate refit through {future_fit_through} after evaluation. Not approved for operational use. No calibrated prediction interval or automated monitoring is available.', future_fit_through=forecast.future_fit_through) }}</p><div class="table-scroll"><table><thead><tr><th>{{ _('Date') }}</th><th>{{ _('Point forecast') }}</th></tr></thead><tbody>{% for row in forecast.future_forecast %}<tr><td>{{ row.date }}</td><td>{{ "%.2f"|format(row.prediction) }}</td></tr>{% endfor %}</tbody></table></div></article>
             {% endif %}
         </section>
         {% endif %}
@@ -264,30 +265,30 @@
         {% set panel = dashboard_data.panel_forecast %}
         <section class="dashboard-section forecast-evaluation panel-forecast" aria-labelledby="panel-forecast-heading">
             {% if panel.status == 'ok' %}
-            <div class="section-heading"><div><h2 id="panel-forecast-heading">Forecast for every {{ panel.unit_column }}</h2></div><p>{{ panel.target }} · {{ panel.units }} series · {{ panel.horizon }} {{ panel.resolution }} steps{% if panel.horizon_source == 'default' %} (default horizon){% endif %}</p></div>
+            <div class="section-heading"><div><h2 id="panel-forecast-heading">{{ _('Forecast for every {unit_column}', unit_column=panel.unit_column) }}</h2></div><p>{{ _('{target} · {units} series · {horizon} {resolution} steps', target=panel.target, units=panel.units, horizon=panel.horizon, resolution=panel.resolution) }}{% if panel.horizon_source == 'default' %} {{ _('(default horizon)') }}{% endif %}</p></div>
             <p>{{ panel.summary }}</p>
             <div class="kpi-grid">
-                <article class="kpi-card"><div class="kpi-label">Method used</div><strong>{{ 'Global model' if panel.method == 'global_gbm' else panel.method }}</strong><small>{{ panel.method_reason }}.</small></article>
+                <article class="kpi-card"><div class="kpi-label">{{ _('Method used') }}</div><strong>{{ _('Global model') if panel.method == 'global_gbm' else panel.method }}</strong><small>{{ panel.method_reason }}.</small></article>
                 {% for level, value in panel.check.coverage.items() %}
-                <article class="kpi-card"><div class="kpi-label">{{ '%.0f'|format(level|float * 100) }}% interval, past check</div><strong>{{ '%.0f'|format(value * 100) }}%</strong><small>Share of values inside on the last {{ panel.horizon }} past periods, forecast as if they were the future.</small></article>
+                <article class="kpi-card"><div class="kpi-label">{{ _('{value}% interval, past check', value='%.0f'|format(level|float * 100)) }}</div><strong>{{ '%.0f'|format(value * 100) }}%</strong><small>{{ _('Share of values inside on the last {horizon} past periods, forecast as if they were the future.', horizon=panel.horizon) }}</small></article>
                 {% endfor %}
             </div>
-            <article class="table-card"><h3>Forecast with 80% and 95% intervals</h3>
-                <p>Each cell: forecast, then the 80% range; the 95% range is on the line below it. The ranges hold for about that share of values across all series if the coming periods behave like the recent ones; they are not a promise for each series.</p>
-                <div class="table-scroll" role="region" aria-label="Forecast for every series" tabindex="0"><table>
+            <article class="table-card"><h3>{{ _('Forecast with 80% and 95% intervals') }}</h3>
+                <p>{{ _('Each cell: forecast, then the 80% range; the 95% range is on the line below it. The ranges hold for about that share of values across all series if the coming periods behave like the recent ones; they are not a promise for each series.') }}</p>
+                <div class="table-scroll" role="region" aria-label="{{ _('Forecast for every series') }}" tabindex="0"><table>
                     <thead><tr><th scope="col">{{ panel.unit_column }}</th>{% for date in panel.dates %}<th scope="col">{{ date }}</th>{% endfor %}</tr></thead>
                     <tbody>{% for row in panel.forecasts[:50] %}<tr>
                         <th scope="row">{{ row.unit }}</th>
-                        {% for index in range(panel.dates | length) %}<td>{{ '%.1f'|format(row.point[index]) if row.point[index] is not none else '—' }}<br><small>{{ '%.1f'|format(row.lower_80[index]) if row.lower_80[index] is not none else 'open' }}–{{ '%.1f'|format(row.upper_80[index]) if row.upper_80[index] is not none else 'open' }}</small><br><small>{{ '%.1f'|format(row.lower_95[index]) if row.lower_95[index] is not none else 'open' }}–{{ '%.1f'|format(row.upper_95[index]) if row.upper_95[index] is not none else 'open' }}</small></td>{% endfor %}
+                        {% for index in range(panel.dates | length) %}<td>{{ '%.1f'|format(row.point[index]) if row.point[index] is not none else '—' }}<br><small>{{ '%.1f'|format(row.lower_80[index]) if row.lower_80[index] is not none else _('open') }}–{{ '%.1f'|format(row.upper_80[index]) if row.upper_80[index] is not none else _('open') }}</small><br><small>{{ '%.1f'|format(row.lower_95[index]) if row.lower_95[index] is not none else _('open') }}–{{ '%.1f'|format(row.upper_95[index]) if row.upper_95[index] is not none else _('open') }}</small></td>{% endfor %}
                     </tr>{% endfor %}</tbody>
                 </table></div>
-                {% if panel.forecasts | length > 50 %}<p>The first 50 of {{ panel.forecasts | length }} series are shown.</p>{% endif %}
+                {% if panel.forecasts | length > 50 %}<p>{{ _('The first 50 of {forecasts} series are shown.', forecasts=panel.forecasts | length) }}</p>{% endif %}
             </article>
             {% for note in panel.notes %}<p role="note">{{ note }}</p>{% endfor %}
             {% else %}
-            <div class="section-heading"><div><h2 id="panel-forecast-heading">Forecast for every series</h2></div></div>
+            <div class="section-heading"><div><h2 id="panel-forecast-heading">{{ _('Forecast for every series') }}</h2></div></div>
             <p role="note">{{ panel.summary }}</p>
-            {% if panel.candidates %}<p>Measures that could be forecast: {{ panel.candidates | join(', ') }}. Name one in the question.</p>{% endif %}
+            {% if panel.candidates %}<p>{{ _('Measures that could be forecast: {candidates}. Name one in the question.', candidates=panel.candidates | join(', ')) }}</p>{% endif %}
             {% endif %}
         </section>
         {% endif %}
@@ -296,35 +297,35 @@
         {% set series = dashboard_data.series_forecast %}
         <section class="dashboard-section forecast-evaluation series-forecast" aria-labelledby="series-forecast-heading">
             {% if series.status == 'ok' %}
-            <div class="section-heading"><div><h2 id="series-forecast-heading">Forecast of {{ series.target }}</h2></div><p>{{ series.horizon }} {{ series.resolution }} steps{% if series.horizon_source == 'default' %} (default horizon){% endif %} · checked on {{ series.windows }} past windows</p></div>
+            <div class="section-heading"><div><h2 id="series-forecast-heading">{{ _('Forecast of {target}', target=series.target) }}</h2></div><p>{{ _('{horizon} {resolution} steps', horizon=series.horizon, resolution=series.resolution) }}{% if series.horizon_source == 'default' %} {{ _('(default horizon)') }}{% endif %} {{ _('· checked on {windows} past windows', windows=series.windows) }}</p></div>
             <p>{{ series.summary }}</p>
             <div class="kpi-grid">
-                <article class="kpi-card"><div class="kpi-label">Method used</div><strong>{{ series.method }}</strong><small>The most accurate of {{ series.methods | length }} simple methods on the past windows.</small></article>
+                <article class="kpi-card"><div class="kpi-label">{{ _('Method used') }}</div><strong>{{ series.method }}</strong><small>{{ _('The most accurate of {methods} simple methods on the past windows.', methods=series.methods | length) }}</small></article>
                 {% if series.naive_mase and series.methods[series.method] is not none %}
-                <article class="kpi-card"><div class="kpi-label">Error against repeating the last value</div><strong>{{ '%.0f'|format(series.methods[series.method] / series.naive_mase * 100) }}%</strong><small>Below 100% means more accurate than the simple rule.</small></article>
+                <article class="kpi-card"><div class="kpi-label">{{ _('Error against repeating the last value') }}</div><strong>{{ '%.0f'|format(series.methods[series.method] / series.naive_mase * 100) }}%</strong><small>{{ _('Below 100% means more accurate than the simple rule.') }}</small></article>
                 {% endif %}
                 {% for level, value in series.check.coverage.items() %}
-                <article class="kpi-card"><div class="kpi-label">{{ '%.0f'|format(level|float * 100) }}% interval, past check</div><strong>{{ '%.0f'|format(value * 100) }}%</strong><small>Share of values inside on the last {{ series.horizon }} past periods, forecast as if they were the future.</small></article>
+                <article class="kpi-card"><div class="kpi-label">{{ _('{value}% interval, past check', value='%.0f'|format(level|float * 100)) }}</div><strong>{{ '%.0f'|format(value * 100) }}%</strong><small>{{ _('Share of values inside on the last {horizon} past periods, forecast as if they were the future.', horizon=series.horizon) }}</small></article>
                 {% endfor %}
             </div>
             {% set row = series.forecasts[0] %}
-            <article class="table-card"><h3>Forecast with 80% and 95% intervals</h3>
-                <p>The ranges hold for about that share of values if the coming periods behave like the recent ones; a sudden change breaks them.</p>
-                <div class="table-scroll" role="region" aria-label="Forecast" tabindex="0"><table>
-                    <thead><tr><th scope="col">Date</th><th scope="col">Forecast</th><th scope="col">80% range</th><th scope="col">95% range</th></tr></thead>
+            <article class="table-card"><h3>{{ _('Forecast with 80% and 95% intervals') }}</h3>
+                <p>{{ _('The ranges hold for about that share of values if the coming periods behave like the recent ones; a sudden change breaks them.') }}</p>
+                <div class="table-scroll" role="region" aria-label="{{ _('Forecast') }}" tabindex="0"><table>
+                    <thead><tr><th scope="col">{{ _('Date') }}</th><th scope="col">{{ _('Forecast') }}</th><th scope="col">{{ _('80% range') }}</th><th scope="col">{{ _('95% range') }}</th></tr></thead>
                     <tbody>{% for index in range(series.dates | length) %}<tr>
                         <th scope="row">{{ series.dates[index] }}</th>
                         <td>{{ '%.2f'|format(row.point[index]) if row.point[index] is not none else '—' }}</td>
-                        <td>{{ '%.2f'|format(row.lower_80[index]) if row.lower_80[index] is not none else 'open' }} – {{ '%.2f'|format(row.upper_80[index]) if row.upper_80[index] is not none else 'open' }}</td>
-                        <td>{{ '%.2f'|format(row.lower_95[index]) if row.lower_95[index] is not none else 'open' }} – {{ '%.2f'|format(row.upper_95[index]) if row.upper_95[index] is not none else 'open' }}</td>
+                        <td>{{ '%.2f'|format(row.lower_80[index]) if row.lower_80[index] is not none else _('open') }} – {{ '%.2f'|format(row.upper_80[index]) if row.upper_80[index] is not none else _('open') }}</td>
+                        <td>{{ '%.2f'|format(row.lower_95[index]) if row.lower_95[index] is not none else _('open') }} – {{ '%.2f'|format(row.upper_95[index]) if row.upper_95[index] is not none else _('open') }}</td>
                     </tr>{% endfor %}</tbody>
                 </table></div>
             </article>
             {% for note in series.notes %}<p role="note">{{ note }}</p>{% endfor %}
             {% else %}
-            <div class="section-heading"><div><h2 id="series-forecast-heading">Forecast</h2></div></div>
+            <div class="section-heading"><div><h2 id="series-forecast-heading">{{ _('Forecast') }}</h2></div></div>
             <p role="note">{{ series.summary }}</p>
-            {% if series.candidates %}<p>Measures that could be forecast: {{ series.candidates | join(', ') }}. Name one in the question.</p>{% endif %}
+            {% if series.candidates %}<p>{{ _('Measures that could be forecast: {candidates}. Name one in the question.', candidates=series.candidates | join(', ')) }}</p>{% endif %}
             {% endif %}
         </section>
         {% endif %}
@@ -332,19 +333,19 @@
         {% if dashboard_data.prediction %}
         {% set prediction = dashboard_data.prediction %}
         <section class="dashboard-section prediction-v2" aria-labelledby="prediction-heading">
-            <div class="section-heading"><div><h2 id="prediction-heading">Prediction of {{ prediction.target or 'a column' }}</h2></div>{% if prediction.status == 'ok' %}<p>{{ prediction.rows }} rows · {{ {'random': 'random rows', 'group': 'unseen units', 'time': 'latest rows'}.get(prediction.scheme) }} held out</p>{% endif %}</div>
+            <div class="section-heading"><div><h2 id="prediction-heading">{{ _('Prediction of {value}', value=prediction.target or _('a column')) }}</h2></div>{% if prediction.status == 'ok' %}<p>{{ _('{rows} rows · {value} held out', rows=prediction.rows, value={'random': _('random rows'), 'group': _('unseen units'), 'time': _('latest rows')}.get(prediction.scheme)) }}</p>{% endif %}</div>
             <p>{{ prediction.summary }}</p>
             {% if prediction.status == 'ok' %}
-            <article class="table-card"><h3>Model ladder</h3>
-                <p>Each rung is scored on the same {{ prediction.folds }} folds ({{ prediction.selection_metric }}, lower is better). A more complex rung is taken only if it beats the current one by more than one standard error.</p>
-                <div class="table-scroll"><table><thead><tr><th scope="col">Rung</th><th scope="col">Cross-validated {{ prediction.selection_metric }}</th><th scope="col">Chosen</th></tr></thead>
-                <tbody>{% for rung in prediction.ladder %}<tr><th scope="row">{{ rung.title }}</th><td>{{ '%.4g'|format(rung.cv_score) }} ± {{ '%.2g'|format(rung.cv_spread) }}</td><td>{{ 'Yes' if rung.chosen else '' }}</td></tr>{% endfor %}</tbody></table></div>
+            <article class="table-card"><h3>{{ _('Model ladder') }}</h3>
+                <p>{{ _('Each rung is scored on the same {folds} folds ({selection_metric}, lower is better). A more complex rung is taken only if it beats the current one by more than one standard error.', folds=prediction.folds, selection_metric=prediction.selection_metric) }}</p>
+                <div class="table-scroll"><table><thead><tr><th scope="col">{{ _('Rung') }}</th><th scope="col">{{ _('Cross-validated {selection_metric}', selection_metric=prediction.selection_metric) }}</th><th scope="col">{{ _('Chosen') }}</th></tr></thead>
+                <tbody>{% for rung in prediction.ladder %}<tr><th scope="row">{{ rung.title }}</th><td>{{ '%.4g'|format(rung.cv_score) }} ± {{ '%.2g'|format(rung.cv_spread) }}</td><td>{{ _('Yes') if rung.chosen else '' }}</td></tr>{% endfor %}</tbody></table></div>
             </article>
             {% if prediction.threshold %}
             {% set threshold = prediction.threshold %}
-            <article class="table-card"><h3>When to act</h3>
-                <p>Threshold {{ '%.2f'|format(threshold.value) }}: {{ threshold.reason }}. On the holdout it flags {{ '%.0f'|format(threshold.holdout.flagged_share * 100) }}% of rows{% if threshold.holdout.precision is not none %}, {{ '%.0f'|format(threshold.holdout.precision * 100) }}% of them correctly{% endif %}{% if threshold.holdout.recall is not none %}, and finds {{ '%.0f'|format(threshold.holdout.recall * 100) }}% of all positive cases{% endif %}.</p>
-                {% if prediction.calibration %}<p>Probabilities: {{ prediction.calibration.reason }}.</p>{% endif %}
+            <article class="table-card"><h3>{{ _('When to act') }}</h3>
+                <p>{{ _('Threshold {value}: {reason}. On the holdout it flags {value2}% of rows', value='%.2f'|format(threshold.value), reason=threshold.reason, value2='%.0f'|format(threshold.holdout.flagged_share * 100)) }}{% if threshold.holdout.precision is not none %}{{ _(', {value}% of them correctly', value='%.0f'|format(threshold.holdout.precision * 100)) }}{% endif %}{% if threshold.holdout.recall is not none %}{{ _(', and finds {value}% of all positive cases', value='%.0f'|format(threshold.holdout.recall * 100)) }}{% endif %}.</p>
+                {% if prediction.calibration %}<p>{{ _('Probabilities: {reason}.', reason=prediction.calibration.reason) }}</p>{% endif %}
             </article>
             {% endif %}
             {% for note in prediction.notes %}<p role="note">{{ note }}</p>{% endfor %}
@@ -354,10 +355,10 @@
 
         {% if dashboard_data.readiness %}
         <section class="dashboard-section" aria-labelledby="readiness-heading">
-            <div class="section-heading"><div><span>02</span><h2 id="readiness-heading">Dataset readiness</h2></div><p>{{ dashboard_data.readiness.summary }}</p></div>
+            <div class="section-heading"><div><span>02</span><h2 id="readiness-heading">{{ _('Dataset readiness') }}</h2></div><p>{{ dashboard_data.readiness.summary }}</p></div>
             <div class="readiness-overview status-{{ dashboard_data.readiness.status }}">
-                <div class="readiness-score"><small>Readiness score</small><strong>{{ dashboard_data.readiness.score }}</strong><span>/100</span></div>
-                <div><span class="readiness-status">{{ dashboard_data.readiness.status_label }}</span><p>{{ dashboard_data.readiness.dataset.row_count }} rows · {{ dashboard_data.readiness.dataset.column_count }} columns · {{ dashboard_data.readiness.counts.warnings }} warnings</p></div>
+                <div class="readiness-score"><small>{{ _('Readiness score') }}</small><strong>{{ dashboard_data.readiness.score }}</strong><span>/100</span></div>
+                <div><span class="readiness-status">{{ dashboard_data.readiness.status_label }}</span><p>{{ _('{row_count} rows · {column_count} columns · {warnings} warnings', row_count=dashboard_data.readiness.dataset.row_count, column_count=dashboard_data.readiness.dataset.column_count, warnings=dashboard_data.readiness.counts.warnings) }}</p></div>
             </div>
             {% set readiness_issues = dashboard_data.readiness.checks | rejectattr('status', 'equalto', 'passed') | list %}
             {% if readiness_issues %}
@@ -367,7 +368,7 @@
                     <div><span>{{ check.status }}</span><h3>{{ check.title }}</h3></div>
                     <p>{{ check.description }}</p>
                     <ul>{% for evidence in check.evidence %}<li>{{ evidence }}</li>{% endfor %}</ul>
-                    <small><strong>Recommended fix</strong>{{ check.recommendation }}</small>
+                    <small><strong>{{ _('Recommended fix') }}</strong>{{ check.recommendation }}</small>
                 </article>
                 {% endfor %}
             </div>
@@ -377,16 +378,16 @@
 
         {% if dashboard_data.decision_brief %}
         <section class="dashboard-section decision-section" aria-labelledby="decision-heading">
-            <div class="section-heading"><div><span>03</span><h2 id="decision-heading">Decision brief</h2></div><p>{{ dashboard_data.decision_brief.summary }}</p></div>
-            <div class="decision-banner"><div><small>Decision status</small><strong>{{ dashboard_data.decision_brief.headline }}</strong></div><span>{{ dashboard_data.decision_brief.priority_count }} priorities</span></div>
+            <div class="section-heading"><div><span>03</span><h2 id="decision-heading">{{ _('Decision brief') }}</h2></div><p>{{ dashboard_data.decision_brief.summary }}</p></div>
+            <div class="decision-banner"><div><small>{{ _('Decision status') }}</small><strong>{{ dashboard_data.decision_brief.headline }}</strong></div><span>{{ _('{priority_count} priorities', priority_count=dashboard_data.decision_brief.priority_count) }}</span></div>
             {% if dashboard_data.decision_brief.priorities %}
             <div class="decision-grid">
                 {% for priority in dashboard_data.decision_brief.priorities %}
                 <article class="decision-card">
-                    <div class="decision-card-heading"><span>0{{ priority.priority }}</span><div><small>{{ priority.category | replace('-', ' ') }}</small><h3>{{ priority.title }}</h3></div><em>{{ priority.confidence }} support</em></div>
+                    <div class="decision-card-heading"><span>0{{ priority.priority }}</span><div><small>{{ priority.category | replace('-', ' ') }}</small><h3>{{ priority.title }}</h3></div><em>{{ _('{confidence} support', confidence=priority.confidence) }}</em></div>
                     <p>{{ priority.finding }}</p>
                     <ul>{% for evidence in priority.evidence %}<li>{{ evidence }}</li>{% endfor %}</ul>
-                    <div class="decision-guidance"><p><strong>Risk</strong>{{ priority.risk }}</p><p><strong>Next action</strong>{{ priority.action }}</p></div>
+                    <div class="decision-guidance"><p><strong>{{ _('Risk') }}</strong>{{ priority.risk }}</p><p><strong>{{ _('Next action') }}</strong>{{ priority.action }}</p></div>
                 </article>
                 {% endfor %}
             </div>
@@ -397,37 +398,37 @@
         {% if analysis_job_id and decision_csrf_token and not export_mode %}
         <section class="decision-capture" aria-labelledby="decision-capture-heading">
             <div class="decision-capture-copy">
-                <small>Close the decision loop</small>
-                <h2 id="decision-capture-heading">Turn evidence into a measurable commitment</h2>
-                <p>Select one priority, name the owner, and define what success must look like before the result is known.</p>
+                <small>{{ _('Close the decision loop') }}</small>
+                <h2 id="decision-capture-heading">{{ _('Turn evidence into a measurable commitment') }}</h2>
+                <p>{{ _('Select one priority, name the owner, and define what success must look like before the result is known.') }}</p>
             </div>
             <form method="post" action="{{ url_for('vibedash.create_decision_case', job_id=analysis_job_id) }}" class="decision-form">
                 <input type="hidden" name="csrf_token" value="{{ decision_csrf_token }}">
-                <label>Priority
+                <label>{{ _('Priority') }}
                     <select name="priority" required>
                         {% for priority in dashboard_data.decision_brief.priorities %}
                         <option value="{{ priority.priority }}">0{{ priority.priority }} · {{ priority.title }}</option>
                         {% endfor %}
                     </select>
                 </label>
-                <label>Owner
-                    <input name="owner" maxlength="120" placeholder="Name or role accountable for the decision" required>
+                <label>{{ _('Owner') }}
+                    <input name="owner" maxlength="120" placeholder="{{ _('Name or role accountable for the decision') }}" required>
                 </label>
-                <label class="form-wide">Decision to test
-                    <textarea name="decision" maxlength="1000" rows="3" placeholder="What will be changed or investigated?" required></textarea>
+                <label class="form-wide">{{ _('Decision to test') }}
+                    <textarea name="decision" maxlength="1000" rows="3" placeholder="{{ _('What will be changed or investigated?') }}" required></textarea>
                 </label>
-                <label>Success metric
-                    <input name="success_metric" maxlength="240" placeholder="Example: activation rate" required>
+                <label>{{ _('Success metric') }}
+                    <input name="success_metric" maxlength="240" placeholder="{{ _('Example: activation rate') }}" required>
                 </label>
-                <label>Target outcome
-                    <input name="target_outcome" maxlength="500" placeholder="Example: increase from 42% to at least 47%" required>
+                <label>{{ _('Target outcome') }}
+                    <input name="target_outcome" maxlength="500" placeholder="{{ _('Example: increase from 42% to at least 47%') }}" required>
                 </label>
-                <label>Review date
+                <label>{{ _('Review date') }}
                     <input type="date" name="review_date" required>
                 </label>
-                <button class="button button-primary" type="submit">Start tracking</button>
+                <button class="button button-primary" type="submit">{{ _('Start tracking') }}</button>
             </form>
-            <p class="decision-privacy">Stores the selected evidence summary and audit fingerprint, never source rows. Do not enter personal, secret, or regulated information.</p>
+            <p class="decision-privacy">{{ _('Stores the selected evidence summary and audit fingerprint, never source rows. Do not enter personal, secret, or regulated information.') }}</p>
         </section>
         {% endif %}
         {% endif %}
@@ -435,56 +436,56 @@
         {% if pilot_feedback_available and analysis_job_id and not export_mode %}
         <section class="decision-capture" aria-labelledby="pilot-feedback-heading">
             <div class="decision-capture-copy">
-                <small>Optional pilot feedback</small>
-                <h2 id="pilot-feedback-heading">Did this help you choose a next step?</h2>
-                <p>One response per analysis; submitting again updates it. These are your estimates and intentions, not verified savings or observed adoption.</p>
+                <small>{{ _('Optional pilot feedback') }}</small>
+                <h2 id="pilot-feedback-heading">{{ _('Did this help you choose a next step?') }}</h2>
+                <p>{{ _('One response per analysis; submitting again updates it. These are your estimates and intentions, not verified savings or observed adoption.') }}</p>
             </div>
             <form class="decision-form" method="post" action="{{ url_for('vibedash.pilot_feedback', job_id=analysis_job_id) }}">
                 <input type="hidden" name="csrf_token" value="{{ decision_csrf_token }}">
-                <label>Usefulness
+                <label>{{ _('Usefulness') }}
                     <select name="usefulness" required>
-                        <option value="">Choose a rating</option>
-                        <option value="useful">Useful</option>
-                        <option value="partly_useful">Partly useful</option>
-                        <option value="not_useful">Not useful</option>
+                        <option value="">{{ _('Choose a rating') }}</option>
+                        <option value="useful">{{ _('Useful') }}</option>
+                        <option value="partly_useful">{{ _('Partly useful') }}</option>
+                        <option value="not_useful">{{ _('Not useful') }}</option>
                     </select>
                 </label>
-                <label>Main blocker
+                <label>{{ _('Main blocker') }}
                     <select name="blocker" required>
-                        <option value="">Choose one</option>
-                        <option value="none">No blocker</option>
-                        <option value="unclear_result">Unclear result</option>
-                        <option value="missing_context">Missing business context</option>
-                        <option value="data_quality">Data quality</option>
-                        <option value="missing_feature">Missing capability</option>
+                        <option value="">{{ _('Choose one') }}</option>
+                        <option value="none">{{ _('No blocker') }}</option>
+                        <option value="unclear_result">{{ _('Unclear result') }}</option>
+                        <option value="missing_context">{{ _('Missing business context') }}</option>
+                        <option value="data_quality">{{ _('Data quality') }}</option>
+                        <option value="missing_feature">{{ _('Missing capability') }}</option>
                     </select>
                 </label>
-                <label>Estimated time saved vs. your usual review
+                <label>{{ _('Estimated time saved vs. your usual review') }}
                     <select name="perceived_time_saved" required>
-                        <option value="">Choose an estimate</option>
-                        <option value="none">No time saved</option>
-                        <option value="under_15_minutes">Under 15 minutes</option>
-                        <option value="15_to_30_minutes">15–30 minutes</option>
-                        <option value="30_to_60_minutes">30–60 minutes</option>
-                        <option value="over_60_minutes">More than 60 minutes</option>
+                        <option value="">{{ _('Choose an estimate') }}</option>
+                        <option value="none">{{ _('No time saved') }}</option>
+                        <option value="under_15_minutes">{{ _('Under 15 minutes') }}</option>
+                        <option value="15_to_30_minutes">{{ _('15–30 minutes') }}</option>
+                        <option value="30_to_60_minutes">{{ _('30–60 minutes') }}</option>
+                        <option value="over_60_minutes">{{ _('More than 60 minutes') }}</option>
                     </select>
                 </label>
-                <label>Would you use this in your next review cycle?
+                <label>{{ _('Would you use this in your next review cycle?') }}
                     <select name="next_cycle_intent" required>
-                        <option value="">Choose an intention</option>
-                        <option value="yes">Yes</option>
-                        <option value="maybe">Maybe</option>
-                        <option value="no">No</option>
+                        <option value="">{{ _('Choose an intention') }}</option>
+                        <option value="yes">{{ _('Yes') }}</option>
+                        <option value="maybe">{{ _('Maybe') }}</option>
+                        <option value="no">{{ _('No') }}</option>
                     </select>
                 </label>
-                <button class="button button-secondary form-wide" type="submit">Save feedback</button>
+                <button class="button button-secondary form-wide" type="submit">{{ _('Save feedback') }}</button>
             </form>
         </section>
         {% endif %}
 
         {% if dashboard_data.kpis %}
         <section class="dashboard-section" aria-labelledby="kpi-heading">
-            <div class="section-heading"><div><span>04</span><h2 id="kpi-heading">Core metrics</h2></div><p>Each value is linked to its calculation.</p></div>
+            <div class="section-heading"><div><span>04</span><h2 id="kpi-heading">{{ _('Core metrics') }}</h2></div><p>{{ _('Each value is linked to its calculation.') }}</p></div>
             <div class="kpi-grid">
                 {% for kpi in dashboard_data.kpis %}
                 <article class="kpi-card"><div class="kpi-label">{{ kpi.title }}</div><strong>{{ kpi.value }}</strong>{% if kpi.tooltip %}<small>{{ kpi.tooltip }}</small>{% endif %}</article>
@@ -495,14 +496,14 @@
 
         {% if dashboard_data.insights %}
         <section class="dashboard-section" aria-labelledby="insights-heading">
-            <div class="section-heading"><div><span>05</span><h2 id="insights-heading">Evidence-backed findings</h2></div><p>Calculated observations first; recommendations second.</p></div>
+            <div class="section-heading"><div><span>05</span><h2 id="insights-heading">{{ _('Evidence-backed findings') }}</h2></div><p>{{ _('Calculated observations first; recommendations second.') }}</p></div>
             <div class="insight-grid">
                 {% for insight in dashboard_data.insights %}
                 <article class="insight-card severity-{{ insight.severity }}">
-                    <div class="card-heading"><h3>{{ insight.title }}</h3><span>{{ insight.confidence }} support</span></div>
+                    <div class="card-heading"><h3>{{ insight.title }}</h3><span>{{ _('{confidence} support', confidence=insight.confidence) }}</span></div>
                     <p class="finding-statement">{{ insight.statement }}</p>
                     <ul class="evidence-list">{% for item in insight.evidence %}<li>{{ item }}</li>{% endfor %}</ul>
-                    <p class="recommendation"><strong>Next check</strong>{{ insight.recommendation }}</p>
+                    <p class="recommendation"><strong>{{ _('Next check') }}</strong>{{ insight.recommendation }}</p>
                 </article>
                 {% endfor %}
             </div>
@@ -512,27 +513,27 @@
         {% set temporal = dashboard_data.temporal_analysis %}
         {% if temporal and temporal.status in ['ok', 'insufficient_data'] %}
         <section class="dashboard-section" aria-labelledby="trends-heading">
-            <div class="section-heading"><div><span>06</span><h2 id="trends-heading">Trends over time</h2></div><p>{{ temporal.summary }}</p></div>
+            <div class="section-heading"><div><span>06</span><h2 id="trends-heading">{{ _('Trends over time') }}</h2></div><p>{{ temporal.summary }}</p></div>
             {% if temporal.status == 'ok' %}
-            <div class="method-note">Rows are aggregated to complete {{ temporal.series[0].grain if temporal.series else 'calendar' }} periods over {{ temporal.time_column }}. Mann-Kendall trend test with a Hamed-Rao correction for autocorrelation, Theil-Sen slope, {{ temporal.correction }} across measures.</div>
+            <div class="method-note">{{ _('Rows are aggregated to complete {value} periods over {time_column}. Mann-Kendall trend test with a Hamed-Rao correction for autocorrelation, Theil-Sen slope, {correction} across measures.', value=temporal.series[0].grain if temporal.series else _('calendar'), time_column=temporal.time_column, correction=temporal.correction) }}</div>
             <div class="validation-list">
                 {% for item in temporal.series %}
                 {% set trend = item.trend %}
                 {% set change = item.change_over_period %}
                 <article class="validation-card {% if trend.significant %}is-significant{% endif %}">
-                    <div class="card-heading"><h3>{{ item.column }}</h3><span>{% if trend.direction == 'increasing' %}Reliable increase{% elif trend.direction == 'decreasing' %}Reliable decrease{% else %}No reliable trend{% endif %}</span></div>
+                    <div class="card-heading"><h3>{{ item.column }}</h3><span>{% if trend.direction == 'increasing' %}{{ _('Reliable increase') }}{% elif trend.direction == 'decreasing' %}{{ _('Reliable decrease') }}{% else %}{{ _('No reliable trend') }}{% endif %}</span></div>
                     <div class="stat-grid">
-                        <div><small>Change over the period</small><strong>{% if change and change.relative_change is not none %}{{ "%+.1f%%"|format(change.relative_change * 100) }}{% else %}{{ "%+.3g"|format(change.absolute_change) if change else "n/a" }}{% endif %}</strong></div>
-                        <div><small>95% interval</small><strong>{% if change and change.relative_change_ci %}[{{ "%+.1f%%"|format(change.relative_change_ci[0] * 100) }}, {{ "%+.1f%%"|format(change.relative_change_ci[1] * 100) }}]{% else %}[{{ "%.3g"|format(trend.slope_ci[0]) }}, {{ "%.3g"|format(trend.slope_ci[1]) }}] per {{ item.grain }}{% endif %}</strong></div>
-                        <div><small>FDR-adjusted trend p</small><strong>{{ "%.4g"|format(trend.adjusted_p_value) }}</strong></div>
+                        <div><small>{{ _('Change over the period') }}</small><strong>{% if change and change.relative_change is not none %}{{ "%+.1f%%"|format(change.relative_change * 100) }}{% else %}{{ "%+.3g"|format(change.absolute_change) if change else "n/a" }}{% endif %}</strong></div>
+                        <div><small>{{ _('95% interval') }}</small><strong>{% if change and change.relative_change_ci %}[{{ "%+.1f%%"|format(change.relative_change_ci[0] * 100) }}, {{ "%+.1f%%"|format(change.relative_change_ci[1] * 100) }}]{% else %}{{ _('[{value}, {value2}] per {grain}', value="%.3g"|format(trend.slope_ci[0]), value2="%.3g"|format(trend.slope_ci[1]), grain=item.grain) }}{% endif %}</strong></div>
+                        <div><small>{{ _('FDR-adjusted trend p') }}</small><strong>{{ "%.4g"|format(trend.adjusted_p_value) }}</strong></div>
                     </div>
-                    <p class="test-meta">{{ item.aggregation }} per {{ item.grain }}{% if item.calendar_adjusted %} (per-day rate){% endif %} · {{ item.period_count }} periods · {{ item.first_period }} to {{ item.last_period }} · variance inflation {{ "%.2f"|format(trend.variance_inflation) }}{% if item.excluded_edge_periods %} · partial periods excluded: {{ item.excluded_edge_periods|join(", ") }}{% endif %}</p>
+                    <p class="test-meta">{{ _('{aggregation} per {grain}', aggregation=item.aggregation, grain=item.grain) }}{% if item.calendar_adjusted %} {{ _('(per-day rate)') }}{% endif %} {{ _('· {period_count} periods · {first_period} to {last_period} · variance inflation {value}', period_count=item.period_count, first_period=item.first_period, last_period=item.last_period, value="%.2f"|format(trend.variance_inflation)) }}{% if item.excluded_edge_periods %} {{ _('· partial periods excluded: {excluded_edge_periods}', excluded_edge_periods=item.excluded_edge_periods|join(", ")) }}{% endif %}</p>
                     {% set season = item.seasonality %}{% set shift = item.level_shift %}{% set last = item.latest_period %}
                     {% if season or shift or last %}
                     <ul class="evidence-list">
-                        {% if season %}<li>{% if season.significant %}<strong>{{ 'Weekly' if season.cycle == 'weekday' else 'Yearly' }} pattern:</strong> highest {{ season.peak.label }} ({{ "%+.1f%%"|format(season.peak.relative * 100) }}), lowest {{ season.trough.label }} ({{ "%+.1f%%"|format(season.trough.relative * 100) }}){% else %}No reliable {{ 'weekly' if season.cycle == 'weekday' else 'yearly' }} pattern{% endif %} · adjusted p={{ "%.3g"|format(season.adjusted_p_value) }} · {{ season.cycles_used }} cycles</li>{% endif %}
-                        {% if shift %}<li>{% if shift.significant %}<strong>Level shift</strong> at {{ shift.change_period }}{% if shift.relative_shift is not none %}: {{ "%+.1f%%"|format(shift.relative_shift * 100) }}{% endif %}{% else %}No reliable level shift{% endif %} · adjusted p={{ "%.3g"|format(shift.adjusted_p_value) }}</li>{% endif %}
-                        {% if last %}<li>{% if last.significant %}<strong>Unusual latest {{ item.grain }}</strong> ({{ last.period }}){% else %}Latest {{ item.grain }} ({{ last.period }}) within normal range{% endif %}{% if last.relative_deviation is not none %}: {{ "%+.1f%%"|format(last.relative_deviation * 100) }} versus baseline{% endif %} · adjusted p={{ "%.3g"|format(last.adjusted_p_value) }}</li>{% endif %}
+                        {% if season %}<li>{% if season.significant %}<strong>{{ _('{value} pattern:', value=_('Weekly') if season.cycle == 'weekday' else _('Yearly')) }}</strong> {{ _('highest {label} ({value}), lowest {label2} ({value2})', label=season.peak.label, value="%+.1f%%"|format(season.peak.relative * 100), label2=season.trough.label, value2="%+.1f%%"|format(season.trough.relative * 100)) }}{% else %}No reliable {{ _('weekly') if season.cycle == 'weekday' else _('yearly') }} pattern{% endif %} {{ _('· adjusted p={value} · {cycles_used} cycles', value="%.3g"|format(season.adjusted_p_value), cycles_used=season.cycles_used) }}</li>{% endif %}
+                        {% if shift %}<li>{% if shift.significant %}<strong>{{ _('Level shift') }}</strong> {{ _('at {change_period}', change_period=shift.change_period) }}{% if shift.relative_shift is not none %}: {{ "%+.1f%%"|format(shift.relative_shift * 100) }}{% endif %}{% else %}{{ _('No reliable level shift') }}{% endif %} {{ _('· adjusted p={value}', value="%.3g"|format(shift.adjusted_p_value)) }}</li>{% endif %}
+                        {% if last %}<li>{% if last.significant %}<strong>{{ _('Unusual latest {grain}', grain=item.grain) }}</strong> ({{ last.period }}){% else %}{{ _('Latest {grain} ({period}) within normal range', grain=item.grain, period=last.period) }}{% endif %}{% if last.relative_deviation is not none %}{{ _(': {value} versus baseline', value="%+.1f%%"|format(last.relative_deviation * 100)) }}{% endif %} {{ _('· adjusted p={value}', value="%.3g"|format(last.adjusted_p_value)) }}</li>{% endif %}
                     </ul>
                     {% endif %}
                 </article>
@@ -540,24 +541,24 @@
             </div>
             {% set segments = dashboard_data.segment_analysis %}
             {% if segments and segments.status == 'ok' and segments.tests %}
-            <div class="method-note">Segments compared over time: rows averaged per period and segment, compared within the same period, batch-means test for dependence between periods, {{ segments.correction }}.</div>
+            <div class="method-note">{{ _('Segments compared over time: rows averaged per period and segment, compared within the same period, batch-means test for dependence between periods, {correction}.', correction=segments.correction) }}</div>
             <div class="validation-list">
                 {% for test in segments.tests[:6] %}
                 <article class="validation-card {% if test.significant %}is-significant{% endif %}">
-                    <div class="card-heading"><h3>{{ test.measure }}{% if test.kind == 'rate' %} = {{ test.positive_level }}{% endif %} by {{ test.segment_column }}</h3><span>{% if test.significant %}Reliable gap{% else %}No reliable gap{% endif %}</span></div>
+                    <div class="card-heading"><h3>{{ test.measure }}{% if test.kind == 'rate' %} = {{ test.positive_level }}{% endif %} {{ _('by {segment_column}', segment_column=test.segment_column) }}</h3><span>{% if test.significant %}{{ _('Reliable gap') }}{% else %}{{ _('No reliable gap') }}{% endif %}</span></div>
                     <div class="stat-grid">
-                        <div><small>Highest</small><strong>{{ test.highest_segment }}: {{ "%.4g"|format(test.highest_average) }}</strong></div>
-                        <div><small>Lowest</small><strong>{{ test.lowest_segment }}: {{ "%.4g"|format(test.lowest_average) }}</strong></div>
-                        <div><small>FDR-adjusted p</small><strong>{{ "%.4g"|format(test.adjusted_p_value) }}</strong></div>
+                        <div><small>{{ _('Highest') }}</small><strong>{{ test.highest_segment }}: {{ "%.4g"|format(test.highest_average) }}</strong></div>
+                        <div><small>{{ _('Lowest') }}</small><strong>{{ test.lowest_segment }}: {{ "%.4g"|format(test.lowest_average) }}</strong></div>
+                        <div><small>{{ _('FDR-adjusted p') }}</small><strong>{{ "%.4g"|format(test.adjusted_p_value) }}</strong></div>
                     </div>
-                    <p class="test-meta">{{ test.periods_compared }} {{ test.grain }}s side by side · {{ test.batches }} batches · gap 95% CI [{{ "%.4g"|format(test.gap_ci[0]) }}, {{ "%.4g"|format(test.gap_ci[1]) }}] · ahead in {{ "%.0f%%"|format(test.consistency * 100) }} of periods</p>
+                    <p class="test-meta">{{ _('{periods_compared} {grain}s side by side · {batches} batches · gap 95% CI [{value}, {value2}] · ahead in {value3} of periods', periods_compared=test.periods_compared, grain=test.grain, batches=test.batches, value="%.4g"|format(test.gap_ci[0]), value2="%.4g"|format(test.gap_ci[1]), value3="%.0f%%"|format(test.consistency * 100)) }}</p>
                 </article>
                 {% endfor %}
             </div>
             {% endif %}
             {% else %}
             <div class="readiness-issue issue-warning" role="note">
-                <h3>Not enough history for trend tests</h3>
+                <h3>{{ _('Not enough history for trend tests') }}</h3>
                 <ul>{% for skipped in temporal.skipped %}<li>{{ skipped.column }}: {{ skipped.message }}</li>{% endfor %}</ul>
             </div>
             {% endif %}
@@ -567,21 +568,21 @@
         {% set drivers = dashboard_data.driver_analysis %}
         {% if drivers and drivers.status == 'ok' and drivers.measures %}
         <section class="dashboard-section" aria-labelledby="drivers-heading">
-            <div class="section-heading"><div><span>07</span><h2 id="drivers-heading">What changed recently</h2></div><p>{{ drivers.summary }}</p></div>
-            <div class="method-note">Exact decomposition of the latest change across categories: segment changes for totals, mix and rate effects for averages. Unusualness is judged against the same comparison over the history.</div>
+            <div class="section-heading"><div><span>07</span><h2 id="drivers-heading">{{ _('What changed recently') }}</h2></div><p>{{ drivers.summary }}</p></div>
+            <div class="method-note">{{ _('Exact decomposition of the latest change across categories: segment changes for totals, mix and rate effects for averages. Unusualness is judged against the same comparison over the history.') }}</div>
             <div class="validation-list">
                 {% for measure in drivers.measures %}
                 <article class="validation-card {% if measure.material %}is-significant{% endif %}">
-                    <div class="card-heading"><h3>{{ measure.column }}</h3><span>{% if measure.material %}Changed more than usual{% elif measure.unusual %}Usual range{% else %}Not enough history{% endif %}</span></div>
+                    <div class="card-heading"><h3>{{ measure.column }}</h3><span>{% if measure.material %}{{ _('Changed more than usual') }}{% elif measure.unusual %}{{ _('Usual range') }}{% else %}{{ _('Not enough history') }}{% endif %}</span></div>
                     <div class="stat-grid">
                         <div><small>{{ measure.window }}</small><strong>{{ "%.4g"|format(measure.before) }} → {{ "%.4g"|format(measure.after) }}</strong></div>
-                        <div><small>Change</small><strong>{% if measure.relative_change is not none %}{{ "%+.1f%%"|format(measure.relative_change * 100) }}{% else %}{{ "%+.4g"|format(measure.change) }}{% endif %}</strong></div>
-                        <div><small>Adjusted p (vs history)</small><strong>{% if measure.unusual %}{{ "%.3g"|format(measure.unusual.adjusted_p_value) }}{% else %}n/a{% endif %}</strong></div>
+                        <div><small>{{ _('Change') }}</small><strong>{% if measure.relative_change is not none %}{{ "%+.1f%%"|format(measure.relative_change * 100) }}{% else %}{{ "%+.4g"|format(measure.change) }}{% endif %}</strong></div>
+                        <div><small>{{ _('Adjusted p (vs history)') }}</small><strong>{% if measure.unusual %}{{ "%.3g"|format(measure.unusual.adjusted_p_value) }}{% else %}n/a{% endif %}</strong></div>
                     </div>
                     {% for dimension in measure.dimensions[:2] %}
-                    <p class="test-meta"><strong>{{ dimension.dimension }}</strong>{% if dimension.mix_story %} · mostly a mix shift{% elif dimension.driver %} · driver: {{ dimension.driver.segment }}{% endif %}:
-                        {% for row in dimension.segments %}{{ row.segment }} {{ "%+.4g"|format(row.contribution) }}{% if row.share_of_change is not none %} ({{ "%.0f%%"|format(row.share_of_change * 100) }} of change){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}
-                        {% if dimension.mix_effect is defined %} · mix {{ "%+.4g"|format(dimension.mix_effect) }}, rate {{ "%+.4g"|format(dimension.rate_effect) }}{% endif %}</p>
+                    <p class="test-meta"><strong>{{ dimension.dimension }}</strong>{% if dimension.mix_story %} {{ _('· mostly a mix shift') }}{% elif dimension.driver %} {{ _('· driver: {segment}', segment=dimension.driver.segment) }}{% endif %}:
+                        {% for row in dimension.segments %}{{ row.segment }} {{ "%+.4g"|format(row.contribution) }}{% if row.share_of_change is not none %} {{ _('({value} of change)', value="%.0f%%"|format(row.share_of_change * 100)) }}{% endif %}{% if not loop.last %}; {% endif %}{% endfor %}
+                        {% if dimension.mix_effect is defined %} {{ _('· mix {value}, rate {value2}', value="%+.4g"|format(dimension.mix_effect), value2="%+.4g"|format(dimension.rate_effect)) }}{% endif %}</p>
                     {% endfor %}
                 </article>
                 {% endfor %}
@@ -591,29 +592,29 @@
 
         {% if dashboard_data.statistical_validation and dashboard_data.statistical_validation.inference_status == 'withheld' %}
         <section class="dashboard-section" aria-labelledby="statistics-heading">
-            <div class="section-heading"><div><span>08</span><h2 id="statistics-heading">Statistical inference withheld</h2></div></div>
+            <div class="section-heading"><div><span>08</span><h2 id="statistics-heading">{{ _('Statistical inference withheld') }}</h2></div></div>
             <div class="readiness-issue issue-warning" role="note">
-                <h3>Sampling-design review required</h3>
+                <h3>{{ _('Sampling-design review required') }}</h3>
                 <p>{{ dashboard_data.statistical_validation.summary }}</p>
                 <ul>{% for note in dashboard_data.statistical_validation.methodology_notes %}<li>{{ note }}</li>{% endfor %}</ul>
             </div>
         </section>
         {% elif dashboard_data.statistical_validation and dashboard_data.statistical_validation.tests %}
         <section class="dashboard-section" aria-labelledby="statistics-heading">
-            <div class="section-heading"><div><span>08</span><h2 id="statistics-heading">Statistical validation</h2></div><p>{{ dashboard_data.statistical_validation.summary }}</p></div>
-            <div class="method-note">{{ dashboard_data.statistical_validation.correction }} · confidence intervals and effect sizes are reported with p-values. These tests assume independent observations; the sampling design has not been verified automatically.</div>
+            <div class="section-heading"><div><span>08</span><h2 id="statistics-heading">{{ _('Statistical validation') }}</h2></div><p>{{ dashboard_data.statistical_validation.summary }}</p></div>
+            <div class="method-note">{{ _('{correction} · confidence intervals and effect sizes are reported with p-values. These tests assume independent observations; the sampling design has not been verified automatically.', correction=dashboard_data.statistical_validation.correction) }}</div>
             <div class="validation-list">
                 {% for test in dashboard_data.statistical_validation.tests %}
                 <article class="validation-card {% if test.significant %}is-significant{% endif %}">
-                    <div class="card-heading"><h3>{{ test.title }}</h3><span>{% if test.significant %}FDR significant{% else %}Inconclusive{% endif %}</span></div>
+                    <div class="card-heading"><h3>{{ test.title }}</h3><span>{% if test.significant %}{{ _('FDR significant') }}{% else %}{{ _('Inconclusive') }}{% endif %}</span></div>
                     <p class="finding-statement">{{ test.interpretation }}</p>
                     <div class="stat-grid">
-                        <div><small>Adjusted p-value</small><strong>{{ "%.4g"|format(test.adjusted_p_value) }}</strong></div>
-                        <div><small>Effect size</small><strong>{{ test.effect_size.name }} = {{ "%.3f"|format(test.effect_size.value) }} <em>{{ test.effect_size.magnitude }}</em></strong></div>
-                        <div><small>95% confidence interval</small><strong>[{{ "%.3f"|format(test.confidence_interval.lower) }}, {{ "%.3f"|format(test.confidence_interval.upper) }}]</strong></div>
+                        <div><small>{{ _('Adjusted p-value') }}</small><strong>{{ "%.4g"|format(test.adjusted_p_value) }}</strong></div>
+                        <div><small>{{ _('Effect size') }}</small><strong>{{ test.effect_size.name }} = {{ "%.3f"|format(test.effect_size.value) }} <em>{{ test.effect_size.magnitude }}</em></strong></div>
+                        <div><small>{{ _('95% confidence interval') }}</small><strong>[{{ "%.3f"|format(test.confidence_interval.lower) }}, {{ "%.3f"|format(test.confidence_interval.upper) }}]</strong></div>
                     </div>
-                    <p class="test-meta">{{ test.method }} · n={{ test.sample_size }} · raw p={{ "%.4g"|format(test.raw_p_value) }}</p>
-                    {% if test.limitations %}<p class="limitation"><strong>Limitation</strong>{{ test.limitations[0] }}</p>{% endif %}
+                    <p class="test-meta">{{ _('{method} · n={sample_size} · raw p={value}', method=test.method, sample_size=test.sample_size, value="%.4g"|format(test.raw_p_value)) }}</p>
+                    {% if test.limitations %}<p class="limitation"><strong>{{ _('Limitation') }}</strong>{{ test.limitations[0] }}</p>{% endif %}
                 </article>
                 {% endfor %}
             </div>
@@ -622,71 +623,71 @@
 
         {% if dashboard_data.pattern_analysis and dashboard_data.pattern_analysis.status == 'ok' %}
         <section class="dashboard-section" aria-labelledby="patterns-heading">
-            <div class="section-heading"><div><span>09</span><h2 id="patterns-heading">Anomalies and segments</h2></div><p>{{ dashboard_data.pattern_analysis.anomaly_detection.summary }}</p></div>
+            <div class="section-heading"><div><span>09</span><h2 id="patterns-heading">{{ _('Anomalies and segments') }}</h2></div><p>{{ dashboard_data.pattern_analysis.anomaly_detection.summary }}</p></div>
             {% if dashboard_data.pattern_analysis.anomaly_detection.top_anomalies %}
             <div class="table-card"><div class="table-scroll"><table>
-                <thead><tr><th>Row</th><th>Anomaly score</th><th>Leading reason</th></tr></thead>
-                <tbody>{% for anomaly in dashboard_data.pattern_analysis.anomaly_detection.top_anomalies %}<tr><td>{{ anomaly.row_index }}</td><td><span class="score">{{ "%.3f"|format(anomaly.anomaly_score) }}</span></td><td>{% set reason = anomaly.reasons[0] %}{{ reason.feature }}={{ "%.3f"|format(reason.value) }}; median={{ "%.3f"|format(reason.median) }}; robust deviation={{ "%+.2f"|format(reason.robust_deviation) }}</td></tr>{% endfor %}</tbody>
+                <thead><tr><th>{{ _('Row') }}</th><th>{{ _('Anomaly score') }}</th><th>{{ _('Leading reason') }}</th></tr></thead>
+                <tbody>{% for anomaly in dashboard_data.pattern_analysis.anomaly_detection.top_anomalies %}<tr><td>{{ anomaly.row_index }}</td><td><span class="score">{{ "%.3f"|format(anomaly.anomaly_score) }}</span></td><td>{% set reason = anomaly.reasons[0] %}{{ _('{feature}={value}; median={value2}; robust deviation={value3}', feature=reason.feature, value="%.3f"|format(reason.value), value2="%.3f"|format(reason.median), value3="%+.2f"|format(reason.robust_deviation)) }}</td></tr>{% endfor %}</tbody>
             </table></div></div>
             {% endif %}
 
             {% if dashboard_data.pattern_analysis.segmentation.status == 'ok' %}
-            <div class="subsection-copy"><h3>Exploratory segmentation</h3><p>{{ dashboard_data.pattern_analysis.segmentation.summary }} Review candidates were excluded while fitting centroids.</p></div>
+            <div class="subsection-copy"><h3>{{ _('Exploratory segmentation') }}</h3><p>{{ _('{summary} Review candidates were excluded while fitting centroids.', summary=dashboard_data.pattern_analysis.segmentation.summary) }}</p></div>
             <div class="segment-grid">
                 {% for segment in dashboard_data.pattern_analysis.segmentation.segments %}
-                <article class="segment-card"><div class="card-heading"><h3>Segment {{ segment.segment }}</h3><span>{{ "%.1f%%"|format(segment.share * 100) }}</span></div><p>{{ segment.size }} rows</p><ul>{% for feature in segment.distinguishing_features %}<li><strong>{{ feature.feature }}</strong><span>mean {{ "%.3f"|format(feature.segment_mean) }} · robust difference {{ "%+.2f"|format(feature.robust_difference) }}</span></li>{% endfor %}</ul></article>
+                <article class="segment-card"><div class="card-heading"><h3>{{ _('Segment {segment}', segment=segment.segment) }}</h3><span>{{ "%.1f%%"|format(segment.share * 100) }}</span></div><p>{{ _('{size} rows', size=segment.size) }}</p><ul>{% for feature in segment.distinguishing_features %}<li><strong>{{ feature.feature }}</strong><span>{{ _('mean {value} · robust difference {value2}', value="%.3f"|format(feature.segment_mean), value2="%+.2f"|format(feature.robust_difference)) }}</span></li>{% endfor %}</ul></article>
                 {% endfor %}
             </div>
             {% else %}
-            <div class="subsection-copy"><h3>Segmentation evidence</h3><p>{{ dashboard_data.pattern_analysis.segmentation.summary }}</p></div>
+            <div class="subsection-copy"><h3>{{ _('Segmentation evidence') }}</h3><p>{{ dashboard_data.pattern_analysis.segmentation.summary }}</p></div>
             {% endif %}
-            <p class="guardrail">Review candidates with domain experts. Do not automatically delete anomalies or operationalize segments.</p>
+            <p class="guardrail">{{ _('Review candidates with domain experts. Do not automatically delete anomalies or operationalize segments.') }}</p>
         </section>
         {% endif %}
 
         {% if dashboard_data.charts %}
         <section class="dashboard-section" aria-labelledby="charts-heading">
-            <div class="section-heading"><div><span>10</span><h2 id="charts-heading">Visual diagnostics</h2></div><p>Charts support exploration; the evidence panels carry the conclusions.</p></div>
-            <div class="chart-grid">{% for chart in dashboard_data.charts %}<article class="chart-card chart-card--{{ chart.type }}"><header class="chart-card-heading"><div><span>{{ chart.kind }}</span><h3>{{ chart.title }}</h3></div><small>Hover to inspect</small></header><div class="chart-container">{{ chart.html | safe }}</div></article>{% endfor %}</div>
+            <div class="section-heading"><div><span>10</span><h2 id="charts-heading">{{ _('Visual diagnostics') }}</h2></div><p>{{ _('Charts support exploration; the evidence panels carry the conclusions.') }}</p></div>
+            <div class="chart-grid">{% for chart in dashboard_data.charts %}<article class="chart-card chart-card--{{ chart.type }}"><header class="chart-card-heading"><div><span>{{ chart.kind }}</span><h3>{{ chart.title }}</h3></div><small>{{ _('Hover to inspect') }}</small></header><div class="chart-container">{{ chart.html | safe }}</div></article>{% endfor %}</div>
         </section>
         {% endif %}
 
         {% if dashboard_data.tables %}
         <section class="dashboard-section" aria-labelledby="tables-heading">
-            <div class="section-heading"><div><span>11</span><h2 id="tables-heading">Data audit</h2></div><p>Source preview and descriptive statistics for manual verification.</p></div>
+            <div class="section-heading"><div><span>11</span><h2 id="tables-heading">{{ _('Data audit') }}</h2></div><p>{{ _('Source preview and descriptive statistics for manual verification.') }}</p></div>
             <div class="data-table-stack">{% for table in dashboard_data.tables %}<article class="table-card"><h3>{{ table.title }}</h3><div class="table-scroll"><table><thead><tr>{% for header in table.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead><tbody>{% for row in table.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></article>{% endfor %}</div>
         </section>
         {% endif %}
 
         {% if dashboard_data.ai_summary %}
         <section class="dashboard-section" aria-labelledby="summary-heading">
-            <div class="section-heading"><div><span>12</span><h2 id="summary-heading">Analysis summary</h2></div><p>Generated from the dashboard specification and calculated dataset coverage.</p></div>
+            <div class="section-heading"><div><span>12</span><h2 id="summary-heading">{{ _('Analysis summary') }}</h2></div><p>{{ _('Generated from the dashboard specification and calculated dataset coverage.') }}</p></div>
             <div class="summary-card">{{ dashboard_data.ai_summary }}</div>
         </section>
         {% endif %}
 
         {% if audit_manifest %}
         <section class="dashboard-section" aria-labelledby="audit-heading">
-            <div class="section-heading"><div><span>13</span><h2 id="audit-heading">Reproducibility record</h2></div><p>Versioned metadata and fingerprints; no source row values are included.</p></div>
+            <div class="section-heading"><div><span>13</span><h2 id="audit-heading">{{ _('Reproducibility record') }}</h2></div><p>{{ _('Versioned metadata and fingerprints; no source row values are included.') }}</p></div>
             <div class="audit-grid">
-                <article><small>Analysis contract</small><strong>{{ audit_manifest.analysis_contract }}</strong></article>
-                <article><small>Engine version</small><strong>{{ audit_manifest.engine_version }}</strong></article>
-                <article><small>Rows analyzed</small><strong>{{ audit_manifest.dataset.analyzed_rows }}{% if audit_manifest.dataset.truncated %} of {{ audit_manifest.dataset.source_rows }}{% endif %}</strong></article>
-                <article><small>Generated</small><strong>{{ audit_manifest.generated_at }}</strong></article>
+                <article><small>{{ _('Analysis contract') }}</small><strong>{{ audit_manifest.analysis_contract }}</strong></article>
+                <article><small>{{ _('Engine version') }}</small><strong>{{ audit_manifest.engine_version }}</strong></article>
+                <article><small>{{ _('Rows analyzed') }}</small><strong>{{ audit_manifest.dataset.analyzed_rows }}{% if audit_manifest.dataset.truncated %} {{ _('of {source_rows}', source_rows=audit_manifest.dataset.source_rows) }}{% endif %}</strong></article>
+                <article><small>{{ _('Generated') }}</small><strong>{{ audit_manifest.generated_at }}</strong></article>
             </div>
             <div class="audit-fingerprints">
-                <div><span>Dataset SHA-256</span><code>{{ audit_manifest.dataset.content_sha256 }}</code></div>
-                <div><span>Schema SHA-256</span><code>{{ audit_manifest.dataset.schema_sha256 }}</code></div>
-                <div><span>Specification SHA-256</span><code>{{ audit_manifest.specification.sha256 }}</code></div>
+                <div><span>{{ _('Dataset SHA-256') }}</span><code>{{ audit_manifest.dataset.content_sha256 }}</code></div>
+                <div><span>{{ _('Schema SHA-256') }}</span><code>{{ audit_manifest.dataset.schema_sha256 }}</code></div>
+                <div><span>{{ _('Specification SHA-256') }}</span><code>{{ audit_manifest.specification.sha256 }}</code></div>
             </div>
         </section>
         {% endif %}
 
         {% if not export_mode %}
-        <details class="specification-panel"><summary>Inspect dashboard specification</summary><div class="spec-grid"><div><h3>Metrics · {{ viz_spec.metrics | length }}</h3><ul>{% for metric in viz_spec.metrics %}<li>{{ metric.title }} <code>{{ metric.expr }}</code></li>{% endfor %}</ul></div><div><h3>Charts · {{ viz_spec.charts | length }}</h3><ul>{% for chart in viz_spec.charts %}<li>{{ chart.type }} · {{ chart.x }}{% if chart.y %} → {{ chart.y }}{% endif %}</li>{% endfor %}</ul></div></div></details>
+        <details class="specification-panel"><summary>{{ _('Inspect dashboard specification') }}</summary><div class="spec-grid"><div><h3>{{ _('Metrics · {metrics}', metrics=viz_spec.metrics | length) }}</h3><ul>{% for metric in viz_spec.metrics %}<li>{{ metric.title }} <code>{{ metric.expr }}</code></li>{% endfor %}</ul></div><div><h3>{{ _('Charts · {charts}', charts=viz_spec.charts | length) }}</h3><ul>{% for chart in viz_spec.charts %}<li>{{ chart.type }} · {{ chart.x }}{% if chart.y %} → {{ chart.y }}{% endif %}</li>{% endfor %}</ul></div></div></details>
         {% endif %}
     </main>
 
-    <footer class="dashboard-footer"><span>Data Prism</span><p>Decision support for tabular data. Observational findings are not causal claims.</p></footer>
+    <footer class="dashboard-footer"><span>{{ _('Data Prism') }}</span><p>{{ _('Decision support for tabular data. Observational findings are not causal claims.') }}</p></footer>
 </body>
 </html>

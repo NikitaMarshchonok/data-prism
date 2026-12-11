@@ -7,6 +7,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 from flask import Flask, render_template
+from vibedash.i18n import install as install_i18n
 
 from src.change_effect import (
     as_times,
@@ -236,6 +237,7 @@ class IntegrationTests(unittest.TestCase):
         cls.case = case
         cls.dashboard = generate_dashboard_data(case.frame, spec, prompt=case.prompt)
         cls.app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+        install_i18n(cls.app)
         for endpoint in ["analysis_history", "decision_cases", "export", "audit_report", "index"]:
             cls.app.add_url_rule("/" + endpoint, endpoint="vibedash." + endpoint, view_func=lambda: "")
 
