@@ -23,6 +23,7 @@ runtime-state/
 ├── privacy/pseudonym.key         # Key of the codes that replace personal data: a secret
 ├── audit/audit-log.jsonl         # Hash-chained audit log
 ├── billing/billing.sqlite3       # Plans, applied payment webhooks, monthly usage
+├── analytics/product.sqlite3     # Product funnel steps and experiment exposures (pseudonymous, 90 days)
 └── reports/                      # Reports, when present
 ```
 

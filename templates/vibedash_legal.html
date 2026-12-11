@@ -27,6 +27,29 @@
             <h2>{{ heading }}</h2>
             {% for paragraph in paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
             {% endfor %}
+            {% if analytics_controls %}{% set analytics = product_analytics_status() %}
+            <section class="analytics-controls" id="product-analytics" aria-labelledby="analytics-title">
+                <h2 id="analytics-title">Product analytics in this browser</h2>
+                {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash flash-{{ category }}" role="status">{{ message }}</p>{% endfor %}{% endwith %}
+                {% if not analytics.enabled %}
+                <p>This server does not record product analytics.</p>
+                {% elif analytics.opted_out %}
+                <p>Off: you turned it off for this browser.</p>
+                <form method="post" action="{{ url_for('vibedash.analytics_opt_in') }}">
+                    <input type="hidden" name="csrf_token" value="{{ analytics.csrf_token }}">
+                    <button class="button button-secondary" type="submit">Turn it back on</button>
+                </form>
+                {% elif analytics.global_privacy_control or analytics.do_not_track %}
+                <p>Off: your browser asks sites not to track it (Global Privacy Control or Do Not Track), and we follow that.</p>
+                {% else %}
+                <p>On. Turning it off deletes what was counted for this browser and stops counting it.</p>
+                <form method="post" action="{{ url_for('vibedash.analytics_opt_out') }}">
+                    <input type="hidden" name="csrf_token" value="{{ analytics.csrf_token }}">
+                    <button class="button button-secondary" type="submit">Turn off product analytics</button>
+                </form>
+                {% endif %}
+            </section>
+            {% endif %}
         </article>
     </main>
 </body>

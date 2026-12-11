@@ -124,6 +124,7 @@ h1 em { color: var(--accent); font-style: normal; }
 
 .hero-actions { display: flex; align-items: center; gap: 12px; margin: 34px 0 24px; }
 .hero-actions form { position: relative; margin: 0; }
+.hero-actions.demo-first form { order: -1; }
 .button {
     min-height: 48px;
     display: inline-flex;

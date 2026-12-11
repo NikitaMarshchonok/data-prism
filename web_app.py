@@ -50,6 +50,7 @@ from src.runtime_storage import evaluate_runtime_storage_contract
 from src.core import audit_log
 from src.core import privacy as data_privacy
 from vibedash.billing import BillingSettings
+from vibedash.product_tracking import settings_from_environment as product_analytics_settings
 from markupsafe import Markup
 import markdown as md
 
@@ -70,6 +71,7 @@ def resolve_runtime_paths(base_dir, state_dir=None):
             'privacy': str(state_path / 'privacy'),
             'audit_log': str(state_path / 'audit' / 'audit-log.jsonl'),
             'billing_store': str(state_path / 'billing' / 'billing.sqlite3'),
+            'product_analytics': str(state_path / 'analytics' / 'product.sqlite3'),
         }
     return {
         'state': str(base_path),
@@ -82,6 +84,7 @@ def resolve_runtime_paths(base_dir, state_dir=None):
         'privacy': str(base_path / 'data' / 'privacy'),
         'audit_log': str(base_path / 'data' / 'audit' / 'audit-log.jsonl'),
         'billing_store': str(base_path / 'data' / 'billing' / 'billing.sqlite3'),
+        'product_analytics': str(base_path / 'data' / 'analytics' / 'product.sqlite3'),
     }
 
 
@@ -100,6 +103,7 @@ ACCOUNT_STORE_PATH = runtime_paths['account_store']
 PRIVACY_DIR = runtime_paths['privacy']
 AUDIT_LOG_PATH = runtime_paths['audit_log']
 BILLING_STORE_PATH = runtime_paths['billing_store']
+PRODUCT_ANALYTICS_PATH = runtime_paths['product_analytics']
 IMAGE_FOLDER = 'images'
 
 # ✅ Создаём папки, если их нет
@@ -227,6 +231,9 @@ audit_log.configure(AUDIT_LOG_PATH, required=app.config['DATA_PRISM_AUDIT_REQUIR
 # Paid plans (Lemon Squeezy). Without these settings nothing is limited; half-set settings stop start-up.
 app.config['DATA_PRISM_BILLING'] = BillingSettings.from_environment()
 app.config['DATA_PRISM_BILLING_STORE_PATH'] = BILLING_STORE_PATH
+# Product analytics (steps of the funnel under a pseudonym, no data values); off with DATA_PRISM_PRODUCT_ANALYTICS=off.
+app.config['DATA_PRISM_PRODUCT_ANALYTICS'] = product_analytics_settings()
+app.config['DATA_PRISM_PRODUCT_ANALYTICS_PATH'] = PRODUCT_ANALYTICS_PATH
 app.config['DATA_PRISM_OPERATOR_NAME'] = os.getenv('DATA_PRISM_OPERATOR_NAME', '').strip()
 app.config['DATA_PRISM_CONTACT_EMAIL'] = os.getenv('DATA_PRISM_CONTACT_EMAIL', '').strip()
 app.config['MAX_CONTENT_LENGTH'] = (
@@ -413,6 +420,10 @@ def readinesscheck():
                           'required': bool(app.config.get('DATA_PRISM_AUDIT_REQUIRED'))},
         },
         'operations': {'alerts': operations.alerter.settings.channels or 'off'},
+        'product_analytics': {
+            'recording': 'on' if app.config['DATA_PRISM_PRODUCT_ANALYTICS'].get('enabled') else 'off',
+            'experiments': list(app.config['DATA_PRISM_PRODUCT_ANALYTICS'].get('experiments') or ()),
+        },
         'version': app.config['SERVICE_VERSION'],
     }), 200 if not issues else 503
 

@@ -34,6 +34,8 @@ services:
       DATA_PRISM_OFFLINE_ASSETS: "true"
       DATA_PRISM_AUDIT_REQUIRED: "true"
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      # Counting this server's own use stays on this server; off unless the operator wants it.
+      DATA_PRISM_PRODUCT_ANALYTICS: ${DATA_PRISM_PRODUCT_ANALYTICS:-off}
       USE_OLLAMA: ${USE_OLLAMA:-false}
       OLLAMA_URL: http://ollama:11434
       VIBEDASH_RETENTION_HOURS: ${VIBEDASH_RETENTION_HOURS:-24}

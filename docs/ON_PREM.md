@@ -14,6 +14,7 @@ Docker volume.
 | Chart library and fonts from CDNs | `DATA_PRISM_OFFLINE_ASSETS=true`: the chart library is served by the app from the installed `plotly` package; system fonts are used |
 | PDF reports | Rendered in the container; WeasyPrint refuses every external fetch |
 | Raw personal data at rest | Masked when read; the stored upload is replaced by the masked table |
+| Product analytics | Off by default (`DATA_PRISM_PRODUCT_ANALYTICS=off`); when on, it is a local database on the volume, nothing is sent out |
 
 The application makes no other outbound calls. To make that a guarantee
 and not a promise, block egress for the container at the host firewall:
