@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from src.change_effect import as_times
 from src.column_semantics import columns_for_role, profile_dataframe_columns
 from src.semantic_contract import ALLOWED_UNITS, infer_column_unit
 from src.statistical_primitives import benjamini_hochberg
@@ -56,9 +57,11 @@ MAX_EMPTY_PERIOD_SHARE = 0.10
 MONTH_GRAIN_MIN_DAYS = 730
 WEEK_GRAIN_MIN_DAYS = 112
 SUMMED_UNITS = frozenset({"count", "currency"})
-GRAINS = ("day", "week", "month")
-PERIODS_PER_YEAR = {"day": 365.25, "week": 52.1775, "month": 12.0}
-_PANDAS_FREQUENCY = {"day": "D", "week": "W-SUN", "month": "M"}
+# Quarters and years take over when a long history has more than MAX_PERIODS months (two centuries
+# of monthly sunspot counts) or when the data itself is quarterly or yearly.
+GRAINS = ("day", "week", "month", "quarter", "year")
+PERIODS_PER_YEAR = {"day": 365.25, "week": 52.1775, "month": 12.0, "quarter": 4.0, "year": 1.0}
+_PANDAS_FREQUENCY = {"day": "D", "week": "W-SUN", "month": "M", "quarter": "Q-DEC", "year": "Y-DEC"}
 
 
 @dataclass
@@ -73,6 +76,8 @@ class PreparedSeries:
     excluded_edge_periods: list[str] = field(default_factory=list)
     empty_periods: list[str] = field(default_factory=list)
     calendar_adjusted: bool = False
+    #: Grain units per period: 5 for values recorded every fifth year (1952, 1957, ...).
+    step: int = 1
 
     @property
     def period_count(self) -> int:
@@ -117,9 +122,7 @@ def prepare_series(
     """
     if grain is not None and grain not in GRAINS:
         raise ValueError(f"Unknown grain: {grain}")
-    times = pd.to_datetime(timestamps, errors="coerce")
-    if getattr(times.dt, "tz", None) is not None:
-        times = times.dt.tz_convert("UTC").dt.tz_localize(None)
+    times = as_times(timestamps)  # whole numbers 1800-2100 are years, not nanoseconds
     numeric = pd.to_numeric(values, errors="coerce")
     frame = pd.DataFrame({"time": times, "value": numeric})
     frame = frame[frame["time"].notna()]
@@ -138,13 +141,20 @@ def prepare_series(
         grouped = frame["value"].groupby(periods)
         aggregated = grouped.sum() if aggregation == "sum" else grouped.mean()
         full_index = pd.period_range(periods.min(), periods.max(), freq=_PANDAS_FREQUENCY[grain])
+        step = _regular_step(aggregated.index) if grain == "year" else 1
+        if step > 1:
+            full_index = full_index[::step]
         series = aggregated.reindex(full_index)
 
         excluded: list[str] = []
         # Edge periods are complete only when observations reach their
         # boundary day.  Interior periods are bounded by observed data on
-        # both sides, so only the edges can be partially observed.
-        if grain != "day" and len(series) >= 2:
+        # both sides, so only the edges can be partially observed.  A table
+        # of yearly figures (every date is 1 January, usually a bare year)
+        # reports whole years, so its last year is kept; a monthly export can
+        # still end in a month that is not over, so months keep the rule.
+        native = grain == "year" and bool((frame["time"].dt.normalize() == periods.dt.start_time).all())
+        if grain != "day" and len(series) >= 2 and not native:
             start, _ = _period_bounds(series.index[0])
             if first_day > start:
                 excluded.append(str(series.index[0]))
@@ -188,8 +198,18 @@ def prepare_series(
             excluded_edge_periods=excluded,
             empty_periods=empty,
             calendar_adjusted=calendar_adjusted,
+            step=step,
         )
     raise TemporalSeriesError(*last_reason)
+
+
+def _regular_step(index: pd.Index) -> int:
+    """Years between observations when they are evenly spaced by more than one (every 5th year), else 1."""
+    years = np.array(sorted({period.year for period in index}))
+    if years.size < 3:
+        return 1
+    gaps = np.diff(years)
+    return int(gaps[0]) if gaps[0] > 1 and bool((gaps == gaps[0]).all()) else 1
 
 
 # --------------------------------------------------------------------------
@@ -467,6 +487,8 @@ class TemporalAnalysisEngine:
         seasonality = None
         if prepared.grain == "month":
             seasonality = seasonality_test(values, starts, cycle="month")
+        elif prepared.grain in {"quarter", "year"}:
+            seasonality = None  # no month or weekday cycle can be read from quarters or years
         else:
             # A weekly pattern lives in daily values even when the trend is
             # read at weekly grain, so the daily grid is built separately.
@@ -505,7 +527,7 @@ class TemporalAnalysisEngine:
 
     def _series_result(self, prepared: PreparedSeries, unit: str, trend: Mapping[str, Any]) -> dict[str, Any]:
         level = trend["median_level"]
-        per_year = trend["slope_per_period"] * PERIODS_PER_YEAR[prepared.grain]
+        per_year = trend["slope_per_period"] * PERIODS_PER_YEAR[prepared.grain] / prepared.step
         lower, upper = trend["slope_ci"]
         span = trend["n"] - 1
         fitted_start = trend["intercept"]
@@ -528,6 +550,7 @@ class TemporalAnalysisEngine:
             "unit": unit,
             "aggregation": prepared.aggregation,
             "grain": prepared.grain,
+            "period_step": prepared.step,
             "calendar_adjusted": prepared.calendar_adjusted,
             "period_count": prepared.period_count,
             "first_period": prepared.period_starts[0].date().isoformat(),

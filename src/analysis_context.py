@@ -14,8 +14,10 @@ def column_aliases(column: str) -> set[str]:
 
 
 def prompt_contains_alias(prompt: str, alias: str) -> bool:
+    """The column name as a word of the question; an English plural counts ("smokers", "fares")."""
+    plural = "(?:s|es)?" if re.fullmatch(r"[a-z]{3,}", alias) else ""
     return bool(re.search(
-        rf"(?<![a-z0-9а-яё]){re.escape(alias)}(?![a-z0-9а-яё])",
+        rf"(?<![a-z0-9а-яё]){re.escape(alias)}{plural}(?![a-z0-9а-яё])",
         prompt, flags=re.IGNORECASE,
     ))
 

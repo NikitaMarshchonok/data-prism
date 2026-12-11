@@ -216,8 +216,19 @@ class StatisticalValidationEngine:
         # a large file above a large one that is merely "very" significant.
         # Magnitude classes are comparable across families; raw effect values
         # are not (r, g, omega squared, V), so they only break remaining ties.
+        # A test of exactly what the question names ("tip" between "smoker" groups, "is X related to Y")
+        # leads and is always shown, significant or not.
+        named_groups = set(self.analysis_context.get("group_columns") or [])
+        named_focus = set(self.analysis_context.get("focus_columns") or []) - named_groups
+        def named(item: StatisticalTestResult) -> bool:
+            columns = set(item.columns)
+            if named_groups and named_focus:
+                return bool(columns & named_groups and columns & named_focus)
+            return len(named_focus) >= 2 and len(columns & named_focus) >= 2  # "is X related to Y?"
+
         candidates.sort(
             key=lambda item: (
+                not named(item),
                 not is_relevant({"columns": item.columns}, self.analysis_context),
                 bool(item.structural_dependency),
                 not item.significant,
@@ -228,7 +239,8 @@ class StatisticalValidationEngine:
             )
         )
         significant_count = sum(bool(item.significant) for item in candidates)
-        displayed = _diversified(candidates, max_results)
+        asked = [item for item in candidates if named(item)][:max_results]
+        displayed = asked + _diversified([item for item in candidates if item not in asked], max_results - len(asked))
         summary = (
             f"Evaluated {len(candidates)} automatically generated hypotheses; "
             f"{significant_count} remained significant at FDR {self.alpha:.0%}."

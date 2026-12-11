@@ -15,6 +15,7 @@ outputs/
 *.forecast-ledger/
 reports/
 tmp/
+.cache/
 backups/
 runtime-state/
 runtime-restored*/

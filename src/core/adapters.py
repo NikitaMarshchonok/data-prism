@@ -210,6 +210,38 @@ def panel_forecast_findings(report: Mapping[str, Any]) -> List[Finding]:
 
 # --------------------------------------------------------- one-series forecast
 
+def series_interval_forecast_findings(report: Mapping[str, Any]) -> List[Finding]:
+    """One-series forecast with intervals (``vibedash.panel_forecast_task.run_series_forecast``) -> one finding."""
+    engine, task = "series_forecast", "forecast_series"
+    report = report if isinstance(report, Mapping) else {}
+    status = report.get("status")
+    if status != "ok":
+        reason = _PANEL_STATUS.get(str(status), "error")
+        return [unanswered(engine, task, reason, str(report.get("summary") or "The forecast could not be made."),
+                           source="series_forecast")]
+    method = str(report.get("method"))
+    methods = report.get("methods") or {}
+    chosen, naive = methods.get(method), report.get("naive_mase")
+    ratio = float(chosen) / float(naive) if chosen is not None and naive else None
+    headline = str(report.get("summary"))
+    if ratio is not None and method != "naive":
+        headline += (f" On the past windows its errors were {ratio:.0%} of those of repeating the last value.")
+    elif method == "naive":
+        headline += " Repeating the last value was the most accurate method: the series gives little to forecast from."
+    subject = (str(report["target"]),) if report.get("target") else ()
+    return [Finding(
+        engine=engine, task=task, status="answered", verdict="observed", evidence="weak", headline=headline,
+        kind="forecast", subject=subject,
+        effect=Effect.build(ratio, "ratio", f"{method} MASE / naive MASE over the past windows (below 1 is better)"),
+        baseline="naive", checks=tuple(_coverage_checks(report)),
+        limitations=("Intervals hold for about the stated share of values if the coming periods behave like the "
+                     "recent ones; a sudden change breaks them.",
+                     "Only past values of the measure are used: no calendar, holiday, price or promotion features."),
+        action="Plan with the interval, not the point, and compare with actuals as they arrive.",
+        source="series_forecast",
+    )]
+
+
 def series_forecast_findings(report: Mapping[str, Any]) -> List[Finding]:
     """Confirmed daily forecast report (``vibedash.forecast_tasks``) -> one finding."""
     engine, task = "daily_forecast", "forecast_series"

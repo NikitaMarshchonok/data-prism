@@ -34,9 +34,13 @@ _MEASURE_TERMS = _CURRENCY_TERMS | _PERCENT_TERMS | _ADDITIVE_TERMS | {
 }
 _TEMPORAL_TERMS = {
     "date", "datetime", "day", "month", "quarter", "time", "timestamp",
-    "week", "year",
+    "week", "year", "дата", "день", "месяц", "неделя", "квартал", "год", "время", "период",
 }
 _IDENTIFIER_TERMS = {"guid", "id", "identifier", "key", "uuid"}
+# Numbers that label things rather than measure them: postal and statistical codes, book and
+# product numbers.  "code" counts only as the last word ("Major_code", not "lines_of_code").
+_CODE_TERMS = {"zip", "zipcode", "postcode", "postal", "fips", "isbn", "isbn10", "isbn13", "ean", "upc", "sku",
+               "oktmo", "okato", "okved", "inn"}
 _CATEGORY_TERMS = {
     "category", "channel", "class", "cohort", "country", "group", "holiday",
     "mnth", "plan", "region", "season", "segment", "status", "type",
@@ -59,6 +63,9 @@ def is_temporal_name(column: Any) -> bool:
 
 
 _YEAR_RANGE = (1800, 2100)
+# Written dates ("1749-01", "1620-05-01") are unambiguous, so they may be older than a bare
+# number read as a year; pandas cannot hold dates before 1678.
+_DATE_YEAR_RANGE = (1678, 2100)
 _CLOCK_ONLY = re.compile(r"^\s*\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:[ap]\.?m\.?)?\s*$", re.IGNORECASE)
 
 
@@ -88,7 +95,36 @@ def _named_values_are_time(series: pd.Series, numeric_values: Optional[pd.Series
     if parsed.notna().mean() < 0.9:
         return False
     years = parsed.dropna().dt.year
-    return bool(years.between(*_YEAR_RANGE).all())
+    return bool(years.between(*_DATE_YEAR_RANGE).all())
+
+
+def is_code_name(column: Any) -> bool:
+    """Names of numeric codes: ``Postal Code``, ``fips``, ``isbn13``, ``Major_code``."""
+    terms = column_terms(column)
+    words = re.split(r"[^a-z0-9а-яё]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(column)).lower().strip())
+    words = [word for word in words if word]
+    return bool(terms & _CODE_TERMS) or bool(words and words[-1] == "code" and "of" not in words)
+
+
+def is_count_like(values: Optional[pd.Series], unique_count: int) -> bool:
+    """Whole numbers from zero that pile up at the low end: counts of events, not codes of groups.
+
+    Counts (incidents, goals, pregnancies, defects) have few distinct values, so the low-cardinality
+    rule would read them as categories; their right-skewed shape tells them apart from codes.
+    """
+    if values is None or values.empty or unique_count < 6:
+        return False
+    numbers = values.astype(float)
+    low, high = float(numbers.min()), float(numbers.max())
+    if low < 0 or high <= low:
+        return False
+    skew = numbers.skew()
+    if not np.isfinite(skew):
+        return False
+    # A thin upper tail (few rows in the top quarter of the range) marks Poisson-like counts even when
+    # their skew is mild (defects around 6 a shift); codes of groups spread over their whole range.
+    thin_tail = float((numbers > low + 0.75 * (high - low)).mean()) <= 0.10
+    return bool(skew >= 0.75 or (skew >= 0.2 and thin_tail))
 
 
 def is_identifier_name(column: Any) -> bool:
@@ -135,6 +171,7 @@ def profile_dataframe_columns(
             date_like = sample.str.match(
                 r"^\s*(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|"
                 r"\d{1,2}[-/]\d{1,2}[-/]\d{2,4})(?:[T\s].*)?\s*$"
+                r"|^\s*\d{4}-\d{2}\s*$"  # 1949-01: a month
             )
             if not sample.empty and date_like.mean() >= 0.9:
                 parsed = pd.to_datetime(sample, errors="coerce")
@@ -166,6 +203,8 @@ def profile_dataframe_columns(
             is_integer_like
             and unique_count > 1
             and non_missing_count > 0
+            # a short table where most values differ (20 months of passenger counts) holds a measure
+            and unique_count <= 0.5 * non_missing_count
             and (
                 unique_count <= 20
                 or (unique_count <= 50 and unique_count / non_missing_count <= 0.02)
@@ -181,13 +220,15 @@ def profile_dataframe_columns(
             role = "temporal"
         elif is_identifier_name(column):
             role = "identifier"
+        elif is_numeric and is_code_name(column):
+            role = "identifier" if unique_count > 50 else "category"
         elif is_numeric and terms & _MEASURE_TERMS:
             role = "measure"
         elif terms & _CATEGORY_TERMS:
             role = "category"
         elif is_sequential_identifier:
             role = "identifier"
-        elif is_numeric and low_cardinality_integer:
+        elif is_numeric and low_cardinality_integer and not is_count_like(numeric_values, unique_count):
             role = "category"
         elif is_numeric:
             role = "measure"
@@ -212,7 +253,46 @@ def profile_dataframe_columns(
             "unique_count": unique_count,
             "unique_ratio": unique_count / non_missing_count if non_missing_count else 0.0,
         }
+    _mark_category_codes(dataframe, profiles)
     return profiles
+
+
+def _agreement(pairs: pd.DataFrame, key: Any, value: Any) -> float:
+    """Share of rows whose ``value`` is the most common one for their ``key`` (1.0 = a strict mapping)."""
+    modal = pairs.groupby(key)[value].agg(lambda values: values.value_counts().index[0])
+    return float((pairs[value].to_numpy() == pairs[key].map(modal).to_numpy()).mean())
+
+
+def _mark_category_codes(dataframe: pd.DataFrame, profiles: ColumnProfiles) -> None:
+    """A whole-number column that matches a text column one to one is that column's code.
+
+    ``state_fp`` next to ``state``: averaging such numbers means nothing, so they become a category
+    (few values) or an identifier (many), not a measure.  Real exports have a few typos, so 98% of
+    rows agreeing both ways is enough.
+    """
+    # Only text columns whose values repeat: a name unique to every row (airline, college major) matches
+    # every column of distinct numbers one to one, codes and real measures alike.
+    texts = [column for column, profile in profiles.items()
+             if profile["role"] == "category" and not profile["is_numeric"] and profile["unique_count"] >= 3
+             and profile["unique_count"] <= 0.5 * profile["non_missing_count"]]
+    if not texts:
+        return
+    sample = dataframe.head(20_000)
+    for column, profile in profiles.items():
+        if profile["role"] != "measure" or not profile["is_integer_like"] or profile["unique_count"] < 3:
+            continue
+        if column_terms(column) & _MEASURE_TERMS:
+            continue
+        for text in texts:
+            if profiles[text]["unique_count"] != profile["unique_count"]:
+                continue
+            pairs = sample[[column, text]].dropna()
+            if pairs.empty:
+                continue
+            if _agreement(pairs, column, text) >= 0.98 and _agreement(pairs, text, column) >= 0.98:
+                profile["role"] = "identifier" if profile["unique_count"] > 50 else "category"
+                profile["code_of"] = str(text)
+                break
 
 
 def column_role(

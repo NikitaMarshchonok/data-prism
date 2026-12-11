@@ -483,6 +483,36 @@ def _panel_forecast_section(panel: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _series_forecast_section(series: Mapping[str, Any]) -> dict[str, Any]:
+    """Forecast of one series with its intervals, when the question asked for one."""
+    status = clean_text(series.get("status"), maximum=40)
+    if status != "ok":
+        return {"shown": bool(status), "summary": clean_text(series.get("summary")), "rows": [], "details": []}
+    dates = [clean_text(date, maximum=32) for date in _sequence(series.get("dates"))]
+    forecast = _mapping((list(_sequence(series.get("forecasts"))) or [{}])[0])
+
+    def value(key: str, index: int) -> Any:
+        values = _sequence(forecast.get(key))
+        return values[index] if index < len(values) else None
+
+    rows = [{"date": date, "point": _number_text(value("point", index)),
+             "range_80": f"{_number_text(value('lower_80', index))} to {_number_text(value('upper_80', index))}",
+             "range_95": f"{_number_text(value('lower_95', index))} to {_number_text(value('upper_95', index))}"}
+            for index, date in enumerate(dates[:60])]
+    check = _mapping(series.get("check"))
+    details = [
+        clean_text(f"Method: {series.get('method')}, the most accurate simple method. Mean scaled error (MASE) over "
+                   f"{series.get('windows')} overlapping past windows: "
+                   + ", ".join(f"{name} {_number_text(item)}" for name, item in _mapping(series.get("methods")).items()) + "."),
+        clean_text("Intervals: split conformal, from the chosen method's scaled errors on the past windows; the check "
+                   "calibrates only on windows that end before the last one; "
+                   + ", ".join(f"the {float(level):.0%} interval held {float(item):.0%} on the last window"
+                               for level, item in _mapping(check.get("coverage")).items()) + "."),
+    ]
+    return {"shown": True, "summary": clean_text(series.get("summary")), "rows": rows, "details": details,
+            "notes": _text_list(series.get("notes"), MAX_NOTES)}
+
+
 def _prediction_section(prediction: Mapping[str, Any]) -> dict[str, Any]:
     """Prediction per row (model ladder, validation, threshold), when the question asked for one."""
     status = clean_text(prediction.get("status"), maximum=40)
@@ -793,6 +823,7 @@ def build_audit_report_context(
         "ab_test": _ab_test_section(_mapping(dashboard.get("ab_test"))),
         "change_effect": _change_effect_section(_mapping(dashboard.get("change_effect"))),
         "panel_forecast": _panel_forecast_section(_mapping(dashboard.get("panel_forecast"))),
+        "series_forecast": _series_forecast_section(_mapping(dashboard.get("series_forecast"))),
         "prediction": _prediction_section(_mapping(dashboard.get("prediction"))),
         "temporal": _temporal_section(_mapping(dashboard.get("temporal_analysis"))),
         "drivers": _driver_section(_mapping(dashboard.get("driver_analysis"))),

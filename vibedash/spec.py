@@ -454,16 +454,20 @@ def _sanitize_generated_spec(
         if len(charts) >= MAX_AUTOMATIC_CHARTS:
             break
 
-    filters = [
-        filter_obj
-        for filter_obj in spec.filters
-        if filter_obj.field in known_columns
-        and filter_obj.field not in excluded
-        and (
-            filter_obj.where
-            or _is_useful_automatic_category(filter_obj.field, profiles)
-        )
-    ]
+    filters = []
+    filter_signatures = set()
+    for filter_obj in spec.filters:
+        if not (
+            filter_obj.field in known_columns
+            and filter_obj.field not in excluded
+            and (filter_obj.where or _is_useful_automatic_category(filter_obj.field, profiles))
+        ):
+            continue
+        # The question and the language model can propose the same filter; show it once.
+        signature = (filter_obj.field, filter_obj.where, tuple(filter_obj.values or ()))
+        if signature not in filter_signatures:
+            filters.append(filter_obj)
+            filter_signatures.add(signature)
 
     return spec.model_copy(
         update={"metrics": metrics, "charts": charts, "filters": filters}

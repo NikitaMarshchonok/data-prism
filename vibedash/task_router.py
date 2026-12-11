@@ -127,6 +127,12 @@ def _words(question: str) -> List[Tuple[int, str]]:
     return [(match.start(), match.group(0).lower()) for match in re.finditer(r"\w+", question)]
 
 
+def _same_stem(word: str, term: str) -> bool:
+    """'survive' and 'survived', 'churn' and 'churned': one word with a short ending added."""
+    shorter, longer = sorted((word, term), key=len)
+    return len(shorter) >= 5 and longer.startswith(shorter) and len(longer) - len(shorter) <= 2
+
+
 def _target_from_question(question: str, profile: Mapping[str, Any], after: int) -> Optional[str]:
     """The column the question asks to predict: a whole name beats a part of a name, then the first after the cue."""
     words = _words(question)
@@ -139,7 +145,7 @@ def _target_from_question(question: str, profile: Mapping[str, Any], after: int)
         for position, word in words:
             forms = {word, word[:-1] if word.endswith("s") else word, word[:-2] if word.endswith("es") else word}
             full = name in forms
-            if not (full or forms & terms):
+            if not (full or forms & terms or any(_same_stem(word, term) for term in terms)):
                 continue
             rank = (0 if full else 1, position if position >= after else 10_000 + position)
             if best is None or rank < best[0]:

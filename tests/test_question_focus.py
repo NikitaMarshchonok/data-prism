@@ -100,11 +100,11 @@ class ThroughTheProductTest(unittest.TestCase):
         self.assertEqual(result["runs"], 72)
         self.assertEqual(result["answered"], 72)
         self.assertEqual(result["off_question_without_a_note"], 0, result["failures"])
-        self.assertGreaterEqual(result["first_answer_about_named_measure"] / result["answered"], 0.8)
         self.assertGreater(result["first_answer_about_named_measure"], result["old_ranking_first_answer_about_named_measure"])
-        # the misses are counts read as categories, and the answer says so
-        self.assertTrue(all("read as a category" in failure["caution"] for failure in result["failures"]))
-        self.assertEqual({failure["case"] for failure in result["failures"]}, {"sport_matches", "factory_shifts"})
+        # Counts with few values (goals, defects) are read as measures, not categories, so every first
+        # answer is about the measure the question names.
+        self.assertEqual(result["first_answer_about_named_measure"], result["answered"], result["failures"])
+        self.assertEqual(result["failures"], [])
 
     def test_cases_cover_two_languages_and_six_fields(self):
         self.assertEqual(len({case.field for case in FOCUS_CASES}), 6)

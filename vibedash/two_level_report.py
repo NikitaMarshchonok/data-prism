@@ -416,6 +416,8 @@ def _anomalies(finding: Finding) -> Tuple[str, str]:
 
 def _forecast(finding: Finding) -> Tuple[str, str]:
     name, effect, verdict = _subject(finding, 0, "the measure"), finding.effect, finding.verdict
+    if verdict == "observed" and finding.task == "forecast_series":
+        return (f"Forecast of {name}, with a likely range.", "Plan with the range, not with the single number.")
     if verdict == "observed":
         return (f"Forecast of {name} for every series, with a likely range.",
                 "Plan with the range, not with the single number.")
@@ -620,13 +622,21 @@ def _names(columns: Sequence[str]) -> str:
     return quoted[0] if len(quoted) == 1 else ", ".join(quoted[:-1]) + " and " + quoted[-1]
 
 
-def _scope_note(asked: Sequence[str], answer: Sequence[Finding], numeric_groups: Sequence[str]) -> str:
+def _scope_note(asked: Sequence[str], answer: Sequence[Finding], numeric_groups: Sequence[str],
+                named_groups: Sequence[str] = ()) -> str:
     """Say so when the answer leaves out a column the question names, and why when we know."""
     if not asked or not answer:
         return ""
     missing = [column for column in asked if not any(column in finding.subject for finding in answer)]
+    groups = [column for column in named_groups if column not in asked
+              and not any(column in finding.subject for finding in answer)]
     if not missing:
-        return ""
+        if not groups:
+            return ""
+        one = len(groups) == 1
+        return (f"The question names {_names(groups)}, but no result here compares {'its' if one else 'their'} "
+                f"groups (a column with too many groups or too few rows per group is not compared); the answer "
+                f"below is about {_names(asked)} and other columns.")
     one = len(missing) == 1
     if len(missing) == len(asked):
         text = (f"The question asks about {_names(missing)}, but this check has no result about "
@@ -678,7 +688,8 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         if len(answer) < MAX_ANSWER and plain[index] not in {plain[i] for i in answer}:
             answer.append(index)
     scope_note = _scope_note(asked, answer and [findings[i] for i in answer],
-                             [str(column) for column in (context or {}).get("numeric_group_columns") or []])
+                             [str(column) for column in (context or {}).get("numeric_group_columns") or []],
+                             named_groups)
     readiness = [i for i in order if findings[i].task == "data_readiness"]
     data = next((i for i in readiness if findings[i].engine == "readiness"), readiness[0] if readiness else None)
     # Problems found by the field's own checks are shown, not only counted.

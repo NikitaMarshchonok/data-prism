@@ -207,6 +207,22 @@
     {% set next_section = next_section + 1 %}
     {% endif %}
 
+    {% if report.series_forecast.shown %}
+    <section>
+        <h2>{{ next_section }}. Forecast</h2>
+        <p class="lead"><strong>{{ report.series_forecast.summary }}</strong></p>
+        {% if report.series_forecast.rows %}
+        <p>The ranges hold for about that share of values if the coming periods behave like the recent ones; a sudden change breaks them.</p>
+        <table>
+            <thead><tr><th>Date</th><th>Forecast</th><th>80% range</th><th>95% range</th></tr></thead>
+            <tbody>{% for row in report.series_forecast.rows %}<tr><td>{{ row.date }}</td><td>{{ row.point }}</td><td>{{ row.range_80 }}</td><td>{{ row.range_95 }}</td></tr>{% endfor %}</tbody>
+        </table>
+        {{ technical(report.series_forecast.details + report.series_forecast.notes) }}
+        {% endif %}
+    </section>
+    {% set next_section = next_section + 1 %}
+    {% endif %}
+
     {% if report.prediction.shown %}
     <section>
         <h2>{{ next_section }}. Prediction per row</h2>
