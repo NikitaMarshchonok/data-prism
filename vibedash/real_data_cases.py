@@ -42,6 +42,9 @@ class Case:
     also: Optional[str] = None      # a second column the first answer must also be about ("price by cut")
     expect: Optional[str] = None    # words the headline must contain (for example "differs")
     variant: Optional[str] = None   # a messy export built from the dataset (see VARIANTS)
+    verdict: Optional[str] = None   # the verdict the first answer must carry (``holdout_cases``)
+    sign: Optional[int] = None      # the direction of a link (+1 / -1), checked on correlations
+    anywhere: bool = False          # the verdict may be on any answer card, not only the first
 
 
 DATASETS: Dict[str, Dataset] = {
@@ -203,10 +206,23 @@ def summarize_dashboard(dashboard: Mapping[str, Any]) -> Dict[str, Any]:
     route = dashboard.get("task_route") or {}
     report = dashboard.get("two_level_report") or {}
     produced = {task: (dashboard.get(key) or {}).get("target") for task, key in PRODUCED.items()}
+    findings = [item for item in ((dashboard.get("findings") or {}).get("findings") or []) if isinstance(item, Mapping)]
+
+    def effect(view: Mapping[str, Any]) -> Dict[str, Any]:
+        expert = view.get("expert") or {}
+        found = next((item for item in findings if item.get("source") == expert.get("source")
+                      and item.get("headline") == expert.get("headline")), None)
+        raw = (found or {}).get("effect") or {}
+        return {"estimate": raw.get("estimate"), "scale": raw.get("scale")}
+
+    answer = [item for item in report.get("answer") or [] if isinstance(item, Mapping)]
     return {
         "task": route.get("task"), "route_status": route.get("status"),
         "headline": str(report.get("headline") or ""), "caution": str(report.get("caution") or ""),
-        "answer_subjects": [list((item.get("expert") or {}).get("subject") or []) for item in report.get("answer") or []],
+        "answer_subjects": [list((item.get("expert") or {}).get("subject") or []) for item in answer],
+        "answer_verdicts": [item.get("verdict") for item in answer],
+        "answer_kinds": [(item.get("expert") or {}).get("kind") for item in answer],
+        "answer_effects": [effect(item) for item in answer],
         "produced": produced,
     }
 
@@ -225,6 +241,17 @@ def score(case: Case, summary: Mapping[str, Any]) -> str:
         about = about and case.column in first and case.also in first
     if case.expect:
         answered = answered and case.expect.lower() in headline.lower()
+    if routed and answered and about and case.verdict:
+        verdicts = list(summary.get("answer_verdicts") or [])
+        effects = list(summary.get("answer_effects") or [])
+        if case.anywhere:
+            hit = case.verdict in verdicts
+        else:
+            hit = bool(verdicts) and verdicts[0] == case.verdict
+            first_effect = effects[0] if effects else {}
+            if hit and case.sign and first_effect.get("scale") == "correlation" and first_effect.get("estimate"):
+                hit = (first_effect["estimate"] > 0) == (case.sign > 0)
+        return "correct" if hit else "wrong"
     if routed and answered and about:
         return "correct"
     if summary.get("caution") or summary.get("route_status") != "routed":
