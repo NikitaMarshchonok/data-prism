@@ -65,9 +65,9 @@ fares" was answered with clusters, and "tip between smokers" with tip and total 
 
 ## Known limits (not fixed)
 
-* **Heavy tails (exoplanets).** Orbital periods span seven orders of magnitude; the group test compares
-  means, so the large difference between discovery methods is called "no reliable difference". A rank
-  or log-scale test is needed. This is the one wrong answer.
+* ~~Heavy tails (exoplanets).~~ Fixed after the blind exam ([BLIND_EXAM.md](BLIND_EXAM.md)): heavy-tailed
+  positive measures are compared on the log scale. The development set is now 36 correct, 4 honest
+  misses, 0 wrong.
 * **Health spending, yearly data with 6 countries.** The latest-change drivers need at least 10 rows per
   window; the answer says "not enough data".
 * **Shampoo.** Months written as `1-01` (year 1, month 1) are not read as dates.

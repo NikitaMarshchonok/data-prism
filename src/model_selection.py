@@ -77,9 +77,12 @@ def choose_scheme(frame: pd.DataFrame, *, time_column: Optional[str] = None,
                         "the latest ones, as it will be used")
     if group_column is not None:
         repeats = frame[group_column].value_counts()
-        if int(repeats.max()) > 1:
+        if int(repeats.max()) > 1 and len(repeats) >= FOLDS:
             return "group", (f"'{group_column}' repeats ({len(repeats)} units, up to {int(repeats.max())} rows each): "
                              "all rows of a unit stay on one side of every split, so the score is for new units")
+        if int(repeats.max()) > 1:
+            return "random", (f"'{group_column}' has only {len(repeats)} units, too few to hold whole units out; "
+                              "rows are treated as independent records")
     return "random", "rows are treated as independent records"
 
 

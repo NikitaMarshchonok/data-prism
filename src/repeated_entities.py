@@ -159,6 +159,17 @@ def _panel_unit(
     }
 
 
+_FLAG_VALUES = frozenset({
+    "yes", "no", "y", "n", "true", "false", "t", "f", "0", "1", "0.0", "1.0", "да", "нет",
+})
+
+
+def _is_flag(series: pd.Series) -> bool:
+    """True when a column only says yes or no (Yes/No, True/False, 0/1)."""
+    values = {str(value).strip().lower() for value in series.dropna().unique()}
+    return len(values) == 2 and values <= _FLAG_VALUES
+
+
 def _candidate(
     dataframe: pd.DataFrame,
     column: Any,
@@ -185,7 +196,8 @@ def _candidate(
         reason = "requested"
     elif role == "identifier":
         reason = "identifier"
-    elif named and (role == "category" or (numeric and _integer_like(series))):
+    elif named and not _is_flag(series) and (role == "category" or (numeric and _integer_like(series))):
+        # A yes/no column ("student": Yes/No) says whether a row is one, not which one it is.
         reason = "named"
     elif role == "category" and not numeric and entity_count > MAX_SEGMENT_LEVELS:
         reason = "repeated_labels"

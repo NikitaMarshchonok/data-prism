@@ -54,6 +54,13 @@ MAX_NUMERIC_COLUMNS = 8
 MAX_CATEGORICAL_COLUMNS = 5
 MAX_GROUP_LEVELS = 12
 MAX_REPORTED_PAIRS = 6
+# A positive measure whose raw skew is above HEAVY_TAIL_SKEW while its logarithm is nearly symmetric
+# (orbital periods, incomes, file sizes) is compared on the log scale: a few huge values would otherwise
+# swamp the means and hide a difference in typical values.
+HEAVY_TAIL_SKEW = 2.0
+LOG_SYMMETRIC_SKEW = 1.0
+# ... and only when the logs of each group spread about equally (largest / smallest SD at most this).
+LOG_SPREAD_RATIO = 1.5
 # Rows that repeat an entity are tested with entity-clustered (CR2) methods.
 # In simulations (skewed values, unequal entity sizes and group splits) the
 # clustered tests kept false alarms at or below 5% from 6 entities and 3 per
@@ -453,6 +460,29 @@ class StatisticalValidationEngine:
                 )
         return results
 
+    @staticmethod
+    def _log_scale(arrays: List[Any]) -> bool:
+        """Whether to compare groups on the log scale (see ``HEAVY_TAIL_SKEW``)."""
+        values = np.concatenate([np.asarray(item, dtype=float) for item in arrays]) if arrays else np.array([])
+        if len(values) < 3 * MIN_GROUP_SAMPLE or not np.all(np.isfinite(values)) or np.any(values <= 0):
+            return False
+        logged = np.log(values)
+        if float(np.std(values)) == 0.0 or float(np.std(logged)) == 0.0:
+            return False
+        raw_skew = float(pd.Series(values).skew())
+        log_skew = float(pd.Series(logged).skew())
+        if not (raw_skew > HEAVY_TAIL_SKEW and abs(log_skew) < LOG_SYMMETRIC_SKEW):
+            return False
+        # With the same spread of logs, equal typical values mean equal means, so the log test answers the
+        # question about means. With uneven spread they part ways (log-normal mean = exp(mu + sigma^2 / 2)).
+        spreads = [float(np.std(np.log(np.asarray(item, dtype=float)), ddof=1)) for item in arrays if len(item) > 1]
+        return len(spreads) == len(arrays) and min(spreads) > 0 and max(spreads) / min(spreads) <= LOG_SPREAD_RATIO
+
+    _LOG_LIMITATION = (
+        "The measure is heavy-tailed (a few values are many times larger than the rest), so groups are compared "
+        "on the log scale: the test is about typical (geometric mean) values, and differences are log ratios."
+    )
+
     def _group_candidates(self) -> List[StatisticalTestResult]:
         numeric_columns = self._numeric_columns()[:MAX_NUMERIC_COLUMNS]
         categorical_columns = self._categorical_columns()[:MAX_CATEGORICAL_COLUMNS]
@@ -477,14 +507,23 @@ class StatisticalValidationEngine:
                     )
                     if len(left) < MIN_GROUP_SAMPLE or len(right) < MIN_GROUP_SAMPLE:
                         continue
-                    result = self._welch_result(
-                        numeric,
-                        category,
-                        left_level,
-                        right_level,
-                        left,
-                        right,
-                    )
+                    if self._log_scale([left, right]):
+                        logged = (np.log(np.asarray(left, dtype=float)), np.log(np.asarray(right, dtype=float)))
+                        result = self._welch_result(
+                            numeric, category, left_level, right_level, *logged,
+                            method="Welch's t-test on log values (heavy-tailed measure)",
+                            means=tuple(float(np.exp(np.mean(item))) for item in logged),
+                            log_scale=True,
+                        )
+                    else:
+                        result = self._welch_result(
+                            numeric,
+                            category,
+                            left_level,
+                            right_level,
+                            left,
+                            right,
+                        )
                     if result is not None:
                         results.append(result)
                 continue
@@ -502,7 +541,10 @@ class StatisticalValidationEngine:
                 groups = [item for item in groups if len(item[1]) >= MIN_GROUP_SAMPLE]
                 if len(groups) < 3:
                     continue
-                result = self._anova_result(numeric, category, groups, excluded_rows)
+                log_scale = self._log_scale([array for _, array in groups])
+                if log_scale:
+                    groups = [(level, np.log(array)) for level, array in groups]
+                result = self._anova_result(numeric, category, groups, excluded_rows, log_scale=log_scale)
                 if result is not None:
                     results.append(result)
         return results
@@ -518,6 +560,7 @@ class StatisticalValidationEngine:
         limitations: Optional[List[str]] = None,
         extra_estimates: Optional[Dict[str, Any]] = None,
         group_entities: Optional[List[int]] = None,
+        log_scale: bool = False,
     ) -> Optional[StatisticalTestResult]:
         names = [str(level) for level, _ in groups]
         arrays = [values for _, values in groups]
@@ -564,12 +607,16 @@ class StatisticalValidationEngine:
             limitations.append(
                 f"{excluded_rows} rows in levels with fewer than {MIN_GROUP_SAMPLE} observations were not compared."
             )
+        if log_scale:
+            limitations.insert(0, self._LOG_LIMITATION)
+        shown = (lambda value: float(np.exp(value))) if log_scale else (lambda value: float(value))
         return StatisticalTestResult(
             test_id=f"welch-anova-{numeric}-{category}",
             family="multi-group-comparison",
             title=f"Group differences: {numeric} across {category}",
-            method=comparison.method,
-            null_hypothesis=f"Mean {numeric} is equal in every {category} group.",
+            method=comparison.method + (" on log values (heavy-tailed measure)" if log_scale else ""),
+            null_hypothesis=(f"Typical (geometric mean) {numeric} is equal in every {category} group." if log_scale
+                             else f"Mean {numeric} is equal in every {category} group."),
             columns=[str(numeric), str(category)],
             sample_size=int(sum(summary.sizes)),
             statistic=round(summary.statistic, 6),
@@ -585,7 +632,8 @@ class StatisticalValidationEngine:
                 "level": 0.95,
                 "lower": round(lower, 6),
                 "upper": round(upper, 6),
-                "parameter": f"Mean difference ({names[top]} - {names[bottom]}), simultaneous",
+                "parameter": (f"Log ratio of typical values ({names[top]} / {names[bottom]}), simultaneous"
+                              if log_scale else f"Mean difference ({names[top]} - {names[bottom]}), simultaneous"),
             },
             estimates={
                 "group_column": str(category),
@@ -596,16 +644,17 @@ class StatisticalValidationEngine:
                     {
                         "group": names[index],
                         "size": summary.sizes[index],
-                        "mean": round(summary.means[index], 6),
+                        "mean": round(shown(summary.means[index]), 6),
                         **({"entities": group_entities[index]} if group_entities else {}),
                     }
                     for index in order
                 ],
                 "highest_group": names[top],
                 "lowest_group": names[bottom],
-                "highest_mean": round(summary.means[top], 6),
-                "lowest_mean": round(summary.means[bottom], 6),
-                "mean_difference": round(summary.means[top] - summary.means[bottom], 6),
+                "highest_mean": round(shown(summary.means[top]), 6),
+                "lowest_mean": round(shown(summary.means[bottom]), 6),
+                "mean_difference": round(shown(summary.means[top]) - shown(summary.means[bottom]), 6),
+                **({"scale": "log", "mean_kind": "geometric"} if log_scale else {}),
                 "df_between": round(summary.df_between, 3),
                 "df_within": round(summary.df_within, 3),
                 "pairs_tested": len(pairs),
@@ -828,6 +877,7 @@ class StatisticalValidationEngine:
         limitations: Optional[List[str]] = None,
         extra_estimates: Optional[Dict[str, Any]] = None,
         means: Optional[tuple] = None,
+        log_scale: bool = False,
     ) -> Optional[StatisticalTestResult]:
         left_values = np.asarray(left, dtype=float)
         right_values = np.asarray(right, dtype=float)
@@ -842,7 +892,8 @@ class StatisticalValidationEngine:
             family="group-comparison",
             title=f"Group difference: {numeric} by {category}",
             method=method,
-            null_hypothesis=f"Mean {numeric} is equal for {left_name} and {right_name}.",
+            null_hypothesis=(f"Typical (geometric mean) {numeric} is equal for {left_name} and {right_name}."
+                             if log_scale else f"Mean {numeric} is equal for {left_name} and {right_name}."),
             columns=[str(numeric), str(category)],
             sample_size=int(len(left_values) + len(right_values)),
             statistic=round(summary.statistic, 6),
@@ -858,7 +909,8 @@ class StatisticalValidationEngine:
                 "level": 0.95,
                 "lower": round(summary.confidence_interval[0], 6),
                 "upper": round(summary.confidence_interval[1], 6),
-                "parameter": f"Mean difference ({left_name} - {right_name})",
+                "parameter": (f"Log ratio of typical values ({left_name} / {right_name})" if log_scale
+                              else f"Mean difference ({left_name} - {right_name})"),
             },
             estimates={
                 "group_column": str(category),
@@ -870,13 +922,14 @@ class StatisticalValidationEngine:
                 "group_a_mean": round(float(means[0] if means else np.mean(left_values)), 6),
                 "group_b_mean": round(float(means[1] if means else np.mean(right_values)), 6),
                 "mean_difference": round(summary.mean_difference, 6),
+                **({"scale": "log", "mean_kind": "geometric"} if log_scale else {}),
                 **(
                     extra_estimates
                     if extra_estimates
                     else {"welch_degrees_of_freedom": round(summary.degrees_of_freedom, 3)}
                 ),
             },
-            limitations=limitations or [
+            limitations=limitations or ([self._LOG_LIMITATION] if log_scale else []) + [
                 "Welch's t-test assumes independent observations and estimates a difference in means.",
                 "Outliers, dependence, selection bias or confounding can invalidate the conclusion.",
             ],
@@ -1127,6 +1180,9 @@ class StatisticalValidationEngine:
         if data is None:
             return None
         values, codes, kept = data["values"], data["codes"], data["levels"]
+        log_scale = self._log_scale([values])
+        if log_scale:
+            values = np.log(np.asarray(values, dtype=float))
         # Rare groups seen in too few windows or entities are left out; the
         # common groups are still compared (a few snow days must not hide a
         # clear rain-versus-sun difference).
@@ -1220,13 +1276,16 @@ class StatisticalValidationEngine:
             if absorbed and not series:
                 extra["period_grain"] = self.panel_design["grain"]
             self._tested_pairs.append([str(numeric), str(category)])
+            if log_scale:
+                limitations.insert(0, self._LOG_LIMITATION)
             return self._welch_result(
                 numeric, category, kept[0], kept[1], arrays[0], arrays[1],
                 summary=summary,
-                method=self._group_method("two", absorbed),
+                method=self._group_method("two", absorbed) + (" on log values (heavy-tailed measure)" if log_scale else ""),
                 limitations=limitations,
                 extra_estimates=extra,
-                means=(float(means[0]), float(means[1])),
+                means=tuple(float(np.exp(mean)) if log_scale else float(mean) for mean in means[:2]),
+                log_scale=log_scale,
             )
         omnibus = model.test(_padded(group_equality(count, absorbed), extra_columns))
         plain = welch_anova(arrays)
@@ -1290,6 +1349,7 @@ class StatisticalValidationEngine:
             limitations=limitations,
             extra_estimates=extra,
             group_entities=None if series else data["group_entities"],
+            log_scale=log_scale,
         )
 
     def _group_method(self, kind: str, absorbed: bool) -> str:

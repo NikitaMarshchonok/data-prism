@@ -31,6 +31,7 @@ from unittest import mock
 
 import requests
 
+from vibedash import holdout_cases
 from vibedash.real_data_cases import CASES, DATASETS, VARIANTS, Case, report, score, summarize_dashboard
 
 DEFAULT_CACHE = Path(".cache") / "real-data"
@@ -39,7 +40,7 @@ OVERVIEW = "Give me an overview of this data"
 
 def fetch(name: str, cache: Path, session: Optional[requests.Session] = None) -> Dict[str, Any]:
     """The dataset's bytes from the cache or the web, and whether they still match the manifest."""
-    dataset = DATASETS[name]
+    dataset = DATASETS.get(name) or holdout_cases.DATASETS[name]
     path = cache / f"{name}.csv"
     if not path.exists():
         response = (session or requests).get(dataset.url, timeout=60)
@@ -113,10 +114,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--overview", action="store_true", help="also run an overview of every dataset")
     parser.add_argument("--min-correct", type=float, default=0.8, help="share of questions that must be correct")
     parser.add_argument("--json", type=Path, help="write the full results to this file")
+    parser.add_argument("--holdout", action="store_true",
+                        help="the blind exam (vibedash/holdout_cases.py) instead of the development set")
     args = parser.parse_args(argv)
     warnings.simplefilter("ignore")
     logging.disable(logging.CRITICAL)
-    cases = [case for case in CASES if not args.only or case.dataset in args.only]
+    pool = holdout_cases.CASES if args.holdout else CASES
+    cases = [case for case in pool if not args.only or case.dataset in args.only]
     result = run(cases, args.cache, overview=args.overview)
     counts = result["counts"]
     print(f"\n{counts['correct']} of {len(cases)} correct, {counts['honest_miss']} honest misses, "

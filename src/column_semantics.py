@@ -127,16 +127,19 @@ def is_count_like(values: Optional[pd.Series], unique_count: int) -> bool:
     return bool(skew >= 0.75 or (skew >= 0.2 and thin_tail))
 
 
+_POSITION_NAMES = frozenset({"index", "rank", "ranking", "recordid", "rk", "rowid", "rowindex", "rownumber"})
+
+
+def is_position_name(column: Any) -> bool:
+    """A row's place in a list ("rank", "index"): an identifier only when it holds numbers."""
+    return re.sub(r"[^a-z0-9]+", "", str(column).lower()) in _POSITION_NAMES
+
+
 def is_identifier_name(column: Any) -> bool:
     """Recognize names that identify rows or entities rather than measures."""
     terms = column_terms(column)
-    normalized = re.sub(r"[^a-z0-9]+", "", str(column).lower())
     return (
-        normalized
-        in {
-            "index", "rank", "ranking", "recordid", "rk", "rowid",
-            "rowindex", "rownumber",
-        }
+        is_position_name(column)
         or bool(terms & (_IDENTIFIER_TERMS - {"id", "key"}))
         or "id" in terms
         or ("key" in terms and str(column).lower().rstrip().endswith("key"))
@@ -198,6 +201,8 @@ def profile_dataframe_columns(
         is_sequential_identifier = bool(
             is_monotonic_unique
             and numeric_values.diff().dropna().abs().eq(1).all()
+            # Row numbers start at 0 or 1, or run long; 15 heights from 58 to 72 inches are a measure.
+            and (float(numeric_values.min()) in (0.0, 1.0) or unique_count >= 50)
         )
         low_cardinality_integer = bool(
             is_integer_like
@@ -218,7 +223,8 @@ def profile_dataframe_columns(
 
         if is_temporal or named_time:
             role = "temporal"
-        elif is_identifier_name(column):
+        elif is_identifier_name(column) and not (is_position_name(column) and not is_numeric):
+            # A "rank" of Prof / AssocProf / AsstProf is a category, not a place in a list.
             role = "identifier"
         elif is_numeric and is_code_name(column):
             role = "identifier" if unique_count > 50 else "category"

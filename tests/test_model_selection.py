@@ -31,10 +31,12 @@ def _quiet(function, *args, **kwargs):
 
 class SchemeTest(unittest.TestCase):
     def test_time_beats_groups_beats_random(self):
-        frame = pd.DataFrame({"id": [1, 1, 2], "date": ["2025-01-01"] * 3})
+        frame = pd.DataFrame({"id": [1, 1, 2, 2, 3, 3, 4, 4, 5, 5], "date": ["2025-01-01"] * 10})
         self.assertEqual(choose_scheme(frame, time_column="date", group_column="id")[0], "time")
         self.assertEqual(choose_scheme(frame, group_column="id")[0], "group")
-        self.assertEqual(choose_scheme(frame.assign(id=[1, 2, 3]), group_column="id")[0], "random")
+        self.assertEqual(choose_scheme(frame.assign(id=range(10)), group_column="id")[0], "random")
+        # Five folds cannot each hold out whole units when there are only two of them.
+        self.assertEqual(choose_scheme(frame.head(3), group_column="id")[0], "random")
 
     def test_group_split_keeps_units_apart_and_stops_the_leak(self):
         frame = _customers(np.random.default_rng(4))

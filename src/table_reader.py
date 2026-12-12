@@ -114,6 +114,9 @@ def read_table(
     frame, compact = convert_compact_dates(frame)
     if compact:
         result.report["compact_dates"] = compact
+    frame, decimal = convert_decimal_years(frame)
+    if decimal:
+        result.report["decimal_dates"] = decimal
     frame, derived = derive_calendar_date(frame)
     result.frame = frame
     if derived:
@@ -703,6 +706,44 @@ def convert_compact_dates(frame: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]
             continue
         frame = frame.copy()
         frame[column] = dates
+        converted.append(str(column))
+    return frame, converted
+
+
+def convert_decimal_years(frame: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
+    """Read decimal years such as 1920.083 (R's time series exported to CSV) as monthly or quarterly dates.
+
+    ``write.csv`` of an R ``ts`` gives a ``time`` column of year + (month - 1) / 12.  Read as numbers it
+    is a measure, and the table has no time axis.  The column's name must say time, its values must lie
+    from 1000 to 2200, some must have a fraction, and every fraction must be a whole number of months
+    (or quarters), so ordinary decimals are never touched.
+    """
+    converted: List[str] = []
+    for column in frame.columns:
+        if not _name_terms(column) & {"time", "year", "date", "period", "t", "время", "год", "период"}:
+            continue
+        series = frame[column]
+        if pd.api.types.is_bool_dtype(series) or not pd.api.types.is_numeric_dtype(series):
+            continue
+        filled = pd.to_numeric(series, errors="coerce").dropna()
+        if len(filled) < 4 or len(filled) < 0.95 * len(series) or not filled.between(1000, 2200).all():
+            continue
+        fraction = filled - np.floor(filled)
+        if not (fraction > 1e-6).any():
+            continue
+        for steps, months in ((12, 1), (4, 3)):
+            position = fraction * steps
+            if (np.abs(position - np.round(position)) <= 1e-3 * steps).all():
+                break
+        else:
+            continue
+        years = np.floor(filled).astype(int)
+        month = (np.round(fraction * steps).astype(int) % steps) * months + 1
+        dates = pd.to_datetime({"year": years, "month": month, "day": 1}, errors="coerce")
+        if dates.isna().any():
+            continue
+        frame = frame.copy()
+        frame[column] = dates.reindex(series.index)
         converted.append(str(column))
     return frame, converted
 
