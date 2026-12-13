@@ -98,6 +98,8 @@ CUES = {
         r"\brelat", r"\bcorrelat", r"\bdepend", r"\bdiffer", r"\bcompare", r"\bassociat", r"\btied\s+to",
         r"\blink(?:ed)?\b", r"\bconnected\b", r"\baffect", r"\b(?:older|younger|men|women|male|female)\b", r"\bсвязан", r"\bсвязь", r"\bкорреляц", r"\bзавис", r"\bотлича",
         r"\bразниц", r"\bсравни",
+        # "do smokers come more often", "do pro users have more orders": a comparison between groups.
+        r"\b(?:more|less)\s+often\b", r"\bhave\s+(?:more|fewer|less)\b", r"\bчаще\b", r"\bреже\b",
     ),
     "describe": _cues(
         r"\boverview\b", r"\bsummar", r"\bdescribe\b", r"\bexplore\b", r"\bwhat\s+(?:is|'s)\s+in\b",

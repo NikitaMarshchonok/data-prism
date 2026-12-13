@@ -49,6 +49,8 @@ try:
         read_table,
     )
     from src.row_selection import select_rows
+    from src.table_relations import TableRelationError
+    from .multi_table import combine_uploads, relation_error_message
     from src.core import audit_log
     from src.core.privacy import protect as protect_personal_data
     from src.forecasting import validate_forecast_date
@@ -657,6 +659,23 @@ if vibedash_bp:
         return _read_vibedash_table(source, nrows=nrows, max_columns=max_columns).frame
 
 
+    def _data_uploads():
+        """The uploaded data files (one, or several related ones), or why not: 'missing' / 'unsupported'."""
+        uploads = [item for item in request.files.getlist('datafile') if item and item.filename]
+        if not uploads:
+            return None, 'missing'
+        names = [_safe_upload_name(item.filename) for item in uploads]
+        if not all(name and is_supported_upload(name) for name in names):
+            return None, 'unsupported'
+        return list(zip(names, uploads)), None
+
+
+    def _combined_upload(uploads, *, question='', grain=None):
+        """Join related files into one CSV, each read (and its personal data replaced) first."""
+        return combine_uploads([(name, item.stream) for name, item in uploads], read=_read_vibedash_table,
+                               question=question, grain=grain or None)
+
+
     def _comparison_label(value, field):
         if not isinstance(value, str):
             raise ValueError(f'{field} is invalid.')
@@ -979,6 +998,8 @@ if vibedash_bp:
         )
         dashboard_data['readiness'] = readiness
         dashboard_data['input_report'] = dict(table.report, row_selection=row_selection)
+        if isinstance(payload.get('table_assembly'), Mapping):
+            dashboard_data['input_report']['assembly'] = payload['table_assembly']
         dashboard_data['privacy'] = table.report.get('privacy')
         if task_brief is not None:
             dashboard_data['task_brief'] = task_brief
@@ -2411,14 +2432,19 @@ if vibedash_bp:
     @vibedash_bp.post('/readiness')
     def dataset_readiness():
         """Assess an uploaded table without retaining its rows."""
-        uploaded_file = request.files.get('datafile')
-        if uploaded_file is None or not uploaded_file.filename:
+        uploads, upload_error = _data_uploads()
+        if upload_error == 'missing':
             return jsonify({'error': 'A data file is required.'}), 400
-        filename = _safe_upload_name(uploaded_file.filename)
-        if not filename or not is_supported_upload(filename):
+        if upload_error is not None:
             return jsonify({'error': UNSUPPORTED_UPLOAD_MESSAGE}), 400
         try:
-            table = _read_vibedash_table(uploaded_file.stream)
+            if len(uploads) > 1:
+                combined, assembly = _combined_upload(uploads, question=request.form.get('prompt', ''),
+                                                      grain=request.form.get('table_grain'))
+                table = _read_vibedash_table(io.BytesIO(combined))
+                table.report['assembly'] = assembly
+            else:
+                table = _read_vibedash_table(uploads[0][1].stream)
             dataframe = table.frame
             report = DatasetReadinessEngine(dataframe).assess()
             semantic_contract = (
@@ -2428,6 +2454,8 @@ if vibedash_bp:
             )
         except SemanticContractError as error:
             return jsonify({'error': str(error)}), 422
+        except TableRelationError as error:
+            return jsonify({'error': relation_error_message(error)}), 422
         except Exception:
             current_app.logger.info(
                 "VibeDash readiness input rejected",
@@ -2492,6 +2520,7 @@ if vibedash_bp:
             upload_directory.mkdir(parents=True, exist_ok=True)
             stored_filename = f"vibedash-{uuid.uuid4().hex}.csv"
             upload_path = upload_directory / stored_filename
+            table_assembly = None
 
             if demo_dataset:
                 if demo_dataset != DEMO_DATASET_ID:
@@ -2505,20 +2534,28 @@ if vibedash_bp:
                     extra={"event": "vibedash_demo_generated"},
                 )
             else:
-                file = request.files.get('datafile')
-                if file is None or not file.filename:
+                uploads, upload_error = _data_uploads()
+                if upload_error is not None:
                     current_app.logger.warning(
                         "VibeDash preview rejected: file missing",
                         extra={"event": "vibedash_preview_rejected"},
                     )
-                    flash('No file selected!', 'error')
+                    if upload_error == 'missing':
+                        flash('No file selected!', 'error')
+                    else:
+                        flash(UNSUPPORTED_UPLOAD_MESSAGE, 'error')
                     return redirect(url_for('vibedash.index'))
-
-                filename = _safe_upload_name(file.filename)
-                if not filename or not is_supported_upload(filename):
-                    flash(UNSUPPORTED_UPLOAD_MESSAGE, 'error')
-                    return redirect(url_for('vibedash.index'))
-                file.save(upload_path)
+                filename = ' + '.join(name for name, _stream in uploads)
+                if len(uploads) > 1:
+                    try:
+                        combined, table_assembly = _combined_upload(uploads, question=prompt,
+                                                                    grain=request.form.get('table_grain'))
+                    except TableRelationError as error:
+                        flash(relation_error_message(error), 'error')
+                        return redirect(url_for('vibedash.index'))
+                    upload_path.write_bytes(combined)
+                else:
+                    uploads[0][1].save(upload_path)
             current_app.logger.info(
                 "VibeDash dataset loaded",
                 extra={"event": "vibedash_dataset_loaded"},
@@ -2536,6 +2573,7 @@ if vibedash_bp:
                         request.form.get('semantic_contract')
                     )
                 ),
+                'table_assembly': table_assembly,
             }, scope_id=request_scope)
             if analysis_result['truncated']:
                 max_rows = current_app.config['MAX_ROWS_PREVIEW']
@@ -2656,6 +2694,7 @@ if vibedash_bp:
         upload_directory.mkdir(parents=True, exist_ok=True)
         stored_filename = f"vibedash-{uuid.uuid4().hex}.csv"
         upload_path = upload_directory / stored_filename
+        table_assembly = None
 
         if demo_dataset:
             if demo_dataset != DEMO_DATASET_ID:
@@ -2671,14 +2710,22 @@ if vibedash_bp:
                 )
                 return jsonify({'error': 'The analysis input could not be prepared.'}), 500
         else:
-            uploaded_file = request.files.get('datafile')
-            if uploaded_file is None or not uploaded_file.filename:
+            uploads, upload_error = _data_uploads()
+            if upload_error == 'missing':
                 return jsonify({'error': 'A data file is required.'}), 400
-            filename = _safe_upload_name(uploaded_file.filename)
-            if not filename or not is_supported_upload(filename):
+            if upload_error is not None:
                 return jsonify({'error': UNSUPPORTED_UPLOAD_MESSAGE}), 400
+            filename = ' + '.join(name for name, _stream in uploads)
             try:
-                uploaded_file.save(upload_path)
+                if len(uploads) > 1:
+                    combined, table_assembly = _combined_upload(uploads, question=prompt,
+                                                                grain=request.form.get('table_grain'))
+                    upload_path.write_bytes(combined)
+                else:
+                    uploads[0][1].save(upload_path)
+            except TableRelationError as error:
+                upload_path.unlink(missing_ok=True)
+                return jsonify({'error': relation_error_message(error)}), 422
             except Exception:
                 upload_path.unlink(missing_ok=True)
                 current_app.logger.exception(
@@ -2751,6 +2798,8 @@ if vibedash_bp:
                 job_payload['forecast_model_retention'] = {'contract': RETENTION_CONTRACT, 'days': keep_days}
             if task_brief is not None:
                 job_payload['task_brief'] = task_brief
+            if table_assembly is not None:
+                job_payload['table_assembly'] = table_assembly
             job = store.create(
                 request_scope,
                 job_payload,

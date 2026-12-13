@@ -34,8 +34,10 @@ def levels_for(dashboard):
 
 @vibedash_bp.app_context_processor
 def _language_helpers():
+    from .multi_table import describe_assembly
+
     return {'lang': i18n.language(), 'languages': i18n.LANGUAGES, 'language_url': language_url,
-            'levels_for': levels_for}
+            'levels_for': levels_for, 'describe_assembly': describe_assembly}
 
 
 @vibedash_bp.get('/language/<code>')
