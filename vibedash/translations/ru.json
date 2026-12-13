@@ -1365,5 +1365,29 @@
  "🔗 Correlations": "🔗 Корреляции",
  "🔮 Predictions": "🔮 Прогнозы",
  "🚀 Quick Questions": "🚀 Быстрые вопросы",
- "🤖 AI Data Science Assistant": "🤖 ИИ-ассистент по анализу данных"
+ "🤖 AI Data Science Assistant": "🤖 ИИ-ассистент по анализу данных",
+ "Chosen by you.": "Выбрано вами.",
+ "Chosen from your question.": "Выбрано по вашему вопросу.",
+ "Columns of “{table}” were added by {link}; {share} of rows matched.": "Столбцы из «{table}» добавлены по связи {link}; совпало {share} строк.",
+ "How the files were joined": "Как объединены файлы",
+ "Joined {count} files into one table: one row is one row of “{base}” ({rows} rows).": "Файлов объединено в одну таблицу: {count}. Одна строка анализа — одна строка «{base}» (всего {rows}).",
+ "Not linked to the analysis rows and left out: {tables}.": "Не связаны со строками анализа и не использованы: {tables}.",
+ "One row of the analysis is one row of": "Одна строка анализа — это одна строка файла",
+ "Only {share} of the rows found a match in “{table}”; the rest have empty values for its columns.": "Только {share} строк нашли пару в «{table}»; у остальных его столбцы пустые.",
+ "Rows of “{table}” were summarized per row: {columns}.": "Строки «{table}» сведены по каждой строке: {columns}.",
+ "Several related files (for example customers and their orders) can be chosen together: they are joined by their common key column.": "Можно выбрать сразу несколько связанных файлов (например, клиентов и их заказы): они объединятся по общему ключевому столбцу.",
+ "The files share no key column. Give the linking column the same name in both files (for example “customer_id”), or upload one file.": "У файлов нет общего ключевого столбца. Назовите связывающий столбец одинаково в обоих файлах (например, «customer_id») или загрузите один файл.",
+ "The summaries of “{table}” use all its rows up to {date}. If the outcome you predict happened earlier, rows after it leak the answer: keep only rows before the decision date.": "Сводки по «{table}» используют все его строки до {date}. Если предсказываемый исход случился раньше, строки после него подсказывают ответ (утечка): оставьте только строки до даты решения.",
+ "There is no file named “{table}” among the uploaded files.": "Среди загруженных нет файла «{table}».",
+ "This is the largest file that points to the others; if your question is about another file (for example one row per customer), choose it as the row.": "Это самый большой файл, который ссылается на остальные; если вопрос про другой файл (например, одна строка на клиента), выберите его строкой анализа.",
+ "Upload at most {limit} related files at once.": "Загрузите не больше {limit} связанных файлов за раз.",
+ "Upload two or more related files, or one file.": "Загрузите два или больше связанных файла либо один файл.",
+ "check the links and what one row means; choose another file above if your question is about it.": "проверьте связи и смысл одной строки; если вопрос про другой файл, выберите его выше.",
+ "note": "заметка",
+ "{count} rows of “{table}” point to no row of “{base}” and are not counted.": [
+  "{count} строка «{table}» не ссылается ни на одну строку «{base}» и не учтена.",
+  "{count} строки «{table}» не ссылаются ни на одну строку «{base}» и не учтены.",
+  "{count} строк «{table}» не ссылаются ни на одну строку «{base}» и не учтены."
+ ],
+ "“{table}” ({rows} rows)": "«{table}» ({rows} строк)"
 }

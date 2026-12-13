@@ -228,6 +228,9 @@ input[type="file"] { width: 100%; padding: 15px; border: 1px dashed rgba(114, 22
 input[type="file"]::file-selector-button { margin-right: 14px; padding: 9px 13px; border: 0; border-radius: 8px; background: var(--accent); color: #07130f; font-weight: 700; cursor: pointer; }
 #file-selected-name { margin: 12px 0 0; color: #71877f; font-size: 12px; }
 #file-selected-name.has-file { color: var(--accent); }
+.upload-hint { margin: 6px 0 0; color: #71877f; font-size: 12px; line-height: 1.4; }
+.table-grain { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; }
+.table-grain select { padding: 8px 10px; border: 1px solid #cfdad5; border-radius: 8px; font: inherit; }
 textarea { width: 100%; resize: vertical; min-height: 130px; padding: 15px; border: 1px solid var(--border); border-radius: 12px; outline: 0; background: rgba(5, 13, 12, 0.68); color: var(--text); line-height: 1.5; }
 textarea:focus { border-color: rgba(114, 224, 182, 0.55); box-shadow: 0 0 0 3px rgba(114, 224, 182, 0.08); }
 textarea::placeholder { color: #61736d; }

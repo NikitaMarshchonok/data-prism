@@ -169,8 +169,13 @@
                         <span class="field-number">1</span>
                         <span><strong>{{ _('Select a data file') }}</strong><small>{{ _('CSV, Excel or Parquet · Temporary storage · {retention_hours}-hour retention window.', retention_hours=retention_hours) }}</small></span>
                     </label>
-                    <input type="file" name="datafile" id="datafile" accept="{{ upload_accept }}" required>
+                    <input type="file" name="datafile" id="datafile" accept="{{ upload_accept }}" multiple required>
                     <p id="file-selected-name">{{ _('No file selected') }}</p>
+                    <p class="upload-hint">{{ _('Several related files (for example customers and their orders) can be chosen together: they are joined by their common key column.') }}</p>
+                    <label class="table-grain" id="table-grain-field" hidden>
+                        <span>{{ _('One row of the analysis is one row of') }}</span>
+                        <select name="table_grain" id="table-grain" disabled></select>
+                    </label>
                 </div>
 
                 <div class="field-card prompt-card">
@@ -402,6 +407,10 @@
         const t = (text, values) => (DP_TEXT[text] || text).replace(/\{(\w+)\}/g, (match, key) => (values && key in values ? String(values[key]) : match));
         const fileInput = document.getElementById('datafile');
         const fileName = document.getElementById('file-selected-name');
+        const tableGrain = document.getElementById('table-grain');
+        const tableGrainField = document.getElementById('table-grain-field');
+        const MAX_DATA_FILES = 5;
+        let grainChosen = false;
         const prompt = document.getElementById('prompt');
         const demoForm = document.getElementById('demo-form');
         const demoSubmit = document.getElementById('demo-submit');
@@ -479,13 +488,66 @@
             if (forecastModelRetention) forecastModelRetention.value = '';
             taskObservationUnit.value = '';
             document.getElementById('forecast-origin').value = '';
-            const selectedFile = event.target.files[0];
-            fileName.textContent = selectedFile ? selectedFile.name : t('No file selected');
+            const selectedFiles = Array.from(event.target.files);
+            const selectedFile = selectedFiles[0];
+            fileName.textContent = selectedFile ? selectedFiles.map((file) => file.name).join(' + ') : t('No file selected');
             fileName.classList.toggle('has-file', Boolean(selectedFile));
-            if (selectedFile) {
+            grainChosen = false;
+            showTableGrain(null);
+            if (selectedFiles.length > MAX_DATA_FILES) {
+                renderReadinessError(t('Upload at most {limit} related files at once.', {limit: MAX_DATA_FILES}));
+            } else if (selectedFile) {
                 await checkDatasetReadiness(selectedFile);
             } else {
                 resetReadiness();
+            }
+        });
+
+        function showTableGrain(assembly) {
+            tableGrain.replaceChildren();
+            tableGrain.disabled = !assembly;
+            tableGrainField.hidden = !assembly;
+            if (!assembly) return;
+            assembly.tables.forEach((table) => {
+                const option = document.createElement('option');
+                option.value = table.name;
+                option.textContent = t('“{table}” ({rows} rows)', {table: table.name, rows: table.rows.toLocaleString()});
+                tableGrain.append(option);
+            });
+            tableGrain.value = assembly.base;
+        }
+
+        function readinessFormData() {
+            const formData = new FormData();
+            const files = Array.from(fileInput.files);
+            files.forEach((file) => formData.append('datafile', file));
+            if (files.length > 1) {
+                formData.append('prompt', prompt.value);
+                if (grainChosen && tableGrain.value) formData.append('table_grain', tableGrain.value);
+            }
+            return formData;
+        }
+
+        tableGrain.addEventListener('change', async () => {
+            grainChosen = true;
+            invalidateTaskConfirmation(true);
+            await checkDatasetReadiness(fileInput.files[0]);
+        });
+
+        // With several files, what one row means may follow the question ("which customers will churn"):
+        // ask again when the question changes, and redo the review only if the answer changes.
+        prompt.addEventListener('change', async () => {
+            if (fileInput.files.length < 2 || grainChosen || readinessState !== 'allowed') return;
+            try {
+                const response = await fetch(readinessUrl, {
+                    method: 'POST', body: readinessFormData(),
+                    headers: {'Accept': 'application/json'}, credentials: 'same-origin',
+                });
+                const payload = await readResponse(response);
+                const assembly = response.ok && payload.input ? payload.input.assembly : null;
+                if (assembly && assembly.base !== tableGrain.value) await checkDatasetReadiness(fileInput.files[0]);
+            } catch (error) {
+                // Optional: the reviewed table stays as it is.
             }
         });
 
@@ -827,6 +889,14 @@
         }
 
         function addInputReport(input) {
+            if (input && input.assembly) {
+                addReadinessCheck({
+                    status: input.assembly.warnings.length ? 'warning' : 'info',
+                    title: t('How the files were joined'),
+                    description: input.assembly.summary,
+                    recommendation: t('check the links and what one row means; choose another file above if your question is about it.'),
+                });
+            }
             if (!input || !input.summary) return;
             const warnings = Array.isArray(input.warnings) ? input.warnings : [];
             addReadinessCheck({
@@ -878,8 +948,7 @@
             readinessChecks.replaceChildren();
             submitButton.disabled = true;
 
-            const formData = new FormData();
-            formData.append('datafile', file);
+            const formData = readinessFormData();
             try {
                 const response = await fetch(readinessUrl, {
                     method: 'POST',
@@ -893,6 +962,7 @@
                 if (!response.ok) {
                     throw new Error(payload.error || t('The dataset preflight could not be completed.'));
                 }
+                showTableGrain(payload.input ? payload.input.assembly : null);
                 renderReadiness(payload.readiness, payload.input);
                 if (payload.readiness.analysis_allowed) {
                     renderSemanticContract(payload.semantic_contract);
