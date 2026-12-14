@@ -199,3 +199,11 @@ code { margin-left:7px; color:var(--accent); }
 .domain-reading h3 { margin:0 0 6px; color:inherit; font-size:13px; }
 .domain-reading ul { margin:4px 0 0; padding-left:18px; }
 .domain-caution { margin:8px 0 0; color:var(--amber); font-size:13px; font-weight:600; }
+
+.question-gate { margin:0 0 16px; padding:16px 18px; border:1px solid rgba(240,189,114,.55); border-radius:14px; background:rgba(240,189,114,.08); }
+.question-gate-stop { border-color:rgba(244,114,114,.6); background:rgba(244,114,114,.08); }
+.question-gate small { display:block; color:var(--amber); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+.question-gate strong { display:block; margin:6px 0; font-size:17px; }
+.question-gate ul { margin:4px 0 8px 18px; }
+.question-gate p { margin:6px 0 0; }
+.question-gate-note { color:var(--muted, #9fb3ad); font-size:13px; }
