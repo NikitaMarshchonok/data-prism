@@ -51,6 +51,8 @@ try:
     from src.row_selection import select_rows
     from src.table_relations import TableRelationError
     from .multi_table import combine_uploads, relation_error_message
+    from .question_gate import check_upload as check_question_upload, describe as describe_question_check
+    from .i18n import language as page_language
     from src.core import audit_log
     from src.core.privacy import protect as protect_personal_data
     from src.forecasting import validate_forecast_date
@@ -1021,7 +1023,7 @@ if vibedash_bp:
         dashboard_data['findings'] = refresh_findings(dashboard_data)
         dashboard_data['two_level_report'] = safe_build_two_level_report(
             dashboard_data['findings'], dashboard_data.get('task_route'), dashboard_data.get('domain'),
-            dashboard_data.get('analysis_context'),
+            dashboard_data.get('analysis_context'), gate=dashboard_data.get('question_check'),
         )
 
         viz_spec_data = viz_spec.model_dump()
@@ -2429,6 +2431,39 @@ if vibedash_bp:
         return reply(**plan)
 
 
+    def _uploaded_table():
+        """The uploaded file(s) as one table read by the normal reader; errors as (json, status)."""
+        uploads, upload_error = _data_uploads()
+        if upload_error == 'missing':
+            return None, (jsonify({'error': 'A data file is required.'}), 400)
+        if upload_error is not None:
+            return None, (jsonify({'error': UNSUPPORTED_UPLOAD_MESSAGE}), 400)
+        try:
+            if len(uploads) > 1:
+                combined, assembly = _combined_upload(uploads, question=request.form.get('prompt', ''),
+                                                      grain=request.form.get('table_grain'))
+                table = _read_vibedash_table(io.BytesIO(combined))
+                table.report['assembly'] = assembly
+            else:
+                table = _read_vibedash_table(uploads[0][1].stream)
+        except TableRelationError as error:
+            return None, (jsonify({'error': relation_error_message(error)}), 422)
+        except Exception:
+            return None, (jsonify({'error': UNREADABLE_UPLOAD_MESSAGE}), 422)
+        return table, None
+
+    def _question_check_view(frame, question):
+        """Whether the question fits the table, in the page language (``src.question_check``)."""
+        return describe_question_check(check_question_upload(frame, question), page_language())
+
+    @vibedash_bp.post('/question-check')
+    def question_check():
+        """Before the run: does the question fit the uploaded table, or should the page ask or stop?"""
+        table, failure = _uploaded_table()
+        if failure is not None:
+            return failure
+        return jsonify({'question_check': _question_check_view(table.frame, request.form.get('prompt', ''))})
+
     @vibedash_bp.post('/readiness')
     def dataset_readiness():
         """Assess an uploaded table without retaining its rows."""
@@ -2469,11 +2504,14 @@ if vibedash_bp:
             "VibeDash readiness completed",
             extra={"event": "vibedash_readiness_completed"},
         )
-        return jsonify({
+        payload = {
             'readiness': report,
             'semantic_contract': semantic_contract,
             'input': table.report,
-        })
+        }
+        if report['analysis_allowed'] and request.form.get('prompt', '').strip():
+            payload['question_check'] = _question_check_view(dataframe, request.form.get('prompt', ''))
+        return jsonify(payload)
 
 
     @vibedash_bp.route('/preview', methods=['POST'])

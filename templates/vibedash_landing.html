@@ -190,6 +190,11 @@
                         <button type="button" data-prompt="{{ preset_prompts.finance|e }}">{{ _('Finance') }}</button>
                         <button type="button" data-prompt="{{ preset_prompts.real_estate|e }}">{{ _('Real estate') }}</button>
                     </div>
+                    <div class="question-check" id="question-check" role="status" aria-live="polite" hidden>
+                        <strong id="question-check-title"></strong>
+                        <ul id="question-check-items"></ul>
+                        <p class="question-check-note" id="question-check-note"></p>
+                    </div>
                 </div>
 
                 <section class="readiness-panel" id="readiness-panel" aria-live="polite" hidden>
@@ -448,6 +453,12 @@
         const forecastPolicyConfirmed = document.getElementById('forecast-policy-confirmed');
         const forecastModelRetention = document.getElementById('forecast-model-retention');
         const readinessUrl = {{ url_for('vibedash.dataset_readiness')|tojson }};
+        const questionCheckUrl = {{ url_for('vibedash.question_check')|tojson }};
+        const questionCheckBox = document.getElementById('question-check');
+        const questionCheckTitle = document.getElementById('question-check-title');
+        const questionCheckItems = document.getElementById('question-check-items');
+        const questionCheckNote = document.getElementById('question-check-note');
+        let questionCheckRequest = null;
         const comparisonJobsUrl = {{ url_for('vibedash.create_period_comparison_job')|tojson }};
         const comparisonReadinessUrl = {{ url_for('vibedash.comparison_readiness')|tojson }};
         const comparisonForm = document.getElementById('period-comparison-form');
@@ -556,8 +567,83 @@
                 prompt.value = button.dataset.prompt;
                 invalidateTaskConfirmation(true);
                 prompt.focus();
+                checkQuestion();
             });
         });
+
+        // Before the run: does the question fit the table?  If not, ask (with the question rewritten
+        // for each column that could be meant) or say why the data cannot answer it.
+        prompt.addEventListener('change', () => checkQuestion());
+
+        function hideQuestionCheck() {
+            questionCheckBox.hidden = true;
+            questionCheckItems.replaceChildren();
+        }
+
+        function renderQuestionCheck(check) {
+            if (!check || !['ask', 'stop'].includes(check.status)) {
+                hideQuestionCheck();
+                return;
+            }
+            questionCheckBox.hidden = false;
+            questionCheckBox.className = `question-check question-check-${check.status}`;
+            questionCheckTitle.textContent = check.title || '';
+            questionCheckItems.replaceChildren();
+            (check.items || []).forEach((item) => {
+                const entry = document.createElement('li');
+                const text = document.createElement('p');
+                text.textContent = item.message;
+                entry.append(text);
+                if ((item.options || []).length) {
+                    const row = document.createElement('div');
+                    row.className = 'question-check-options';
+                    item.options.forEach((option) => {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.textContent = option.question;
+                        button.title = option.label;
+                        button.addEventListener('click', () => {
+                            prompt.value = option.question;
+                            invalidateTaskConfirmation(true);
+                            checkQuestion();
+                        });
+                        row.append(button);
+                    });
+                    entry.append(row);
+                }
+                questionCheckItems.append(entry);
+            });
+            questionCheckNote.textContent = check.status === 'ask'
+                ? t('Pick an option or rewrite the question. If you run it as it is, the result starts with this question instead of an answer.')
+                : t('Rewrite the question or upload data that covers it. If you run it as it is, you get an overview of the data, not an answer.');
+        }
+
+        async function checkQuestion() {
+            if (!fileInput.files.length || readinessState !== 'allowed' || !prompt.value.trim()) {
+                hideQuestionCheck();
+                return;
+            }
+            if (questionCheckRequest) questionCheckRequest.abort();
+            const controller = new AbortController();
+            questionCheckRequest = controller;
+            const formData = new FormData();
+            Array.from(fileInput.files).forEach((file) => formData.append('datafile', file));
+            formData.append('prompt', prompt.value);
+            if (grainChosen && tableGrain.value) formData.append('table_grain', tableGrain.value);
+            try {
+                const response = await fetch(questionCheckUrl, {
+                    method: 'POST', body: formData, headers: {'Accept': 'application/json'},
+                    credentials: 'same-origin', signal: controller.signal,
+                });
+                const payload = await readResponse(response);
+                if (questionCheckRequest !== controller) return;
+                renderQuestionCheck(response.ok ? payload.question_check : null);
+            } catch (error) {
+                if (error.name !== 'AbortError') hideQuestionCheck();
+            } finally {
+                if (questionCheckRequest === controller) questionCheckRequest = null;
+            }
+        }
 
         const jobsUrl = {{ url_for('vibedash.create_analysis_job')|tojson }};
         const wait = (milliseconds) => new Promise((resolve) => window.setTimeout(resolve, milliseconds));
@@ -966,6 +1052,9 @@
                 renderReadiness(payload.readiness, payload.input);
                 if (payload.readiness.analysis_allowed) {
                     renderSemanticContract(payload.semantic_contract);
+                    checkQuestion();
+                } else {
+                    hideQuestionCheck();
                 }
             } catch (error) {
                 if (error.name !== 'AbortError') renderReadinessError(error.message);

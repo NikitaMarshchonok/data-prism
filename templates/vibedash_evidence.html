@@ -90,7 +90,19 @@
         {%- endmacro %}
         <section class="dashboard-section decision-section two-level-answer" aria-labelledby="answer-heading">
             <div class="section-heading"><div><h2 id="answer-heading">{% if levels.question_task %}{{ _('Answer') }}{% else %}{{ _('What stands out') }}{% endif %}</h2></div><p>{{ _('Plain words first; open “For experts” for the numbers behind each one.') }}</p></div>
+            {% set gate = levels.gate or {} %}
+            {% if gate.status in ['ask', 'stop'] %}
+            <div class="question-gate question-gate-{{ gate.status }}" role="alert">
+                <small>{{ gate.title }}</small>
+                {% for item in gate['items'] %}
+                <strong>{{ item.message }}</strong>
+                {% if item.options %}<p>{{ _('Ask instead:') }}</p><ul>{% for option in item.options %}<li>{{ option.question }}</li>{% endfor %}</ul>{% endif %}
+                {% endfor %}
+                <p class="question-gate-note">{{ gate.not_the_answer }}</p>
+            </div>
+            {% else %}
             <div class="decision-banner"><div><small>{% if levels.question_task_title %}{{ levels.question_task_title }}{% else %}{{ _('Overview') }}{% endif %}</small><strong>{{ levels.headline }}</strong>{% if levels.caution %}<p class="domain-caution" role="alert">{{ levels.caution }}</p>{% endif %}</div><span>{{ _('{findings} results checked', findings=levels.counts.findings) }}</span></div>
+            {% endif %}
             <div class="decision-grid">
                 {% for item in (levels.data_checks or []) + levels.answer + levels.highlights + levels.not_checked %}{{ level_card(item) }}{% endfor %}
                 {% if levels.data %}{{ level_card(levels.data) }}{% endif %}

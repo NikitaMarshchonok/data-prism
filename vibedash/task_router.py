@@ -93,6 +93,8 @@ CUES = {
         r"\bseasonality", r"\bchange\s+over\b", r"\blater\b", r"\bdeclin", r"\bfalling\b", r"\brising\b",
         r"\bchanging\b", r"\bevolv", r"\bтренд", r"\bраст", r"\bсо\s+временем", r"\bсезонн", r"\bдинамик",
         r"\bпадают|\bснижаются", r"\bменя(?:ют|ет)ся",
+        # "how did revenue change in 2024", "как изменилась выручка": the path of a measure over time.
+        r"\bhow\s+(?:did|does|has|have)\s+(?:\w+\s+){1,4}?chang", r"\bкак\s+(?:\w+\s+)?измени",
     ),
     "associations": _cues(
         r"\brelat", r"\bcorrelat", r"\bdepend", r"\bdiffer", r"\bcompare", r"\bassociat", r"\btied\s+to",
@@ -100,6 +102,13 @@ CUES = {
         r"\bразниц", r"\bсравни",
         # "do smokers come more often", "do pro users have more orders": a comparison between groups.
         r"\b(?:more|less)\s+often\b", r"\bhave\s+(?:more|fewer|less)\b", r"\bчаще\b", r"\bреже\b",
+        # "which channel has the highest revenue", "какой склад отгружает больше заказов": groups ranked by a measure.
+        r"\b(?:which|what)\s+\w+\s+(?:\w+\s+)?(?:has|have|had|gets?|brings?|makes?|scores?|generates?|sells?|ships?|earns?)"
+        r"\s+(?:the\s+)?(?:highest|lowest|most|least|best|worst|biggest|largest|smallest|more|fewer|less|higher|lower)\b",
+        r"\bкак(?:ой|ая|ое|ие)\s+\w+\s+(?:\w+\s+)?(?:больше|меньше|выше|ниже|лучше|хуже)\b",
+
+        # "что влияет на выручку": what a measure goes with (as "what affects revenue").
+        r"\bчто\s+влияет\b", r"\bот\s+чего\s+завис",
     ),
     "describe": _cues(
         r"\boverview\b", r"\bsummar", r"\bdescribe\b", r"\bexplore\b", r"\bwhat\s+(?:is|'s)\s+in\b",
@@ -176,6 +185,12 @@ def _intents(question: str, profile: Mapping[str, Any]) -> Dict[str, List[str]]:
         found.pop("change_effect")
     if "change_effect" in found and "experiment" in found and profile.get("change") and not profile.get("experiment"):
         found.pop("experiment")
+    # "Did the new checkout increase purchases?" on a table split into control and test groups, with no dated
+    # change: a readout of that split.
+    if "change_effect" in found and not profile.get("change") and profile.get("experiment") \
+            and not (profile.get("experiment") or {}).get("ran_at_different_times"):
+        found.pop("change_effect")
+        found.setdefault("experiment", []).append("control and test groups in the data")
     # "Why did sales drop" explains a change; it does not ask whether there is a trend or an effect.
     if "drivers" in found:
         found.pop("trends", None)

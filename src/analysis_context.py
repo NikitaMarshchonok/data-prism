@@ -14,8 +14,8 @@ def column_aliases(column: str) -> set[str]:
 
 
 def prompt_contains_alias(prompt: str, alias: str) -> bool:
-    """The column name as a word of the question; an English plural counts ("smokers", "fares")."""
-    plural = "(?:s|es)?" if re.fullmatch(r"[a-z]{3,}", alias) else ""
+    """The column name as words of the question; an English plural counts ("smokers", "fares", "math scores")."""
+    plural = "(?:s|es)?" if re.fullmatch(r"(?:[a-z0-9]+ )*[a-z]{3,}", alias) else ""
     return bool(re.search(
         rf"(?<![a-z0-9а-яё]){re.escape(alias)}{plural}(?![a-z0-9а-яё])",
         prompt, flags=re.IGNORECASE,
@@ -26,6 +26,16 @@ def prompt_mentioned_columns(prompt: str, columns: Iterable[str]) -> list[str]:
     return [column for column in columns if any(
         prompt_contains_alias(prompt, alias) for alias in column_aliases(column)
     )]
+
+
+def translated_mentions(prompt: str, columns: Iterable[str]) -> list[str]:
+    """Columns with English names that a Russian question names in Russian ("выручка" -> revenue)."""
+    from src.question_check import column_words, same_stem, word_variants
+
+    words = [word for word in re.findall(r"[а-яё]{3,}", prompt.lower())]
+    variants = [variant for word in words for variant in word_variants(word) if variant != word]
+    return [column for column in columns
+            if any(same_stem(variant, token) for variant in variants for token in column_words(column) if len(token) >= 3)]
 
 
 def prompt_excluded_columns(prompt: str, columns: Iterable[str]) -> set[str]:
@@ -56,6 +66,9 @@ def build_analysis_context(
     by_name = {str(column): profile for column, profile in profiles.items()}
     excluded = prompt_excluded_columns(prompt, names)
     mentioned = [name for name in prompt_mentioned_columns(prompt, names) if name not in excluded]
+    if not mentioned and re.search(r"[а-яё]", prompt or "", flags=re.IGNORECASE):
+        # A Russian question about English column names: "выручка по каналам" is about revenue and channel.
+        mentioned = [name for name in translated_mentions(prompt, names) if name not in excluded]
     measures = [name for name in mentioned if by_name.get(name, {}).get("role") == "measure"]
     groups = [name for name in mentioned if by_name.get(name, {}).get("role") == "category"]
     focus = measures or groups

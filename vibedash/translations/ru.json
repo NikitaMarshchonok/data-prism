@@ -1389,5 +1389,8 @@
   "{count} строки «{table}» не ссылаются ни на одну строку «{base}» и не учтены.",
   "{count} строк «{table}» не ссылаются ни на одну строку «{base}» и не учтены."
  ],
- "“{table}” ({rows} rows)": "«{table}» ({rows} строк)"
+ "“{table}” ({rows} rows)": "«{table}» ({rows} строк)",
+ "Ask instead:": "Спросите иначе:",
+ "Pick an option or rewrite the question. If you run it as it is, the result starts with this question instead of an answer.": "Выберите вариант или переформулируйте вопрос. Если запустить как есть, результат начнётся с этого вопроса, а не с ответа.",
+ "Rewrite the question or upload data that covers it. If you run it as it is, you get an overview of the data, not an answer.": "Переформулируйте вопрос или загрузите данные, которые его покрывают. Если запустить как есть, вы получите обзор данных, а не ответ."
 }

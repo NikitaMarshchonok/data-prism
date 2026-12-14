@@ -36,6 +36,7 @@ from src.core.contract import CLAIMS, Effect, Finding
 from src.core.domain_pack import directions as _directions
 
 from . import two_level_report_ru as _ru
+from .question_gate import describe as describe_gate
 
 REPORT_CONTRACT = "two-level-report-v1"
 LANGUAGES = ("en", "ru")
@@ -691,7 +692,8 @@ def _scope_note(asked: Sequence[str], answer: Sequence[Finding], numeric_groups:
 
 def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None,
                            domain: Optional[Mapping[str, Any]] = None,
-                           context: Optional[Mapping[str, Any]] = None, language: str = "en") -> Dict[str, Any]:
+                           context: Optional[Mapping[str, Any]] = None, language: str = "en", *,
+                           gate: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The answer to the question, what else stands out, what was checked and what could not be checked.
 
     Every finding appears once in the expert appendix (``appendix``); the plain sections point to
@@ -699,13 +701,18 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     measure is good.  ``context`` (the analysis focus) names the measures the question asks about: the
     answer holds findings about them, and the other measures of the same check move to the rest of the
     report, so "why did revenue change?" is never answered with another column.  ``language`` ('en' or
-    'ru') is the language of the plain level; the choice of findings does not depend on it.
+    'ru') is the language of the plain level; the choice of findings does not depend on it.  ``gate`` is
+    the question check (``src.question_check``): when it asks or stops, the report leads with that, gives no
+    answer to the question, and keeps the rest of the report as an overview that says it is not the answer.
     """
     language = language if language in LANGUAGES else "en"
     russian = language == "ru"
     findings = _findings(bundle)
     good = {column: direction for column, direction in _directions(domain or {}).items()}
     task = _question_task(route)
+    held = gate if isinstance(gate, Mapping) and gate.get("status") in {"ask", "stop"} else None
+    if held:
+        task = None
     order = sorted(range(len(findings)), key=lambda index: (_rank(findings[index]), index))
 
     plain = {index: plain_view(findings[index])["headline"] for index in order}
@@ -762,7 +769,9 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     if russian:
         quiet_text = _ru.quiet_text(counts)
 
-    if task:
+    if held:
+        headline = ""
+    elif task:
         first = views[answer[0]]["plain"]["headline"] if answer else ""
         headline = first or (_ru.no_answer(task) if russian else
                              f"{TASK_WORDS.get(task, ('This question',))[0]}: no result.")
@@ -776,15 +785,19 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         headline = "Nothing in this data stands out from normal ups and downs."
 
     failed = [i for i in data_checks if findings[i].verdict == "failed"]
-    caution = scope_note
+    caution = "" if held else scope_note
     if failed:
         first_problem = views[failed[0]]["plain"]["headline"]
         caution = _ru.check_first(first_problem) if russian else f"Check the data first: {first_problem}"
     titles = _ru.TASK_WORDS if russian else TASK_WORDS
     shown = [views[i] for i in data_checks + answer + highlights + blocked + ([data] if data is not None else [])]
+    gate_view = _gate_view(gate, language)
+    if held:
+        headline = gate_view.get("headline") or headline
     return {
         "contract": REPORT_CONTRACT,
         "language": language,
+        "gate": gate_view,
         "question_task": task,
         "question_task_title": titles.get(task, (None,))[0] if task else None,
         "question_columns": asked,
@@ -804,12 +817,17 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     }
 
 
+def _gate_view(gate: Optional[Mapping[str, Any]], language: str) -> Dict[str, Any]:
+    return describe_gate(gate if isinstance(gate, Mapping) else {"status": "answer"}, language)
+
+
 def safe_build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[str, Any]] = None,
                                 domain: Optional[Mapping[str, Any]] = None,
-                                context: Optional[Mapping[str, Any]] = None, language: str = "en") -> Dict[str, Any]:
+                                context: Optional[Mapping[str, Any]] = None, language: str = "en", *,
+                                gate: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """:func:`build_two_level_report` for the dashboard: a failure gives an empty report, not a broken upload."""
     try:
-        return build_two_level_report(bundle, route, domain, context, language)
+        return build_two_level_report(bundle, route, domain, context, language, gate=gate)
     except Exception as error:  # noqa: BLE001 - the dashboard must still render
         return {"contract": REPORT_CONTRACT, "language": "en", "error": f"{type(error).__name__}: {error}", "headline": "", "caution": "",
                 "answer": [], "data": None, "data_checks": [], "domain": None, "highlights": [], "not_checked": [],
@@ -828,5 +846,6 @@ def report_in(dashboard: Mapping[str, Any], language: str) -> Dict[str, Any]:
     if language not in LANGUAGES or stored.get("language", "en") == language or not dashboard.get("findings"):
         return dict(stored)
     report = safe_build_two_level_report(dashboard.get("findings"), dashboard.get("task_route"),
-                                         dashboard.get("domain"), dashboard.get("analysis_context"), language)
+                                         dashboard.get("domain"), dashboard.get("analysis_context"), language,
+                                         gate=dashboard.get("question_check"))
     return report if report.get("appendix") or not stored.get("appendix") else dict(stored)

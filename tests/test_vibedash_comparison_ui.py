@@ -19,6 +19,7 @@ def _ui_app():
         "vibedash.index": "/vibedash/",
         "vibedash.preview": "/vibedash/preview",
         "vibedash.dataset_readiness": "/vibedash/readiness",
+        "vibedash.question_check": "/vibedash/question-check",
         "vibedash.task_brief_review": "/vibedash/task-brief",
         "vibedash.forecast_plan_review": "/vibedash/forecast-plan",
         "vibedash.create_analysis_job": "/vibedash/jobs",
