@@ -794,6 +794,10 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     gate_view = _gate_view(gate, language)
     if held:
         headline = gate_view.get("headline") or headline
+    elif gate_view.get("status") == "limit":
+        # The limit stands next to the answer; when the answer would mislead without it, it is the headline.
+        headline = gate_view.get("headline") or headline
+        caution = " ".join(note for note in [*gate_view.get("notes", []), caution] if note)
     return {
         "contract": REPORT_CONTRACT,
         "language": language,

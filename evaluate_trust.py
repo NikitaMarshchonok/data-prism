@@ -1,7 +1,8 @@
 """Run the ask-or-stop traps through the web app as a user would, and score what the person sees.
 
     python evaluate_trust.py              # development set (vibedash/trust_cases.py)
-    python evaluate_trust.py --holdout    # blind set (vibedash/trust_holdout_cases.py)
+    python evaluate_trust.py --holdout    # first blind set (vibedash/trust_holdout_cases.py)
+    python evaluate_trust.py --holdout2   # second blind set (stops and limits next to an answer)
     python evaluate_trust.py --only simpson --only one_outlier
 
 Each case goes through the same requests a browser makes: the data check with the question
@@ -71,13 +72,14 @@ def run(cases: List[TrustCase]) -> Dict[str, Any]:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--holdout", action="store_true", help="the blind set instead of the development set")
+    parser.add_argument("--holdout", action="store_true", help="the first blind set instead of the development set")
+    parser.add_argument("--holdout2", action="store_true", help="the second blind set (step 29b)")
     parser.add_argument("--only", action="append", default=[], help="case name; repeat for several")
     parser.add_argument("--json", type=Path, help="write the full results to this file")
     args = parser.parse_args(argv)
     warnings.simplefilter("ignore")
     logging.disable(logging.CRITICAL)
-    pool = trust_holdout_cases.CASES if args.holdout else CASES
+    pool = (trust_holdout_cases.CASES_2 if args.holdout2 else trust_holdout_cases.CASES if args.holdout else CASES)
     cases = [case for case in pool if not args.only or case.name in args.only]
     result = run(cases)
     counts = result["counts"]

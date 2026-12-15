@@ -32,7 +32,7 @@ import pandas as pd
 
 CONTRACT = "question-check-v1"
 ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_tasks", "unclear_task",
-             "missing_change_date", "missing_target")
+             "missing_change_date", "missing_target", "missing_measure")
 STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure")
 MAX_OPTIONS = 6
 
@@ -132,6 +132,10 @@ TASK_QUESTIONS = {
            "describe": "Сделай обзор данных", "change_effect": "Изменился ли {m} после изменения?"},
 }
 COMPARE_QUESTION = {"en": "Compare {m} across {g}", "ru": "Сравни {m} по {g}"}
+JUDGED_QUESTION = {"en": "{q}, judged by {m}?", "ru": "{q}, если судить по {m}?"}
+# "does open surgery work better", "лучше, чем": a comparison that needs to know what "better" is measured by.
+_BETTER = re.compile(r"\b(?:works?|worked|performs?|performed|does|do|did)\s+better\b|\bbetter\s+than\b"
+                     r"|\b(?:работает|работают|работал\w*|сработал\w*)\s+лучше\b|\bлучше\s*,?\s*чем\b", re.IGNORECASE)
 
 
 def language_of(question: str) -> str:
@@ -341,6 +345,27 @@ def _group_items(question: str, frame: pd.DataFrame, roles: Mapping[str, str], v
     return []
 
 
+def _better_items(question: str, frame: pd.DataFrame, roles: Mapping[str, str], words: Sequence[str],
+                  task: Optional[str], language: str) -> List[Dict[str, Any]]:
+    """"Does open surgery work better?" with no outcome named: better by which column?"""
+    if task == "experiment" or not _BETTER.search(question):
+        return []  # an experiment readout already knows its metric
+    candidates = [str(column) for column in frame.columns
+                  if roles.get(str(column)) not in {"identifier", "temporal"}
+                  and (roles.get(str(column)) == "measure" or frame[column].nunique(dropna=True) == 2)]
+    named = [column for column in candidates
+             if any(_same_stem(variant, token) for word in words for variant in _variants(word)
+                    for token in _column_tokens(column))]
+    if any(roles.get(column) == "measure" for column in named) or len(named) >= 2:
+        return []  # the outcome is named
+    options = [column for column in candidates if column not in named]
+    if not options:
+        return []
+    base = question.strip().rstrip("?").rstrip()
+    return [_item("missing_measure", {}, [{"label": column, "question": JUDGED_QUESTION[language].format(q=base, m=column)}
+                                          for column in options])]
+
+
 def _years(time: Optional[Mapping[str, Any]]) -> Optional[Tuple[int, int]]:
     if not time:
         return None
@@ -427,7 +452,8 @@ def check_question(question: str, frame: pd.DataFrame, profile: Mapping[str, Any
     items += _group_items(question, frame, roles, values, measure, language)
     if not measure_items:
         # A question about a measure the table lacks is asked about once, not again as an unclear task.
-        items += _route_items(route or {}, profile, frame, roles, measure, language)
+        better = _better_items(question, frame, roles, words, (route or {}).get("task"), language)
+        items += better or _route_items(route or {}, profile, frame, roles, measure, language)
     if not items:
         return result
     if any(item["kind"] == "stop" for item in items):

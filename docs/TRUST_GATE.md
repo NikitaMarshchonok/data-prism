@@ -27,6 +27,7 @@ profit fall?"), the answer was about another column.
 | `unclear_task` | ask | No task the product knows ("is this good or bad?") |
 | `missing_change_date` | ask | The effect of a change, with no date and no on/off column |
 | `missing_target` | ask | A prediction with no outcome named |
+| `missing_measure` | ask | "Does open surgery work better?" with no outcome named: better by which column? |
 | `period_outside` | stop | Every year the question names lies outside the data's dates |
 | `identifier_measure` | stop | The measure named is an identifier ("average customer_id") |
 | `task_not_supported` | stop | The task needs data of another shape (a trend with no dates) |
@@ -70,10 +71,71 @@ are not independent) is a policy of the statistical engine, left for 29b.
 The earlier exams did not move: real-data development 36 correct / 4 honest / 0 wrong, blind exam
 26 / 1 / 2, several files 10 / 10, the router's 136 cases and the 216 question-focus cases.
 
+## Step 29b: the data behind the answer
+
+A question can fit the table and the answer can still mislead: the measure is mostly empty, one row
+makes the whole link, a column was written after the outcome.  After the engines run, the subject of
+the answer (the measure, the outcome, the two columns of a link or a comparison) is checked
+(`src/answer_checks.py`, combined in `vibedash/answer_gate.py`).  The empty and constant measure
+checks also run before the run, so the landing card says so before anything is computed.
+
+| Code | Effect | When |
+|---|---|---|
+| `measure_missing` | stop | The named measure is empty in 70% of rows or more |
+| `measure_constant` | stop | The named measure has one value |
+| `target_one_class` | stop | The outcome to predict has one value ("nobody cancelled") |
+| `target_leak` | limit, replaces the headline | One column predicts the outcome almost perfectly (rank AUC >= 0.98): it was probably written after it; the model is retrained without it and the page says so |
+| `influential_point` | limit, replaces the headline | Without one row (largest Cook's distance, or one of the 5 highest-leverage rows) the correlation moves by 0.3 or more, changes sign, or a "formula" link exists only because of that row |
+| `mixed_scale` | limit, replaces the headline | One group's median is about a conversion factor (60, 100, 1000, 1024, 3600, 10 000, 86 400, a million; within x1.25) times another's, with the same relative spread: probably other units |
+| `third_factor` | limit, replaces the headline | A gap of at least two standard errors between two groups turns the other way once compared within the levels of another column (Simpson's paradox) |
+| `causal_question` | limit, a note | The question asks for a cause ("does X cause Y", «из-за чего»), the data is observed, not assigned at random |
+
+Order: stop > ask > limit > answer.  A replacing limit becomes the headline and the numbers stay
+below it; a note goes into the caution next to the answer.
+
+Engine changes found by the traps: the A/B engine reads `treated`/`exposed`/`intervention` as a
+split and prefers the column named in the question; labels such as `old_subject`/`new_subject` count
+as arms; when the router picks an experiment readout the A/B engine runs even if the question did
+not say "A/B test"; a yes/no cause question ("does X affect Y?") is a link, not a driver analysis;
+an effect of a change with no date asks first; "the heaviest", "works better" are comparisons.  The
+statistical engine no longer withholds a link when rows are distinct units (a unique id) spread
+over fewer than 8 groups: it tests the link within the groups (demeaned correlation) and says so.
+
+### Numbers
+
+| Set | After 29a | After 29b |
+|---|---|---|
+| Development, 32 | 25 right, 7 wrong | 32 right |
+| Blind set 1, 30 (no longer blind: seen after 29a) | 20 right (first run) | 30 right |
+| Blind set 2, 14, written 2026-12-15 before the run | - | first run: 10 right, 4 safe, 0 wrong; now 12 right, 2 safe, 0 wrong |
+
+The four "safe" cases of the second set's first run were all asks where a stop or a limit was
+expected.  General causes were fixed after the run: an empty or constant measure now stops before
+the run instead of being asked about, and "the heaviest" / "works better" are read as comparisons.
+Two stay safe: `subs_nobody_cancelled` (the
+outcome is not named, so the product asks which column to predict before it can see that it has one
+value) and `kidney_simpson` ("does open surgery work better?" asks which column "better" means; the
+planted effect is weak: with `success` chosen the overall gap is 1.97 standard errors and the two
+stone sizes disagree, so no limit is named and the answer is "no reliable difference").
+
+The final run also caught three regressions introduced during the step and fixed before delivery:
+panel forecasts did not run (an edit moved them under the experiment branch), "other units" fired
+on real planets data (`orbital_period` by discovery method, 4812 times: a real gap, hence the
+conversion-factor rule), and "work better" without a measure answered about another pair of
+columns (hence `missing_measure`).
+
+Earlier exams did not move: real-data development 36 correct / 4 honest / 0 wrong, blind exam
+26 / 1 / 2, several files 10 / 10.
+
 ## Limits
 
 * The check reads question shapes in English and Russian only; other wording passes through.
 * The Russian word list is small (about 60 stems); an unknown word in a recognised shape asks.
-* Data checks for the named measure (mostly empty, constant, too few rows per group) and the
-  limits next to an answer (target leakage, cause asked of observational data, one influential
-  row, mixed units, a third factor that reverses a comparison) are step 29b.
+* Data checks look at the columns of the answer only; a problem in another column is not named.
+* `mixed_scale` knows common conversion factors only; a slip by another factor is not seen, and a
+  real gap close to a factor (about a third of ratios above 50) with the same spread is flagged.
+* `third_factor` looks at category columns with 2-10 levels and two-group comparisons only; a
+  confounder that is a number, or a reversal across three or more groups, is not seen.
+* Leakage is judged by one column at a time; two columns that leak together are not seen.
+* `causal_question` names the limit; it does not estimate the cause (that is step 31: an effect
+  without an experiment).
