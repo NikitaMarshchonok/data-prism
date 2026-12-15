@@ -41,6 +41,7 @@ from .data_profile import safe_profile_data
 from .findings import collect_findings
 from .two_level_report import safe_build_two_level_report
 from src.question_check import safe_check_question
+from .answer_gate import combine as combine_gate, prediction_frame, safe_answer_items
 from src.core.domain_pack import safe_apply_domain
 from .panel_forecast_task import safe_run_panel_forecast, safe_run_series_forecast
 from .prediction_task import safe_run_prediction
@@ -339,19 +340,39 @@ def generate_dashboard_data(
     result["domain"] = safe_apply_domain(filtered_df, result["data_profile"], prompt)
     result["task_route"] = safe_route_task(result["data_profile"], prompt, domain=result["domain"])
     route = result["task_route"]
+    if route.get("task") == "experiment" and route.get("status") == "routed" and ab_test.get("status") == "not_requested":
+        # The router read the question as a readout of the split the profile found ("did the new checkout increase
+        # purchases?" on control/new_checkout rows): run the A/B engine as asked for one.
+        ab_test = ABTestEngine(filtered_df, prompt=f"{prompt} A/B test", column_profiles=column_profiles,
+                               analysis_context=analysis_context).analyze()
+        result["ab_test"] = ab_test
     if route.get("task") == "forecast_panel" and route.get("status") == "routed":
         # Forecasts and predictions run only when the router chose them; the others run on every upload.
         result["panel_forecast"] = safe_run_panel_forecast(filtered_df, result["data_profile"], prompt)
     if route.get("task") == "forecast_series" and route.get("status") == "routed":
         result["series_forecast"] = safe_run_series_forecast(filtered_df, result["data_profile"], prompt)
+    leaks: List[Dict[str, Any]] = []
     if route.get("task") == "predict" and route.get("status") == "routed":
-        result["prediction"] = safe_run_prediction(filtered_df, result["data_profile"], route, prompt)
+        # A column that tells the outcome almost perfectly is recorded after it: the model learns without it.
+        model_df, leaks = prediction_frame(filtered_df, route, result["data_profile"].get("roles") or {})
+        result["prediction"] = safe_run_prediction(model_df, result["data_profile"], route, prompt)
+        if leaks and isinstance(result["prediction"].get("notes"), list):
+            result["prediction"]["notes"].append(
+                "Left out as probably recorded after the outcome: " + ", ".join(leak["column"] for leak in leaks) + ".")
     result["findings"] = collect_findings(result, filtered_df)
     # Ask or stop instead of answering another question: the report leads with this when it is not "answer".
     result["question_check"] = safe_check_question(prompt, filtered_df, result["data_profile"], route)
-    result["two_level_report"] = safe_build_two_level_report(result["findings"], route, result["domain"],
-                                                             result.get("analysis_context"),
-                                                             gate=result["question_check"])
+    report = safe_build_two_level_report(result["findings"], route, result["domain"], result.get("analysis_context"),
+                                         gate=result["question_check"])
+    if result["question_check"].get("status") in {"answer", "ask"}:
+        # The question fits; now the data behind the answer: an empty measure, a leak, one row that makes it...
+        # (when the wording is unclear, only an empty or constant measure is said instead).
+        items = safe_answer_items(filtered_df, prompt, result["data_profile"], route, report, leaks)
+        if items:
+            result["question_check"] = combine_gate(result["question_check"], items)
+            report = safe_build_two_level_report(result["findings"], route, result["domain"],
+                                                 result.get("analysis_context"), gate=result["question_check"])
+    result["two_level_report"] = report
     return result
 
 

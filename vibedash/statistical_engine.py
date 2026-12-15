@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from src.column_semantics import columns_for_role, profile_dataframe_columns
 from src.analysis_context import is_relevant
@@ -139,6 +140,9 @@ class StatisticalValidationEngine:
         self._periods: Optional[pd.Series] = None
         self.series_design: Optional[Dict[str, Any]] = None
         self._windows: Optional[pd.Series] = None
+        # Distinct units (one row each) grouped in a few strata (students in 3 schools): links are tested within strata.
+        self._strata: Optional[pd.Series] = None
+        self._strata_column: Optional[str] = None
         self._tested_pairs: List[List[str]] = []
         self._shared_cache: Dict[Any, Optional[str]] = {}
         self._side_cache: Dict[Any, bool] = {}
@@ -182,7 +186,13 @@ class StatisticalValidationEngine:
                 self.panel_design = panel
                 self._periods = panel["codes"]
         elif design is not None and design["entity_count"] < MIN_ENTITIES:
-            return self._few_entities_report(design)
+            if not self._rows_are_distinct_units(design):
+                return self._few_entities_report(design)
+            # Every row is its own unit (a student), the few-valued column only groups them (3 schools): rows are
+            # not repeats of one unit, so links are tested within each group instead of being withheld.
+            self._strata = self.df[design["entity_column"]].astype(str).where(self.df[design["entity_column"]].notna())
+            self._strata_column = str(design["entity_column"])
+            design = None
         self.entity_design = design
         self._entities = entity_labels(self.df, design)
 
@@ -406,6 +416,19 @@ class StatisticalValidationEngine:
                     limitations = [
                         self._period_limitation("Values are", pooled=estimates["pearson_r"]),
                     ] + self._clustered_limitations(extra["window_count"], extra["rows_tested"]) + limitations
+                elif self._strata is not None:
+                    within = self._within_strata(paired)
+                    if within is None:
+                        continue
+                    correlation, p_value, (lower, upper), levels = within
+                    method = f"Within-{self._strata_column} correlation ({levels} {self._strata_column} effects removed)"
+                    estimates["within_strata_r"] = round(correlation, 6)
+                    limitations = [
+                        f"Rows are distinct units grouped in {levels} {self._strata_column} values: each "
+                        f"{self._strata_column}'s own level is removed and the link is tested within them "
+                        f"(pooled r={estimates['pearson_r']:.2f}). With so few {self._strata_column} values nothing "
+                        f"can be said about differences between them.",
+                    ] + limitations
                 elif self._entities is not None:
                     clustered = self._clustered_correlation(paired)
                     if clustered is None:
@@ -1735,6 +1758,42 @@ class StatisticalValidationEngine:
                 f"Other columns also repeat ({', '.join(others)}); dependence through them is not modelled as a second clustering level."
             )
         return notes
+
+    def _rows_are_distinct_units(self, design: Mapping[str, Any]) -> bool:
+        """Another column names each row once (``student_id`` unique per row): rows are units, not repeats."""
+        rows = len(self.df)
+        if rows < MIN_PAIRED_SAMPLE:
+            return False
+        for column in self.df.columns:
+            if column == design["entity_column"]:
+                continue
+            profile = self.column_profiles.get(column) or {}
+            series = self.df[column]
+            if profile.get("role") != "identifier" or series.notna().sum() < 0.95 * rows:
+                continue
+            if series.nunique(dropna=True) == int(series.notna().sum()):
+                return True
+        return False
+
+    def _within_strata(self, paired: pd.DataFrame) -> Optional[tuple]:
+        """Pearson r after removing each stratum's mean from both columns, tested with the strata as fixed effects."""
+        strata = self._strata.loc[paired.index]
+        keep = strata.notna()
+        frame, strata = paired[keep], strata[keep]
+        levels = int(strata.nunique())
+        dof = len(frame) - levels - 1
+        if levels < 2 or dof < MIN_PAIRED_SAMPLE:
+            return None
+        left = frame["left"] - frame.groupby(strata)["left"].transform("mean")
+        right = frame["right"] - frame.groupby(strata)["right"].transform("mean")
+        if left.std() == 0 or right.std() == 0:
+            return None
+        r = float(np.clip(left.corr(right), -0.999999, 0.999999))
+        t_value = r * np.sqrt(dof / (1 - r ** 2))
+        p_value = float(2 * stats.t.sf(abs(t_value), dof))
+        half = 1.959963984540054 / np.sqrt(max(dof - 1, 1))
+        lower, upper = float(np.tanh(np.arctanh(r) - half)), float(np.tanh(np.arctanh(r) + half))
+        return r, p_value, (lower, upper), levels
 
     def _few_entities_report(self, design: Mapping[str, Any]) -> Dict[str, Any]:
         entity = design["entity_column"]

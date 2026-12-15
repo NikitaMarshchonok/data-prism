@@ -33,6 +33,8 @@ MESSAGES = {
     "missing_change_date": ("When did the change start? Add the date to the question, for example “after 2024-03-01”.",
                             "Когда началось изменение? Добавьте дату в вопрос, например «после 2024-03-01»."),
     "missing_target": ("Which column should be predicted?", "Какой столбец нужно предсказать?"),
+    "missing_measure": ("Better by what? Pick the column that says how well it went.",
+                        "Лучше по какому показателю? Выберите столбец, по которому судить."),
     "period_outside": ("The data covers {first} to {last}; it has nothing for {asked}.",
                        "Данные охватывают период с {first} по {last}; за {asked} в них ничего нет."),
     "task_not_supported": ("This data cannot answer that kind of question. {reason}",
@@ -41,10 +43,41 @@ MESSAGES = {
                            "change means nothing. Which measure did you mean?",
                            "«{column}» — это идентификатор, то есть метка строки, а не показатель: его среднее или "
                            "изменение ничего не значат. Какой показатель вы имели в виду?"),
+    "measure_missing": ("“{column}” is empty in {share} of rows ({present} of {rows} filled): too little to answer from.",
+                        "«{column}» пуст в {share} строк (заполнено {present} из {rows}): этого мало для ответа."),
+    "measure_constant": ("“{column}” has the same value ({value}) in every row: nothing in it can differ or change.",
+                         "У «{column}» во всех строках одно значение ({value}): в нём нечему различаться или меняться."),
+    "target_one_class": ("“{column}” has one value only ({value}): there is nothing to predict.",
+                         "У «{column}» только одно значение ({value}): предсказывать нечего."),
+    "target_leak": ("{columns} tells “{target}” almost perfectly on its own (AUC {auc}): it is most likely recorded "
+                    "after the outcome. The model below learned without it; check that column before using any model.",
+                    "{columns} почти безошибочно указывает на «{target}» сам по себе (AUC {auc}): скорее всего, он "
+                    "записан уже после исхода. Модель ниже обучена без него; проверьте этот столбец, прежде чем "
+                    "использовать модель."),
+    "influential_point": ("One row makes this link: with row {row} (“{x}” = {x_value}, “{y}” = {y_value}) r = {r_all}, "
+                          "without it r = {r_rest}. Check that row before trusting the link.",
+                          "Эту связь создаёт одна строка: со строкой {row} («{x}» = {x_value}, «{y}» = {y_value}) "
+                          "r = {r_all}, без неё r = {r_rest}. Проверьте эту строку, прежде чем доверять связи."),
+    "mixed_scale": ("“{measure}” in “{high}” is about {ratio} times “{low}”: probably other units (cents, thousands), "
+                    "not a real difference. Bring the values to one unit before comparing.",
+                    "«{measure}» в группе «{high}» примерно в {ratio} раз больше, чем в «{low}»: вероятно, это другие "
+                    "единицы (центы, тысячи), а не реальная разница. Приведите значения к одной единице, прежде чем "
+                    "сравнивать."),
+    "third_factor": ("Overall, “{factor}” = {high} goes with {direction} “{outcome}”, but compared within the same "
+                     "“{stratum}” it is the other way: “{stratum}” explains the overall gap (Simpson's paradox). "
+                     "Compare within “{stratum}”.",
+                     "В целом при «{factor}» = {high} показатель «{outcome}» {direction}, но при сравнении внутри "
+                     "одинаковых «{stratum}» наоборот: общий разрыв объясняет «{stratum}» (парадокс Симпсона). "
+                     "Сравнивайте внутри «{stratum}»."),
+    "causal_question": ("This data was observed, not assigned at random: it shows a link, not a cause. Other "
+                        "differences between the rows can explain it.",
+                        "Эти данные наблюдались, а не назначались случайно: они показывают связь, а не причину. Её "
+                        "могут объяснять другие различия между строками."),
 }
 TITLES = {
     "ask": ("Before answering: one question", "Перед ответом нужно уточнить"),
     "stop": ("This data cannot answer the question", "Эти данные не отвечают на этот вопрос"),
+    "limit": ("Read this answer with its limit", "Читайте ответ с учётом ограничения"),
 }
 NOT_THE_ANSWER = ("What follows is an overview of the data, not an answer to your question.",
                   "Ниже обзор данных, а не ответ на ваш вопрос.")
@@ -68,6 +101,14 @@ def message(item: Mapping[str, Any], language: str = "en") -> str:
         values["groups"] = _names([str(value) for value in values.get("groups") or []], language)
     if code == "period_outside":
         values["asked"] = ", ".join(str(year) for year in values.get("asked") or [])
+    if code == "measure_missing":
+        values["share"] = f"{float(values.get('share') or 0):.0%}"
+    if code == "target_leak":
+        values["columns"] = _names([str(value) for value in values.get("columns") or []], language).replace(
+            " или ", " и ").replace(" or ", " and ")
+    if code == "third_factor":
+        lower = float(values.get("overall") or 0) < 0
+        values["direction"] = ("ниже" if lower else "выше") if russian else ("a lower" if lower else "a higher")
     if code == "task_not_supported" and russian:
         values["task"] = _ru.TASK_WORDS.get(str(values.get("task")), (str(values.get("task")),))[0]
     try:
@@ -89,6 +130,11 @@ def describe(check: Optional[Mapping[str, Any]], language: str = "en") -> Dict[s
         out["title"] = TITLES[status][1 if russian else 0]
         out["headline"] = items[0]["message"] if items else out["title"]
         out["not_the_answer"] = NOT_THE_ANSWER[1 if russian else 0]
+    if status == "limit":
+        replacing = [item for item in items if item.get("replace")]
+        out["headline"] = replacing[0]["message"] if replacing else ""
+        out["notes"] = [item["message"] for item in items if not item.get("replace") or item is not replacing[0]]
+        out.pop("not_the_answer", None)
     return out
 
 
@@ -102,4 +148,12 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
         profile = safe_profile_data(frame, prompt=question)
     if route is None:
         route = safe_route_task(profile, question, domain=safe_apply_domain(frame, profile, question))
-    return safe_check_question(question, frame, profile, route)
+    check = safe_check_question(question, frame, profile, route)
+    try:
+        # An empty or constant measure is known before the run too: say it instead of asking about wording.
+        from .answer_gate import combine, named_columns
+        from src.answer_checks import measure_items
+        roles = {str(column): str(role) for column, role in (profile.get("roles") or {}).items()}
+        return combine(check, measure_items(frame, named_columns(frame, question, roles)))
+    except Exception:  # noqa: BLE001 - the question check stands on its own
+        return check

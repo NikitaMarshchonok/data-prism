@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from src.column_semantics import column_terms
 from src.core.catalog import AVAILABILITY, TASKS, passports_for
 from src.core.domain_pack import target_for_question
+from src.answer_checks import asks_for_cause
 
 ROUTE_CONTRACT = "task-route-v1"
 STATUSES = ("routed", "needs_clarification", "not_supported_by_data", "unknown_task")
@@ -104,7 +105,10 @@ CUES = {
         r"\b(?:more|less)\s+often\b", r"\bhave\s+(?:more|fewer|less)\b", r"\bчаще\b", r"\bреже\b",
         # "which channel has the highest revenue", "какой склад отгружает больше заказов": groups ranked by a measure.
         r"\b(?:which|what)\s+\w+\s+(?:\w+\s+)?(?:has|have|had|gets?|brings?|makes?|scores?|generates?|sells?|ships?|earns?)"
-        r"\s+(?:the\s+)?(?:highest|lowest|most|least|best|worst|biggest|largest|smallest|more|fewer|less|higher|lower)\b",
+        r"\s+(?:the\s+)?(?:highest|lowest|most|least|best|worst|biggest|largest|smallest|more|fewer|less|higher|lower"
+        r"|\w{3,}est)\b",
+        # "does open surgery work better", "is plan A better than plan B": a comparison of groups.
+        r"\bworks?\s+better\b", r"\bbetter\s+than\b", r"\bработает\s+лучше\b",
         r"\bкак(?:ой|ая|ое|ие)\s+\w+\s+(?:\w+\s+)?(?:больше|меньше|выше|ниже|лучше|хуже)\b",
 
         # "что влияет на выручку": what a measure goes with (as "what affects revenue").
@@ -196,6 +200,12 @@ def _intents(question: str, profile: Mapping[str, Any]) -> Dict[str, List[str]]:
         found.pop("trends", None)
         if not profile.get("change"):
             found.pop("change_effect", None)
+    # "Does ad spend cause revenue to grow?", «из-за тренировок растут результаты?»: a yes/no question about a
+    # cause is answered with the link between the two (and its limit), not with the latest change or a trend.
+    if asks_for_cause(question) and "experiment" not in found and not profile.get("change"):
+        for name in ("drivers", "trends", "change_effect"):
+            found.pop(name, None)
+        found.setdefault("associations", []).append("a question about a cause")
     return found
 
 
@@ -208,6 +218,10 @@ def _fit(task: str, profile: Mapping[str, Any], target: Optional[str]) -> Tuple[
     """Whether the data can answer the task: (status, reasons, questions)."""
     time = profile.get("time")
     shapes = _usable(profile)
+    if task == "change_effect" and not profile.get("change"):
+        # Without a date or an on/off column there is nothing to compare; ask, whatever the table's shape.
+        return "needs_clarification", ["The question does not say when the change started, and no on/off column marks it."], [
+            "When did the change start (a date)?", "Or which column marks the rows after the change?"]
     if task in TIME_TASKS:
         if time is None:
             return "not_supported_by_data", ["This task needs a date column; the table has no time axis."], []

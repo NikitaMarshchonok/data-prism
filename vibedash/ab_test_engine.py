@@ -69,6 +69,8 @@ _INTENT = re.compile(
 VARIANT_TERMS = frozenset({
     "variant", "variation", "group", "arm", "bucket", "treatment", "experiment", "version", "ab", "test",
     "condition", "split", "вариант", "группа", "версия", "эксперимент", "тест",
+    # A 0/1 column named for the treatment says which rows got it ("treated", "exposed").
+    "treated", "treat", "exposed", "intervention",
 })
 CONTROL_LABELS = ("control", "ctrl", "a", "old", "baseline", "default", "original", "current", "base",
                   "контроль", "контрольная", "старый", "старая", "a-control", "0")
@@ -236,8 +238,11 @@ class ABTestEngine:
         return inferred if inferred != "none" else "number"
 
     def _named(self, column: Any) -> bool:
+        """The column's name in the question, also with spaces for underscores ("subject line" for subject_line)."""
         name = _label(column)
-        return bool(name) and bool(re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", self.prompt, re.IGNORECASE))
+        names = {name, re.sub(r"[_\-]+", " ", name)}
+        return bool(name) and any(re.search(rf"(?<![\w]){re.escape(text)}(?![\w])", self.prompt, re.IGNORECASE)
+                                  for text in names if text)
 
     # ---------------------------------------------------------------- design
 
@@ -270,7 +275,8 @@ class ABTestEngine:
             mentioned = self._named(column)
             if not (pattern and named and explicit or (asked and (named or pattern or mentioned))):
                 continue
-            score = (int(mentioned), int(named) + int(pattern), -len(counts))
+            # A column named as the split outranks one whose labels only look like arms (hospital A/B).
+            score = (int(mentioned), int(named), int(pattern), -len(counts))
             if best is None or score > best[0]:
                 best = (score, column, counts)
         if best is None:

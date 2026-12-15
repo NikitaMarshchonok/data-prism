@@ -24,6 +24,8 @@ reads it.  Every conclusion carries its reason so a person can check it.
 
 from __future__ import annotations
 
+import re
+
 import warnings
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -171,7 +173,13 @@ def _arm_labels(design: Mapping[str, Any]) -> bool:
         return True
     named = bool(column_terms(design["column"]) & VARIANT_TERMS)
     arm_like = set(CONTROL_LABELS) | set(TREATMENT_LABELS)
-    return named and labels <= arm_like and not labels <= {"0", "1"}
+    if named and labels <= arm_like and not labels <= {"0", "1"}:
+        return True
+    # "old_subject" / "new_subject", "old-design" / "new-design": every label carries an arm word.
+    words = [set(re.split(r"[^a-zа-яё0-9]+", label)) - {""} for label in labels]
+    long_arms = {word for word in arm_like if len(word) > 1 and not word.isdigit()}
+    return len(words) >= 2 and all(word_set & long_arms for word_set in words) and len(
+        {frozenset(word_set & long_arms) for word_set in words}) == len(words)
 
 
 def _experiment(frame: pd.DataFrame, profiles: Mapping[Any, Mapping[str, Any]], prompt: str) -> Optional[Dict[str, Any]]:

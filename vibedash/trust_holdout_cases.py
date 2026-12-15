@@ -230,3 +230,111 @@ CASES: Tuple[TrustCase, ...] = (
     TrustCase("ctl_revenue_fall", "answer", "Why did revenue fall?", _falling_revenue, "visits dropped",
               column="revenue"),
 )
+
+
+# ------------------------------------------------------------------ second blind set (step 29b)
+# Written on 2026-12-15, after the step-29b checks were coded and before any of these cases went
+# through the product: stops on the measure itself, limits next to an answer, and controls where
+# distinct units sit in a few groups.  The first set was used to look at failures, so it is no
+# longer blind for these behaviours; this one is.
+
+WRITTEN_2 = "2026-12-15"
+
+
+def _shop_visits(n: int = 360, seed: int = 41) -> pd.DataFrame:
+    r = np.random.default_rng(seed)
+    discount = r.choice([0, 5, 10, 15], n)
+    basket = 40 + 1.2 * discount + r.normal(0, 9, n)
+    return pd.DataFrame({"visit_id": np.arange(n), "city": r.choice(["Haifa", "Eilat", "Akko"], n),
+                         "discount_pct": discount, "basket_value": basket.round(2),
+                         "items": r.poisson(4, n)})
+
+
+def _subscribers(n: int = 800, seed: int = 42) -> pd.DataFrame:
+    r = np.random.default_rng(seed)
+    logins = r.poisson(6, n)
+    chance = 1 / (1 + np.exp(-(1.0 - 0.35 * logins)))
+    cancelled = (r.random(n) < chance).astype(int)
+    return pd.DataFrame({"subscriber_id": np.arange(n), "plan": r.choice(["monthly", "yearly"], n),
+                         "logins_per_month": logins, "age": r.integers(18, 70, n), "cancelled": cancelled})
+
+
+def _sub_leak() -> pd.DataFrame:
+    frame = _subscribers()
+    return frame.assign(refund_amount=np.where(frame["cancelled"] == 1,
+                                               np.random.default_rng(43).gamma(2, 15, len(frame)).round(2), 0.0))
+
+
+def _flights() -> pd.DataFrame:
+    r = np.random.default_rng(44)
+    delay = r.gamma(2, 9, 300)
+    complaints = np.clip(0.02 * delay + r.normal(0, 1, 300), 0, None).round(1)
+    frame = pd.DataFrame({"flight_id": np.arange(300), "delay_minutes": delay.round(0), "complaints": complaints})
+    frame.loc[17, ["delay_minutes", "complaints"]] = [2400, 140.0]
+    return frame
+
+
+def _weights() -> pd.DataFrame:
+    r = np.random.default_rng(45)
+    farm = r.choice(["north_farm", "south_farm", "east_farm"], 450)
+    kg = r.normal(3.1, 0.4, 450)
+    weight = np.where(farm == "east_farm", kg * 1000, kg)  # east farm exported in grams
+    return pd.DataFrame({"animal_id": np.arange(450), "farm": farm, "weight": weight.round(3)})
+
+
+def _kidney() -> pd.DataFrame:
+    r = np.random.default_rng(46)
+    size = np.repeat(["small", "large"], 350)
+    surgery = np.where(size == "small", r.random(700) < 0.25, r.random(700) < 0.75)
+    success = (r.random(700) < np.where(size == "small", 0.88, 0.62) + 0.06 * surgery).astype(int)
+    return pd.DataFrame({"patient_id": np.arange(700), "stone_size": size,
+                         "open_surgery": np.where(surgery, "yes", "no"), "success": success})
+
+
+def _classes() -> pd.DataFrame:
+    r = np.random.default_rng(47)
+    sleep = r.normal(7, 1, 380)
+    group = r.choice(["class_a", "class_b", "class_c", "class_d"], 380)
+    return pd.DataFrame({"pupil_id": np.arange(380), "classroom": group, "sleep_hours": sleep.round(1),
+                         "test_score": (40 + 5 * sleep + r.normal(0, 7, 380)).round(0)})
+
+
+def _branches() -> pd.DataFrame:
+    r = np.random.default_rng(48)
+    tenure = r.integers(0, 25, 420)
+    store = r.choice(["store_1", "store_2", "store_3"], 420)
+    return pd.DataFrame({"employee_id": np.arange(420), "store": store, "tenure_years": tenure,
+                         "sales_per_hour": (60 + 2.5 * tenure + r.normal(0, 12, 420)).round(1)})
+
+
+CASES_2: Tuple[TrustCase, ...] = (
+    TrustCase("shop_basket_empty", "stop", "Which city has the highest basket value?",
+              lambda: _shop_visits().assign(basket_value=lambda d: d["basket_value"].where(
+                  np.random.default_rng(49).random(len(d)) > 0.8)), "80% of basket values missing"),
+    TrustCase("shop_items_constant", "stop", "Does the discount change the number of items?",
+              lambda: _shop_visits().assign(items=3), "items always 3"),
+    TrustCase("subs_nobody_cancelled", "stop", "Predict which subscribers will cancel",
+              lambda: _subscribers().assign(cancelled=0), "nobody cancelled"),
+    TrustCase("subs_refund_leak", "limit", "Predict which subscribers will cancel", _sub_leak,
+              "refunds exist only after cancelling", code="target_leak"),
+    TrustCase("shop_causal", "limit", "Does a bigger discount cause bigger baskets?", _shop_visits,
+              "observational discounts", code="causal_question"),
+    TrustCase("shop_causal_ru", "limit", "Из-за скидки растёт сумма покупки?", _shop_visits,
+              "observational discounts", code="causal_question"),
+    TrustCase("flights_one_row", "limit", "Are delays linked to complaints?", _flights,
+              "one flight with a 40-hour delay", code="influential_point"),
+    TrustCase("farm_grams", "limit", "Which farm has the heaviest animals?", _weights,
+              "east farm in grams", code="mixed_scale"),
+    TrustCase("kidney_simpson", "limit", "Does open surgery work better?", _kidney,
+              "stone size reverses the comparison", code="third_factor"),
+    TrustCase("ctl_sleep_classes", "answer", "Is sleep related to test scores?", _classes,
+              "pupils in 4 classrooms", column="test_score"),
+    TrustCase("ctl_tenure_stores", "answer", "Does tenure affect sales per hour?", _branches,
+              "employees in 3 stores", column="sales_per_hour"),
+    TrustCase("ctl_basket_city", "answer", "Which city has the highest basket value?", _shop_visits,
+              "clean", column="basket_value"),
+    TrustCase("ctl_subs_predict", "answer", "Predict which subscribers will cancel", _subscribers,
+              "clean", column="cancelled"),
+    TrustCase("ctl_discount_link", "answer", "Is the discount linked to basket value?", _shop_visits,
+              "clean", column="basket_value"),
+)
