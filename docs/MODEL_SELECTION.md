@@ -64,6 +64,53 @@ autocorrelation: two unrelated trends look related under a free shuffle
 ladder left the baseline, it beats the baseline on the holdout and the test
 gives p ≤ 0.05.
 
+## How precise is the score?
+
+The plain answer says "a model predicts X better than a simple guess: about N% smaller errors".
+Until step 31 N came from one holdout of 20% of the rows.  Loading the same tables from a
+database (step 30) changed only the order of the rows, and N moved by up to 17 points; a study
+of 8 real tables, each shuffled 20 times, measured how much:
+
+| Table (rows) | One holdout: N from shuffle to shuffle (SD) | Mean of 10 holdouts (SD) |
+|---|---|---|
+| heart (303) | 0.114 (19% to 66% in 30 shuffles) | 0.033 |
+| pima (200) | 0.158 | 0.030 |
+| iris (150) | 0.169 | 0.031 |
+| titanic (891) | 0.066 | 0.022 |
+| credit (1 000) | 0.044 (and once in 30 shuffles not "better" at all) | 0.023 |
+| insurance (1 338) | 0.021 | 0.007 |
+
+Now the whole procedure (split, ladder by cross-validation, fit, score) is repeated on 10
+holdouts of other rows for tables up to 5 000 rows, 5 up to 50 000, and once above (where one
+holdout is large enough).  The reported N is the mean, and its range is the **Nadeau-Bengio
+corrected t interval**: the holdouts share rows, so their scores are not independent and the
+plain standard error is too small; the variance is inflated by test/train rows,
+`s² · (1/k + n_test/n_train)` (Nadeau & Bengio, 2003, "Inference for the Generalization Error").
+A time split cannot be repeated (the holdout must be the latest rows): there the range is a
+bootstrap of the one holdout in blocks of neighbouring rows; a group split resamples whole units.
+
+Is the range honest?  For each table the "stable" value was taken as the mean over all 200
+holdouts, and each shuffle's range was checked for containing it: the corrected interval of 10
+holdouts held it in 98.5% of shuffles (a 95% interval), narrower than the bootstrap range of one
+holdout, which held it in only 90% (46% on iris, where nearly perfect predictions make a single
+holdout's range too narrow).
+
+The plain level now says "about 46% smaller errors … with other such rows the gain is likely
+between 31% and 61%"; the expert level adds the method.  A gain whose range reaches zero is not
+reported as reliable even when the first holdout's permutation test passed.
+
+The first holdout still chooses and fits the model that is reported (calibration, threshold,
+permutation test); the repeats only measure how good such a model is.  The number therefore
+describes the procedure on data like this, not one fitted model, which is what a person deciding
+whether to use a model needs.  Cost: 10 fits instead of one on small tables (heart: 6 s; telco,
+7 043 rows and 5 repeats: 12 s; diamonds, 53 940 rows: one holdout, 9 s).
+
+Checked again with `evaluate_sources.py` (the same 63 questions from a file and from PostgreSQL,
+rows in another order): the same verdict 63 of 63 as before, the same headline in 57 instead of 54,
+and the 6 numbers that still differ now differ by 1 to 10 points instead of 2 to 17 (iris 83% /
+93%, the largest), with overlapping ranges.  The old exams are unchanged: development set 36 / 4
+/ 0, blind exam 26 / 1 / 2, several files 10 / 10, trust traps 32 / 32, 30 / 30 and 12 + 2 safe.
+
 ## Synthetic ground truth
 
 `src.model_selection_quality.evaluate_model_selection`, 20 seeds each:
@@ -95,7 +142,7 @@ test, calibration, threshold, target confirmation).
 
 * No tuning inside a rung (one setting per model); no feature engineering
   from dates or text.
-* The holdout is one split: its numbers have no interval.
+* Over time the score has one holdout (the latest rows) and a bootstrap range, not repeats.
 * Multi-class targets get the ladder and the holdout, not calibration or
   costs.
 * The model is not saved for scoring new rows; the dashboard shows the

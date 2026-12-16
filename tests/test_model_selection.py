@@ -11,7 +11,8 @@ from vibedash.i18n import install as install_i18n
 
 from src.core.adapters import prediction_findings
 from src.model_selection import (
-    RecentMean, _climb, _permutation_p, choose_scheme, choose_threshold, expected_calibration_error, select_model,
+    RecentMean, _climb, _permutation_p, _row_losses, _score, choose_scheme, choose_threshold,
+    error_reduction_interval, expected_calibration_error, repeat_count, repeated_holdout_interval, select_model,
 )
 from src.model_selection_quality import _cubic, _customers, _drifting, _risky, _rows
 from vibedash.audit_report import build_audit_report_context
@@ -115,6 +116,57 @@ class ProbabilityTest(unittest.TestCase):
         frame = _risky(np.random.default_rng(3))
         self.assertEqual(select_model(frame, "bad", costs={"false_positive": -1, "false_negative": 1})["status"], "error")
         self.assertEqual(select_model(frame.head(30), "bad")["status"], "error")
+
+
+class ScoreRangeTest(unittest.TestCase):
+    """One holdout is one sample of rows: the score comes with a range, and on small tables from many holdouts."""
+
+    def test_row_losses_average_to_the_score(self):
+        rng = np.random.default_rng(1)
+        y = rng.normal(size=50)
+        self.assertAlmostEqual(_row_losses("regression", y, y + 0.3).mean(), -_score("regression", y, y + 0.3))
+        outcome, probability = rng.integers(0, 2, 80), rng.uniform(0.05, 0.95, 80)
+        self.assertAlmostEqual(_row_losses("classification", outcome, probability).mean(),
+                               -_score("classification", outcome, probability, [0, 1]), places=6)
+        labels = np.array(["a", "b", "c"])[rng.integers(0, 3, 60)]
+        probabilities = rng.dirichlet([1, 1, 1], 60)
+        self.assertAlmostEqual(_row_losses("classification", labels, probabilities, ["a", "b", "c"]).mean(),
+                               -_score("classification", labels, probabilities, ["a", "b", "c"]), places=6)
+
+    def test_the_bootstrap_range_holds_the_estimate_and_resamples_units_or_blocks(self):
+        rng = np.random.default_rng(2)
+        model, baseline = rng.exponential(0.6, 200), rng.exponential(1.0, 200)
+        for scheme, groups in (("random", None), ("group", np.repeat(np.arange(40), 5)), ("time", None)):
+            with self.subTest(scheme=scheme):
+                result = error_reduction_interval(model, baseline, scheme=scheme, groups=groups)
+                self.assertAlmostEqual(result["estimate"], 1 - model.sum() / baseline.sum())
+                self.assertLess(result["low"], result["estimate"])
+                self.assertGreater(result["high"], result["estimate"])
+        self.assertIsNone(error_reduction_interval(model[:5], baseline[:5])["low"])
+
+    def test_repeated_holdouts_use_the_corrected_interval(self):
+        result = repeated_holdout_interval([0.2, 0.3, 0.25, 0.35, 0.15], 20, 80)
+        values = np.array([0.2, 0.3, 0.25, 0.35, 0.15])
+        half = 2.7764451 * values.std(ddof=1) * np.sqrt(1 / 5 + 20 / 80)
+        self.assertAlmostEqual(result["estimate"], 0.25)
+        self.assertAlmostEqual(result["low"], 0.25 - half, places=5)
+        self.assertAlmostEqual(result["high"], 0.25 + half, places=5)
+        self.assertIsNone(repeated_holdout_interval([0.2, 0.3], 20, 80)["low"])
+        self.assertEqual([repeat_count(300, "random"), repeat_count(7_000, "group"), repeat_count(80_000, "random"),
+                          repeat_count(300, "time")], [10, 5, 1, 1])
+
+    def test_a_small_table_gets_ten_holdouts_and_a_shaky_gain_is_not_supported(self):
+        frame = _rows(np.random.default_rng(3), "linear", 400)
+        report = _quiet(select_model, frame, "y")
+        repeats = report["holdout"]["repeats"]
+        self.assertEqual(repeats["count"], 10)
+        self.assertLess(repeats["low"], repeats["estimate"])
+        self.assertIn("holdouts of other rows", report["summary"])
+        effect = prediction_findings(report)[0].effect
+        self.assertEqual((effect.estimate, effect.low), (repeats["estimate"], repeats["low"]))
+        shaky = dict(repeats, low=-0.05)
+        with mock.patch("src.model_selection.repeated_holdout_interval", return_value=shaky):
+            self.assertFalse(_quiet(select_model, frame, "y")["supported"])
 
 
 class DashboardTest(unittest.TestCase):
