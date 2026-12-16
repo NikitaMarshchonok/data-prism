@@ -466,9 +466,13 @@ def _predict(finding: Finding) -> Tuple[str, str]:
         return (f"No model predicts {name} better than a simple guess.",
                 "On rows it had not seen, no model did reliably better than guessing the usual value.")
     if effect is not None and effect.scale == "relative":
-        return (f"A model predicts {name} better than a simple guess: about {_percent(effect.estimate)} smaller "
-                "errors on rows it had not seen.",
-                "It was checked the way it will be used, on rows it never saw while learning.")
+        headline = (f"A model predicts {name} better than a simple guess: about {_percent(effect.estimate)} smaller "
+                    "errors on rows it had not seen.")
+        if effect.low is None:
+            return headline, "It was checked the way it will be used, on rows it never saw while learning."
+        low = "almost none" if effect.low <= 0.005 else _percent(effect.low)
+        return headline, (f"It was checked on rows it never saw while learning; with other such rows the gain is "
+                          f"likely between {low} and {_percent(effect.high)}.")
     return (f"A model predicts {name} better than a simple guess.",
             "It was checked on rows it never saw while learning.")
 

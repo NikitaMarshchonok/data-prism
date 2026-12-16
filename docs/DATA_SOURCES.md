@@ -100,9 +100,9 @@ The prediction headline ("a model predicts X better than a simple guess: about N
 errors") is scored on one holdout of 20% of the rows.  On tables of 300-1 000 rows that number
 moves by 2-17 points when only the order of the same rows changes.  The verdict (better than a
 guess or not) did not change in any of the 63 questions, but the number is shown with more
-precision than it has.  Fixing it (a range for the number, from repeated holdouts or a bootstrap
-of the holdout) belongs to model selection (step 17), not to data sources, and is left as the next
-correctness task.
+precision than it has.  Step 31 fixed it in model selection: the number is now the mean of 10
+holdouts with a range (see MODEL_SELECTION.md, "How precise is the score?").  The same run
+afterwards: the same headline in 57 of 63, the rest differ by 1-10 points with overlapping ranges.
 
 ## Limits
 

@@ -60,6 +60,11 @@ SCHEMES = ("random", "group", "time")
 FOLDS = 5
 HOLDOUT_SHARE = 0.2
 PERMUTATIONS = 499
+BOOTSTRAPS = 1000
+INTERVAL_LEVEL = 0.95
+# Repeated holdouts: on small tables one holdout is a small sample, and which rows land in it moves the
+# score by ten points or more; on large tables one holdout is already precise and each repeat costs a fit.
+REPEATS = ((5_000, 10), (50_000, 5))
 ALPHA = 0.05
 MIN_ROWS = 60
 MAX_ROWS = 200_000
@@ -218,6 +223,92 @@ def _score(task_type: str, y_true, prediction, classes=None) -> float:
         return -float(mean_absolute_error(y_true, prediction))
     return -float(log_loss(y_true, np.clip(prediction, 1e-6, 1 - 1e-6) if prediction.ndim == 1 else prediction,
                            labels=classes))
+
+
+def _row_losses(task_type: str, y_true, prediction, classes=None) -> np.ndarray:
+    """The loss of every row (its mean is minus ``_score``): absolute error, or log loss."""
+    truth = np.asarray(y_true)
+    if task_type == "regression":
+        return np.abs(truth.astype(float) - np.asarray(prediction, dtype=float))
+    if prediction.ndim == 1:
+        p = np.clip(prediction, 1e-6, 1 - 1e-6)
+        return -(truth * np.log(p) + (1 - truth) * np.log(1 - p))
+    probabilities = prediction / prediction.sum(axis=1, keepdims=True)
+    index = np.searchsorted(np.asarray(classes, dtype=object), truth) if classes is not None else truth
+    chosen = probabilities[np.arange(len(truth)), np.asarray(index, dtype=int)]
+    return -np.log(np.clip(chosen, np.finfo(float).eps, 1.0))
+
+
+def _resample_units(scheme: str, size: int, groups: Optional[np.ndarray], rng: np.random.Generator) -> np.ndarray:
+    """Row indices of one bootstrap sample of the holdout, drawn the way its rows depend on each other."""
+    if scheme == "group" and groups is not None:
+        # Whole units (customers, patients): rows of one unit are not independent.
+        labels, inverse = np.unique(groups, return_inverse=True)
+        members = [np.flatnonzero(inverse == label) for label in range(len(labels))]
+        picked = rng.integers(0, len(labels), len(labels))
+        return np.concatenate([members[index] for index in picked])
+    if scheme == "time":
+        # Moving blocks of neighbouring rows: errors on nearby days are alike.
+        block = max(1, int(round(size ** 0.5)))
+        starts = rng.integers(0, max(1, size - block + 1), int(math.ceil(size / block)))
+        return np.concatenate([np.arange(start, min(start + block, size)) for start in starts])[:size]
+    return rng.integers(0, size, size)
+
+
+def error_reduction_interval(model_losses: np.ndarray, baseline_losses: np.ndarray, *, scheme: str = "random",
+                             groups: Optional[np.ndarray] = None, seed: int = SEED,
+                             bootstraps: int = BOOTSTRAPS, level: float = INTERVAL_LEVEL) -> Dict[str, Any]:
+    """How much smaller the model's errors are than the baseline's on the holdout, with a bootstrap range.
+
+    One holdout is one sample of rows: on a few hundred rows the share moves by ten points or more
+    when other rows land in it.  The range resamples the holdout's rows (whole units for a group
+    split, blocks of neighbouring rows for a time split) and keeps the middle ``level`` of the shares."""
+    model_losses, baseline_losses = np.asarray(model_losses, float), np.asarray(baseline_losses, float)
+    total = float(baseline_losses.sum())
+    estimate = 1 - float(model_losses.sum()) / total if total > 0 else None
+    result: Dict[str, Any] = {"estimate": estimate, "low": None, "high": None, "level": level,
+                              "method": f"bootstrap of holdout {'units' if scheme == 'group' else 'blocks' if scheme == 'time' else 'rows'}",
+                              "bootstraps": bootstraps}
+    if estimate is None or len(model_losses) < 10:
+        return result
+    rng = np.random.default_rng(seed)
+    shares = []
+    for _ in range(bootstraps):
+        rows = _resample_units(scheme, len(model_losses), groups, rng)
+        base = float(baseline_losses[rows].sum())
+        if base > 0:
+            shares.append(1 - float(model_losses[rows].sum()) / base)
+    if len(shares) >= bootstraps // 2:
+        tail = (1 - level) / 2
+        result["low"], result["high"] = (float(value) for value in np.quantile(shares, [tail, 1 - tail]))
+    return result
+
+
+def repeat_count(rows: int, scheme: str) -> int:
+    """How many holdout splits to score: one for a time split (the holdout must be the latest rows)."""
+    if scheme == "time":
+        return 1
+    return next((count for limit, count in REPEATS if rows <= limit), 1)
+
+
+def repeated_holdout_interval(estimates: Sequence[float], test_rows: int, train_rows: int, *,
+                              level: float = INTERVAL_LEVEL) -> Dict[str, Any]:
+    """Mean of the error reductions of several holdout splits, with the Nadeau-Bengio corrected t interval.
+
+    The splits share rows, so their scores are not independent and the plain standard error is too small;
+    Nadeau and Bengio (2003) inflate the variance by test/train: var * (1/k + test/train)."""
+    values = np.asarray([value for value in estimates if value is not None and np.isfinite(value)], float)
+    result: Dict[str, Any] = {"count": int(values.size), "estimates": [float(value) for value in values],
+                              "estimate": float(values.mean()) if values.size else None, "low": None, "high": None,
+                              "level": level, "method": "repeated holdout, Nadeau-Bengio corrected t interval"}
+    if values.size < 3:
+        return result
+    from scipy import stats
+
+    spread = float(values.std(ddof=1)) * math.sqrt(1 / values.size + test_rows / max(train_rows, 1))
+    half = float(stats.t.ppf(0.5 + level / 2, values.size - 1)) * spread
+    result["low"], result["high"] = result["estimate"] - half, result["estimate"] + half
+    return result
 
 
 def _predict(pipeline: Pipeline, X: pd.DataFrame, task_type: str, binary: bool) -> np.ndarray:
@@ -400,44 +491,56 @@ def select_model(frame: pd.DataFrame, target: str, *, time_column: Optional[str]
     def pipeline(model) -> Pipeline:
         return Pipeline([("prepare", _preprocessor(numeric, categorical)), ("model", clone(model))])
 
-    is_holdout = _holdout(y, chosen_scheme, times, groups, task_type == "classification", seed)
-    train, test = ~is_holdout, is_holdout
-    X_train, y_train, X_test, y_test = X.loc[train], y.loc[train], X.loc[test], y.loc[test]
-    if task_type == "classification" and (y_train.nunique() < len(classes) or y_test.nunique() < 2):
-        return _error("The split left a class missing from training or the holdout; more rows are needed.", target)
-    folds = _folds(y_train, chosen_scheme, None if times is None else times.loc[train],
-                   None if groups is None else groups.loc[train], task_type == "classification", seed)
-    if len(folds) < 2:
-        return _error("Too few rows or periods for cross-validation.", target)
-
     rungs = ladder(task_type, seed, recent=chosen_scheme == "time")
-    fold_scores: Dict[str, List[float]] = {rung.name: [] for rung in rungs}
-    out_of_fold: Dict[str, np.ndarray] = {}
-    covered = np.zeros(len(y_train), dtype=bool)
-    for rung in rungs:
-        oof = np.full(len(y_train), np.nan) if (binary or task_type == "regression") else np.full((len(y_train), len(classes)), np.nan)
-        for fit_rows, score_rows in folds:
-            fitted = pipeline(rung.model).fit(X_train.iloc[fit_rows], y_train.iloc[fit_rows])
-            prediction = _predict(fitted, X_train.iloc[score_rows], task_type, binary)
-            if task_type == "classification" and not binary:
-                full = np.zeros((len(score_rows), len(classes)))
-                for column, label in enumerate(fitted.classes_):
-                    full[:, classes.index(label)] = prediction[:, column]
-                prediction = full
-            fold_scores[rung.name].append(_score(task_type, y_train.iloc[score_rows], prediction, classes))
-            oof[score_rows] = prediction
-            covered[score_rows] = True
-        out_of_fold[rung.name] = oof
-    scores = {name: np.asarray(values) for name, values in fold_scores.items()}
-    winner, steps = _climb(scores, [rung.name for rung in rungs])
+
+    def run_split(split_seed: int) -> Tuple[Optional[str], Dict[str, Any]]:
+        """One holdout split: the ladder climbed by cross-validation on its training rows, scored on its holdout."""
+        is_holdout = _holdout(y, chosen_scheme, times, groups, task_type == "classification", split_seed)
+        train, test = ~is_holdout, is_holdout
+        X_train, y_train, X_test, y_test = X.loc[train], y.loc[train], X.loc[test], y.loc[test]
+        if task_type == "classification" and (y_train.nunique() < len(classes) or y_test.nunique() < 2):
+            return "The split left a class missing from training or the holdout; more rows are needed.", {}
+        folds = _folds(y_train, chosen_scheme, None if times is None else times.loc[train],
+                       None if groups is None else groups.loc[train], task_type == "classification", split_seed)
+        if len(folds) < 2:
+            return "Too few rows or periods for cross-validation.", {}
+        fold_scores: Dict[str, List[float]] = {rung.name: [] for rung in rungs}
+        out_of_fold: Dict[str, np.ndarray] = {}
+        covered = np.zeros(len(y_train), dtype=bool)
+        for rung in rungs:
+            oof = np.full(len(y_train), np.nan) if (binary or task_type == "regression") else np.full((len(y_train), len(classes)), np.nan)
+            for fit_rows, score_rows in folds:
+                fitted = pipeline(rung.model).fit(X_train.iloc[fit_rows], y_train.iloc[fit_rows])
+                prediction = _predict(fitted, X_train.iloc[score_rows], task_type, binary)
+                if task_type == "classification" and not binary:
+                    full = np.zeros((len(score_rows), len(classes)))
+                    for column, label in enumerate(fitted.classes_):
+                        full[:, classes.index(label)] = prediction[:, column]
+                    prediction = full
+                fold_scores[rung.name].append(_score(task_type, y_train.iloc[score_rows], prediction, classes))
+                oof[score_rows] = prediction
+                covered[score_rows] = True
+            out_of_fold[rung.name] = oof
+        scores = {name: np.asarray(values) for name, values in fold_scores.items()}
+        winner, steps = _climb(scores, [rung.name for rung in rungs])
+        final = pipeline(next(rung.model for rung in rungs if rung.name == winner)).fit(X_train, y_train)
+        baseline = pipeline(rungs[0].model).fit(X_train, y_train)
+        prediction = _predict(final, X_test, task_type, binary)
+        reference = _predict(baseline, X_test, task_type, binary)
+        if task_type == "classification" and not binary:
+            prediction = final.predict_proba(X_test)
+            reference = baseline.predict_proba(X_test)
+        return None, {"train": train, "test": test, "y_train": y_train, "y_test": y_test, "folds": folds,
+                      "scores": scores, "out_of_fold": out_of_fold, "covered": covered, "winner": winner,
+                      "steps": steps, "prediction": prediction, "reference": reference}
+
+    failure, primary = run_split(seed)
+    if failure:
+        return _error(failure, target)
+    train, test, y_train, y_test = primary["train"], primary["test"], primary["y_train"], primary["y_test"]
+    folds, scores, out_of_fold, covered = primary["folds"], primary["scores"], primary["out_of_fold"], primary["covered"]
+    winner, steps, prediction, reference = primary["winner"], primary["steps"], primary["prediction"], primary["reference"]
     titles = {rung.name: rung.title for rung in rungs}
-    final = pipeline(next(rung.model for rung in rungs if rung.name == winner)).fit(X_train, y_train)
-    baseline = pipeline(rungs[0].model).fit(X_train, y_train)
-    prediction = _predict(final, X_test, task_type, binary)
-    reference = _predict(baseline, X_test, task_type, binary)
-    if task_type == "classification" and not binary:
-        prediction = final.predict_proba(X_test)
-        reference = baseline.predict_proba(X_test)
 
     metric = {"regression": "mean absolute error", "classification": "log loss"}[task_type]
     holdout = {
@@ -451,6 +554,24 @@ def select_model(frame: pd.DataFrame, target: str, *, time_column: Optional[str]
     supported = winner != "baseline" and holdout["model"] < holdout["baseline"] and holdout["p_value"] <= ALPHA
     if binary:
         holdout["auc"] = float(roc_auc_score(y_test, prediction))
+    holdout["reduction"] = error_reduction_interval(
+        _row_losses(task_type, y_test, prediction, classes), _row_losses(task_type, y_test, reference, classes),
+        scheme=chosen_scheme, groups=None if groups is None else groups.loc[test].to_numpy(), seed=seed)
+    count = repeat_count(len(y), chosen_scheme)
+    if count > 1:
+        estimates = [holdout["reduction"]["estimate"]]
+        for extra in range(1, count):
+            failure, other = run_split(seed + extra)
+            if failure:
+                continue
+            model_losses = _row_losses(task_type, other["y_test"], other["prediction"], classes)
+            baseline_losses = _row_losses(task_type, other["y_test"], other["reference"], classes)
+            if baseline_losses.sum() > 0:
+                estimates.append(1 - float(model_losses.sum()) / float(baseline_losses.sum()))
+        holdout["repeats"] = repeated_holdout_interval(estimates, int(test.sum()), int(train.sum()))
+        if holdout["repeats"]["low"] is not None and holdout["repeats"]["low"] <= 0:
+            # Better on this holdout, but not on holdouts of other rows: not reliable.
+            supported = False
 
     report: Dict[str, Any] = {
         "contract": REPORT_CONTRACT, "status": "ok", "target": str(target), "task_type": task_type,
@@ -520,6 +641,15 @@ def _summary(report: Mapping[str, Any]) -> str:
         text += (f"On the holdout ({holdout['rows']} rows) its {holdout['metric']} is {holdout['model']:.4g} against "
                  f"{holdout['baseline']:.4g} for the baseline (permutation p = {holdout['p_value']:.3f})"
                  + (f", AUC {holdout['auc']:.2f}" if "auc" in holdout else "") + ".")
+        repeats = holdout.get("repeats") or {}
+        if repeats.get("low") is not None:
+            text += (f" Repeated on {repeats['count']} holdouts of other rows, its errors are "
+                     f"{repeats['estimate']:.0%} smaller than the baseline's on average "
+                     f"(95% interval {repeats['low']:.0%} to {repeats['high']:.0%}).")
+        elif (holdout.get("reduction") or {}).get("low") is not None:
+            single = holdout["reduction"]
+            text += (f" Its errors are {single['estimate']:.0%} smaller than the baseline's "
+                     f"(95% bootstrap interval {single['low']:.0%} to {single['high']:.0%}).")
         if not report["supported"]:
             text += " That is not reliable evidence that it predicts better than the baseline."
     threshold = report.get("threshold")

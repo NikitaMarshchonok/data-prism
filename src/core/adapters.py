@@ -54,17 +54,27 @@ def _prediction_v2_findings(report: Mapping[str, Any]) -> List[Finding]:
                             f"threshold {float(threshold['value']):.2f} ({threshold.get('reason')})"))
     if report.get("target_source") == "question":
         checks.append(Check("target confirmed by a person", "warning", "the target was read from the question"))
-    reduction = None
+    reduction, interval, label = None, None, "holdout {} reduction against the baseline (positive is better)"
     if holdout.get("baseline"):
         reduction = 1 - float(holdout["model"]) / float(holdout["baseline"])
+    # The score of one holdout moves with the rows that land in it: the mean of repeated holdouts and its
+    # corrected interval when there were repeats, else the bootstrap range of the one holdout.
+    repeats, single = holdout.get("repeats") or {}, holdout.get("reduction") or {}
+    if repeats.get("low") is not None:
+        reduction, interval = repeats["estimate"], (repeats["low"], repeats["high"])
+        label += f"; mean of {repeats['count']} holdouts of other rows"
+        checks.append(Check(f"score repeated on {repeats['count']} holdouts of other rows", "passed",
+                            f"reduction {repeats['estimate']:.2f}, {int(round(repeats['level'] * 100))}% interval "
+                            f"{repeats['low']:.2f} to {repeats['high']:.2f} ({repeats['method']})"))
+    elif single.get("low") is not None:
+        interval = (single["low"], single["high"])
     return [Finding(
         engine=engine, task=task, status="answered",
         verdict="better" if supported else "no_reliable_difference",
         evidence="moderate" if supported else "none",
         headline=str(report.get("summary")), kind=str(report.get("task_type") or "prediction"),
         subject=(str(report.get("target")),),
-        effect=Effect.build(reduction, "relative",
-                            f"holdout {holdout.get('metric')} reduction against the baseline (positive is better)")
+        effect=Effect.build(reduction, "relative", label.format(holdout.get("metric")), interval=interval)
         if supported else None,
         baseline="naive baseline (class shares or mean)",
         checks=tuple(checks),
