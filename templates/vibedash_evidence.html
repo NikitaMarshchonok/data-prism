@@ -372,6 +372,18 @@
                 <div class="readiness-score"><small>{{ _('Readiness score') }}</small><strong>{{ dashboard_data.readiness.score }}</strong><span>/100</span></div>
                 <div><span class="readiness-status">{{ dashboard_data.readiness.status_label }}</span><p>{{ _('{row_count} rows · {column_count} columns · {warnings} warnings', row_count=dashboard_data.readiness.dataset.row_count, column_count=dashboard_data.readiness.dataset.column_count, warnings=dashboard_data.readiness.counts.warnings) }}</p></div>
             </div>
+            {% set sources = (dashboard_data.input_report or {}).get('sources') or [] %}
+            {% if sources %}
+            <div class="readiness-issues" role="note">
+                <article class="readiness-issue issue-info">
+                    <div><span>{{ _('note') }}</span><h3>{{ _('Where the data came from') }}</h3></div>
+                    {% for source in sources %}
+                    <p>{{ describe_source(source) }}</p>
+                    {% if source.query %}<details><summary>{{ _('Query') }}</summary><pre>{{ source.query }}</pre></details>{% endif %}
+                    {% endfor %}
+                </article>
+            </div>
+            {% endif %}
             {% set assembly = (dashboard_data.input_report or {}).get('assembly') %}
             {% if assembly %}
             <div class="readiness-issues" role="note">

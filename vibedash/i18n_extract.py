@@ -24,7 +24,7 @@ def python_keys(path):
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, 'attr', '')
-            if name in ('_', 'gettext', 'flash') and node.args and const(node.args[0]):
+            if name in ('_', 'gettext', 'flash', 'N_') and node.args and const(node.args[0]):
                 keys.add(const(node.args[0]))
             if name == 'plural' and len(node.args) >= 3 and const(node.args[2]):
                 plurals.add(const(node.args[2]))

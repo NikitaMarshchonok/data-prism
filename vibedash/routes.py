@@ -51,6 +51,7 @@ try:
     from src.row_selection import select_rows
     from src.table_relations import TableRelationError
     from .multi_table import combine_uploads, relation_error_message
+    from .source_receipts import verified_sources
     from .question_gate import check_upload as check_question_upload, describe as describe_question_check
     from .i18n import language as page_language
     from src.core import audit_log
@@ -1002,6 +1003,8 @@ if vibedash_bp:
         dashboard_data['input_report'] = dict(table.report, row_selection=row_selection)
         if isinstance(payload.get('table_assembly'), Mapping):
             dashboard_data['input_report']['assembly'] = payload['table_assembly']
+        if isinstance(payload.get('data_sources'), list) and payload['data_sources']:
+            dashboard_data['input_report']['sources'] = payload['data_sources']
         dashboard_data['privacy'] = table.report.get('privacy')
         if task_brief is not None:
             dashboard_data['task_brief'] = task_brief
@@ -2559,6 +2562,7 @@ if vibedash_bp:
             stored_filename = f"vibedash-{uuid.uuid4().hex}.csv"
             upload_path = upload_directory / stored_filename
             table_assembly = None
+            data_sources = []
 
             if demo_dataset:
                 if demo_dataset != DEMO_DATASET_ID:
@@ -2584,6 +2588,7 @@ if vibedash_bp:
                         flash(UNSUPPORTED_UPLOAD_MESSAGE, 'error')
                     return redirect(url_for('vibedash.index'))
                 filename = ' + '.join(name for name, _stream in uploads)
+                data_sources = verified_sources(uploads, request.form.getlist('source_receipt'))
                 if len(uploads) > 1:
                     try:
                         combined, table_assembly = _combined_upload(uploads, question=prompt,
@@ -2612,6 +2617,7 @@ if vibedash_bp:
                     )
                 ),
                 'table_assembly': table_assembly,
+                'data_sources': data_sources,
             }, scope_id=request_scope)
             if analysis_result['truncated']:
                 max_rows = current_app.config['MAX_ROWS_PREVIEW']
@@ -2733,6 +2739,7 @@ if vibedash_bp:
         stored_filename = f"vibedash-{uuid.uuid4().hex}.csv"
         upload_path = upload_directory / stored_filename
         table_assembly = None
+        data_sources = []
 
         if demo_dataset:
             if demo_dataset != DEMO_DATASET_ID:
@@ -2754,6 +2761,7 @@ if vibedash_bp:
             if upload_error is not None:
                 return jsonify({'error': UNSUPPORTED_UPLOAD_MESSAGE}), 400
             filename = ' + '.join(name for name, _stream in uploads)
+            data_sources = verified_sources(uploads, request.form.getlist('source_receipt'))
             try:
                 if len(uploads) > 1:
                     combined, table_assembly = _combined_upload(uploads, question=prompt,
@@ -2838,6 +2846,8 @@ if vibedash_bp:
                 job_payload['task_brief'] = task_brief
             if table_assembly is not None:
                 job_payload['table_assembly'] = table_assembly
+            if data_sources:
+                job_payload['data_sources'] = data_sources
             job = store.create(
                 request_scope,
                 job_payload,
@@ -3724,3 +3734,5 @@ if vibedash_bp:
     from . import product_tracking  # noqa: E402,F401
     # The language switch (English / Russian).
     from . import language_routes  # noqa: E402,F401
+    # Tables from PostgreSQL and Google Sheets, sent back to the page as files.
+    from . import source_routes  # noqa: E402,F401

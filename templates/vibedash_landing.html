@@ -172,6 +172,48 @@
                     <input type="file" name="datafile" id="datafile" accept="{{ upload_accept }}" multiple required>
                     <p id="file-selected-name">{{ _('No file selected') }}</p>
                     <p class="upload-hint">{{ _('Several related files (for example customers and their orders) can be chosen together: they are joined by their common key column.') }}</p>
+                    <div class="data-source" id="data-source">
+                        <div class="data-source-tabs" role="group" aria-label="{{ _('Where the data is') }}">
+                            <button type="button" data-source-tab="postgres" aria-expanded="false">{{ _('From PostgreSQL') }}</button>
+                            <button type="button" data-source-tab="sheets" aria-expanded="false">{{ _('From Google Sheets') }}</button>
+                        </div>
+                        <div class="data-source-panel" id="source-postgres" hidden>
+                            <div class="data-source-grid">
+                                <label>{{ _('Host or connection URL') }}<input type="text" id="pg-host" autocomplete="off" spellcheck="false" placeholder="db.example.com"></label>
+                                <label>{{ _('Port') }}<input type="number" id="pg-port" value="5432" min="1" max="65535"></label>
+                                <label>{{ _('Database') }}<input type="text" id="pg-database" autocomplete="off" spellcheck="false"></label>
+                                <label>{{ _('User') }}<input type="text" id="pg-user" autocomplete="off" spellcheck="false"></label>
+                                <label>{{ _('Password') }}<input type="password" id="pg-password" autocomplete="new-password"></label>
+                                <label>{{ _('Secure connection (SSL)') }}<select id="pg-sslmode">
+                                    <option value="require">{{ _('required') }}</option>
+                                    <option value="verify-full">{{ _('required, with certificate check') }}</option>
+                                    <option value="prefer">{{ _('if the server offers it') }}</option>
+                                    <option value="disable">{{ _('off') }}</option>
+                                </select></label>
+                            </div>
+                            <div class="data-source-actions">
+                                <button type="button" id="pg-list">{{ _('Show tables') }}</button>
+                            </div>
+                            <fieldset class="data-source-tables" id="pg-tables" hidden>
+                                <legend>{{ _('Tables (up to {limit}; related tables are joined by their keys)', limit=5) }}</legend>
+                                <div id="pg-table-list"></div>
+                            </fieldset>
+                            <label class="data-source-query">{{ _('…or a query') }}<textarea id="pg-query" rows="3" spellcheck="false" placeholder="SELECT * FROM orders WHERE created_at >= '2024-01-01'"></textarea></label>
+                            <div class="data-source-actions">
+                                <button type="button" class="data-source-load" id="pg-load">{{ _('Load the data') }}</button>
+                            </div>
+                            <p class="upload-hint">{{ _('Use a database user that can only read. The query runs in a read-only transaction; the password is used for this connection only and is not stored.') }}</p>
+                        </div>
+                        <div class="data-source-panel" id="source-sheets" hidden>
+                            <label>{{ _('Link to the sheet') }}<input type="url" id="sheet-link" autocomplete="off" spellcheck="false" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=0"></label>
+                            <div class="data-source-actions">
+                                <button type="button" class="data-source-load" id="sheet-load">{{ _('Load the data') }}</button>
+                            </div>
+                            <p class="upload-hint">{{ _('The sheet must be shared with “Anyone with the link”. The tab the link opens is loaded.') }}</p>
+                        </div>
+                        <p class="data-source-status" id="data-source-status" role="status" aria-live="polite" hidden></p>
+                        <div id="source-receipts"></div>
+                    </div>
                     <label class="table-grain" id="table-grain-field" hidden>
                         <span>{{ _('One row of the analysis is one row of') }}</span>
                         <select name="table_grain" id="table-grain" disabled></select>
@@ -494,7 +536,117 @@
             });
         });
 
+        // Tables from a database or a sheet arrive as files in the same field: the rest of the page
+        // (readiness, question check, joins, the run) treats them as uploads.
+        const sourceUrls = {
+            tables: {{ url_for('vibedash.postgres_tables')|tojson }},
+            postgres: {{ url_for('vibedash.postgres_fetch')|tojson }},
+            sheets: {{ url_for('vibedash.sheets_fetch')|tojson }},
+        };
+        const sourceStatus = document.getElementById('data-source-status');
+        const sourceReceipts = document.getElementById('source-receipts');
+        let fileFromSource = false;
+
+        function showSourceStatus(text, isError) {
+            sourceStatus.hidden = !text;
+            sourceStatus.textContent = text || '';
+            sourceStatus.classList.toggle('is-error', Boolean(isError));
+        }
+
+        document.querySelectorAll('[data-source-tab]').forEach((tab) => {
+            tab.addEventListener('click', () => {
+                const panel = document.getElementById('source-' + tab.dataset.sourceTab);
+                const open = panel.hidden;
+                document.querySelectorAll('.data-source-panel').forEach((other) => { other.hidden = true; });
+                document.querySelectorAll('[data-source-tab]').forEach((other) => other.setAttribute('aria-expanded', 'false'));
+                panel.hidden = !open;
+                tab.setAttribute('aria-expanded', String(open));
+                showSourceStatus('');
+            });
+        });
+
+        function postgresFields() {
+            const host = document.getElementById('pg-host').value.trim();
+            const fields = /^postgres(ql)?:\/\//i.test(host) ? {url: host} : {host, port: document.getElementById('pg-port').value};
+            ['database', 'user', 'password', 'sslmode'].forEach((name) => {
+                const value = document.getElementById('pg-' + name).value;
+                if (value && !(fields.url && name === 'sslmode' && /sslmode=/i.test(host))) fields[name] = value;
+            });
+            return fields;
+        }
+
+        async function postSource(url, body) {
+            const response = await fetch(url, {
+                method: 'POST', credentials: 'same-origin', body: JSON.stringify(body),
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error || t('The data could not be loaded.'));
+            return payload;
+        }
+
+        document.getElementById('pg-list').addEventListener('click', async () => {
+            showSourceStatus(t('Connecting…'));
+            try {
+                const payload = await postSource(sourceUrls.tables, postgresFields());
+                const list = document.getElementById('pg-table-list');
+                list.replaceChildren();
+                payload.tables.forEach((table) => {
+                    const label = document.createElement('label');
+                    const box = document.createElement('input');
+                    box.type = 'checkbox';
+                    box.value = JSON.stringify({schema: table.schema, name: table.name});
+                    const name = table.schema === 'public' ? table.name : table.schema + '.' + table.name;
+                    const size = table.rows === null ? '' : ' · ' + t('about {rows} rows', {rows: table.rows.toLocaleString()});
+                    label.append(box, ' ' + name + size);
+                    list.append(label);
+                });
+                document.getElementById('pg-tables').hidden = !payload.tables.length;
+                showSourceStatus(payload.tables.length ? '' : t('This user cannot read any table.'), !payload.tables.length);
+            } catch (error) {
+                showSourceStatus(error.message, true);
+            }
+        });
+
+        async function loadSource(url, body) {
+            showSourceStatus(t('Loading…'));
+            try {
+                const payload = await postSource(url, body);
+                const transfer = new DataTransfer();
+                sourceReceipts.replaceChildren();
+                payload.files.forEach((file) => {
+                    const bytes = Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0));
+                    transfer.items.add(new File([bytes], file.name, {type: 'text/csv'}));
+                    const receipt = document.createElement('input');
+                    receipt.type = 'hidden';
+                    receipt.name = 'source_receipt';
+                    receipt.value = file.receipt;
+                    sourceReceipts.append(receipt);
+                });
+                const notes = payload.files.flatMap((file) => file.notes || []);
+                const loaded = payload.files.map((file) => t('“{name}”: {rows} rows', {name: file.name, rows: file.rows.toLocaleString()})).join(' · ');
+                showSourceStatus([t('Loaded.'), loaded].concat(notes).join(' '));
+                fileFromSource = true;
+                fileInput.files = transfer.files;
+                fileInput.dispatchEvent(new Event('change'));
+            } catch (error) {
+                showSourceStatus(error.message, true);
+            }
+        }
+
+        document.getElementById('pg-load').addEventListener('click', () => {
+            const tables = Array.from(document.querySelectorAll('#pg-table-list input:checked')).map((box) => JSON.parse(box.value));
+            const query = document.getElementById('pg-query').value.trim();
+            loadSource(sourceUrls.postgres, Object.assign(postgresFields(), query ? {query} : {tables}));
+        });
+        document.getElementById('sheet-load').addEventListener('click', () => {
+            loadSource(sourceUrls.sheets, {link: document.getElementById('sheet-link').value.trim()});
+        });
+
         fileInput.addEventListener('change', async (event) => {
+            // A file chosen by hand has no receipt: the result must not name a database for it.
+            if (!fileFromSource) sourceReceipts.replaceChildren();
+            fileFromSource = false;
             invalidateTaskConfirmation(true);
             if (forecastModelRetention) forecastModelRetention.value = '';
             taskObservationUnit.value = '';

@@ -23,7 +23,22 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12"]
 
+    # A real PostgreSQL for tests/test_data_sources.py (loading tables from a database).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-postgres-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     env:
+      DATA_PRISM_TEST_POSTGRES_URL: postgresql://postgres:ci-postgres-password@127.0.0.1:5432/postgres?sslmode=disable
       FLASK_SECRET_KEY: ci-session-key-that-is-long-enough-for-tests
       DATA_PRISM_API_KEY: ci-monitoring-key-that-is-long-enough-for-tests
       MPLCONFIGDIR: /tmp/data-prism-matplotlib

@@ -107,6 +107,11 @@ def gettext(text: str, **values: Any) -> str:
 _ = gettext
 
 
+def N_(text: str) -> str:
+    """Marks a text kept in a table (an error message by code) for the catalog; ``_`` translates it when shown."""
+    return text
+
+
 def _russian_form(count: int) -> int:
     number = abs(int(count))
     if number % 10 == 1 and number % 100 != 11:
