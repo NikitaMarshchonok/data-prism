@@ -32,6 +32,8 @@ services:
       DATA_PRISM_PII_POLICY: ${DATA_PRISM_PII_POLICY:-mask}
       DATA_PRISM_EXTERNAL_AI: "off"
       DATA_PRISM_OFFLINE_ASSETS: "true"
+      # Databases inside your network (PostgreSQL on 10.x / 192.168.x) may be loaded from this server.
+      DATA_PRISM_SOURCE_PRIVATE_HOSTS: ${DATA_PRISM_SOURCE_PRIVATE_HOSTS:-allow}
       DATA_PRISM_AUDIT_REQUIRED: "true"
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
       # Counting this server's own use stays on this server; off unless the operator wants it.

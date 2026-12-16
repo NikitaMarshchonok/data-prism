@@ -15,6 +15,8 @@ Docker volume.
 | PDF reports | Rendered in the container; WeasyPrint refuses every external fetch |
 | Raw personal data at rest | Masked when read; the stored upload is replaced by the masked table |
 | Product analytics | Off by default (`DATA_PRISM_PRODUCT_ANALYTICS=off`); when on, it is a local database on the volume, nothing is sent out |
+| Loading a table from PostgreSQL | Only when a person presses "Load"; reads (never writes) the database they name. Databases inside your network are allowed (`DATA_PRISM_SOURCE_PRIVATE_HOSTS=allow`); see [DATA_SOURCES.md](DATA_SOURCES.md) |
+| Loading a Google Sheets tab | Only when a person presses "Load": the server downloads the sheet from Google. With egress blocked at the firewall this fails with a clear message; `DATA_PRISM_DATA_SOURCES=off` removes both loaders |
 
 The application makes no other outbound calls. To make that a guarantee
 and not a promise, block egress for the container at the host firewall:

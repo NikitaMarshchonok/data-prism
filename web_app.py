@@ -225,6 +225,11 @@ app.config['DATA_PRISM_PSEUDONYM_KEY_BYTES'] = data_privacy.pseudonym_key(PRIVAC
 app.config['DATA_PRISM_EXTERNAL_AI'] = safe_bool_env('DATA_PRISM_EXTERNAL_AI', False)
 # Pages load their chart library from this server instead of a CDN (a network without internet).
 app.config['DATA_PRISM_OFFLINE_ASSETS'] = safe_bool_env('DATA_PRISM_OFFLINE_ASSETS', False)
+# Tables from PostgreSQL and Google Sheets (vibedash/source_routes.py). Private addresses only on a
+# server inside the company network: a hosted server must not reach its own network for a visitor.
+app.config['DATA_PRISM_DATA_SOURCES'] = os.getenv('DATA_PRISM_DATA_SOURCES', 'on')
+app.config['DATA_PRISM_SOURCE_PRIVATE_HOSTS'] = os.getenv('DATA_PRISM_SOURCE_PRIVATE_HOSTS', 'deny')
+app.config['DATA_PRISM_SOURCE_MAX_ROWS'] = positive_int_env('DATA_PRISM_SOURCE_MAX_ROWS', 200_000, maximum=2_000_000)
 app.config['DATA_PRISM_AUDIT_LOG_PATH'] = AUDIT_LOG_PATH
 app.config['DATA_PRISM_AUDIT_REQUIRED'] = safe_bool_env('DATA_PRISM_AUDIT_REQUIRED', False)
 audit_log.configure(AUDIT_LOG_PATH, required=app.config['DATA_PRISM_AUDIT_REQUIRED'])
