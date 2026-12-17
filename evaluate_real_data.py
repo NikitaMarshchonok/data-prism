@@ -3,6 +3,7 @@
     python evaluate_real_data.py                 # all questions, files cached in .cache/real-data
     python evaluate_real_data.py --only titanic  # questions about one dataset
     python evaluate_real_data.py --overview      # also an overview of every dataset (crash check)
+    python evaluate_real_data.py --events        # the change-effect exam (real events and synthetic traps)
 
 Each file is downloaded once (``vibedash.real_data_cases.DATASETS``), its SHA-256 is compared with
 the manifest, and messy exports are built from it.  Every question goes through the same requests a
@@ -31,7 +32,7 @@ from unittest import mock
 
 import requests
 
-from vibedash import holdout_cases
+from vibedash import event_cases, holdout_cases
 from vibedash.real_data_cases import CASES, DATASETS, VARIANTS, Case, report, score, summarize_dashboard
 
 DEFAULT_CACHE = Path(".cache") / "real-data"
@@ -40,7 +41,9 @@ OVERVIEW = "Give me an overview of this data"
 
 def fetch(name: str, cache: Path, session: Optional[requests.Session] = None) -> Dict[str, Any]:
     """The dataset's bytes from the cache or the web, and whether they still match the manifest."""
-    dataset = DATASETS.get(name) or holdout_cases.DATASETS[name]
+    if name in event_cases.SYNTHETIC:
+        return {"raw": event_cases.SYNTHETIC[name](), "sha256": "", "changed": False}
+    dataset = DATASETS.get(name) or holdout_cases.DATASETS.get(name) or event_cases.DATASETS[name]
     path = cache / f"{name}.csv"
     if not path.exists():
         response = (session or requests).get(dataset.url, timeout=60)
@@ -116,10 +119,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--json", type=Path, help="write the full results to this file")
     parser.add_argument("--holdout", action="store_true",
                         help="the blind exam (vibedash/holdout_cases.py) instead of the development set")
+    parser.add_argument("--events", action="store_true",
+                        help="the change-effect exam (vibedash/event_cases.py) instead of the development set")
     args = parser.parse_args(argv)
     warnings.simplefilter("ignore")
     logging.disable(logging.CRITICAL)
-    pool = holdout_cases.CASES if args.holdout else CASES
+    pool = event_cases.CASES if args.events else holdout_cases.CASES if args.holdout else CASES
     cases = [case for case in pool if not args.only or case.dataset in args.only]
     result = run(cases, args.cache, overview=args.overview)
     counts = result["counts"]

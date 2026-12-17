@@ -22,12 +22,16 @@ from src.analysis_context import column_aliases
 from src.change_effect import (
     EXACT_LIMIT,
     HORIZON_CAP,
+    LEAD_ALPHA,
     MIN_PRE_PERIODS,
+    MIN_PRE_PERIODS_PANEL,
+    MIN_WIDTH,
     PRETREND_LEADS,
     as_times,
     before_after,
     choose_grain,
     first_period_after,
+    interrupted_series,
     period_table,
     permutation_test,
     pretrend_check,
@@ -108,6 +112,14 @@ def parse_change_dates(prompt: str) -> List[Dict[str, Any]]:
         month = _MONTHS.get(match[1].lower()[:3])
         if month:
             add(match.start(), int(match[3]), month, int(match[2]), "month day, year")
+    for pattern, year_group, quarter_group in (
+        (r"\bQ([1-4])\s*[-/ ']?\s*(\d{4})(?!\d)", 2, 1),
+        (r"(?<!\d)(\d{4})\s*[-/ ]?\s*Q([1-4])\b", 1, 2),
+        (r"\b([1-4])(?:st|nd|rd|th)?\s+quarter\s+(?:of\s+)?(\d{4})(?!\d)", 2, 1),
+        (r"(?<!\d)([1-4])(?:-?(?:й|ий|ый|го))?\s*(?:кв\.?|квартал\w*)\s*(\d{4})(?!\d)", 2, 1),
+    ):
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            add(match.start(), int(match[year_group]), 3 * int(match[quarter_group]) - 2, 1, "quarter (first day)")
     for match in re.finditer(r"(?<![\d-])(\d{4})-(\d{1,2})(?![\d-])", text):
         add(match.start(), int(match[1]), int(match[2]), 1, "year-month (first day)")
     for match in re.finditer(
@@ -173,6 +185,57 @@ def _flag_levels(series: pd.Series) -> Optional[tuple[Any, Any]]:
     after = next(level for level in levels if str(level).strip().lower() in _AFTER_WORDS)
     before = next(level for level in levels if level is not after and level != after)
     return before, after
+
+
+# Column names that say "this marks a change": a law, a policy, the period after a launch.
+_CHANGE_NAME = re.compile(
+    r"(law|polic|post|treat|after|launch|promo|campaign|program|interven|switch|reform|rollout|adopt|enact|"
+    r"закон|после|запуск|акци|программ|реформ|внедр)",
+    re.IGNORECASE,
+)
+
+
+def flag_view(series: pd.Series) -> Optional[pd.Series]:
+    """The column as an on/off flag: itself when it has on/off labels, or ``> 0`` for a 0-1 share.
+
+    A share column (0 before the change, the part of the period it was in force, 1 after; as in
+    many policy datasets) is on from its first value above zero.
+    """
+    if _flag_levels(series) is not None:
+        return series
+    if pd.api.types.is_bool_dtype(series) or not pd.api.types.is_numeric_dtype(series):
+        return None
+    filled = pd.to_numeric(series, errors="coerce").dropna()
+    if filled.nunique() < 3 or not filled.between(0, 1).all() or not (filled == 0).any() or not (filled == 1).any():
+        return None
+    return (pd.to_numeric(series, errors="coerce") > 0).astype("Int64").where(series.notna())
+
+
+def names_column(prompt: str, column: Any) -> bool:
+    """Whether the question names the column (as a whole word, underscores read as spaces)."""
+    text = str(prompt or "").lower()
+    name = str(column).strip().lower()
+    return any(re.search(rf"(?<![\w]){re.escape(form)}(?![\w])", text) for form in {name, name.replace("_", " ")} if form)
+
+
+def choose_switch(
+    candidates: Sequence[tuple[Any, Mapping[str, Any]]], prompt: str,
+) -> Optional[tuple[Any, Mapping[str, Any]]]:
+    """The one on/off column that marks the change, or None when the choice is not clear.
+
+    A column the question names wins, then one whose name says change (law, policy, post...).
+    Several unnamed columns that each switch on once (region-year dummies, for example) are not
+    guessed between: the question must say which one, and the router asks.
+    """
+    if not candidates:
+        return None
+    named = [item for item in candidates if names_column(prompt, item[0])]
+    if named:
+        return named[0]
+    hinted = [item for item in candidates if _CHANGE_NAME.search(str(item[0]))]
+    if len(hinted) == 1 or (hinted and len(candidates) == len(hinted)):
+        return hinted[0]
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def switch_schedule(
@@ -325,30 +388,32 @@ class ChangeEffectEngine:
         # about a change or names the column: "Analyze the data" on a table
         # with a post-period indicator must not answer a question nobody asked.
         asked = bool(_INTENT.search(self.prompt or ""))
-        lowered = (self.prompt or "").lower()
-        for column in self._label_columns(time_column):
-            if not asked and str(column).strip().lower() not in lowered:
+        labels = set(self._label_columns(time_column))
+        candidates = []
+        for column in self.df.columns:
+            if column == time_column or not (asked or names_column(self.prompt, column)):
                 continue
-            if _flag_levels(self.df[column]) is None:
+            flag = flag_view(self.df[column]) if column in labels or names_column(self.prompt, column) \
+                or _CHANGE_NAME.search(str(column)) else None
+            if flag is None:
                 continue
             profiles = {key: value for key, value in self.column_profiles.items() if key != column}
             design = detect_entity_column(self.df.drop(columns=[column]), profiles, self.analysis_context, min_entities=2)
             unit_column = design["column"] if design else None
             units = self.df[unit_column] if unit_column is not None else None
-            schedule = switch_schedule(self.df[time_column], self.df[column], units)
-            if schedule is None and unit_column is not None:
-                continue
+            schedule = switch_schedule(self.df[time_column], flag, units)
             if schedule is None:
                 continue
-            return {
+            candidates.append((column, {
                 "source": "column",
                 "flag_column": column,
                 "after_level": schedule["after"],
                 "unit_column": unit_column,
                 "starts": schedule["starts"],
                 "always_on": schedule["always_on"],
-            }
-        return None
+            }))
+        chosen = choose_switch(candidates, self.prompt)
+        return dict(chosen[1]) if chosen else None
 
     # ---------------------------------------------------------------- analysis
 
@@ -438,13 +503,16 @@ class ChangeEffectEngine:
             split = split or was_split
             starts.append(position)
         treated = [index_ for index_, start in enumerate(starts) if start is not None]
-        enough_before = [row for row in treated if starts[row] - int(split) >= MIN_PRE_PERIODS]
+        controls = [row for row, start in enumerate(starts) if start is None]
+        # With comparison units the shared ups and downs of each period come from them, and a changed
+        # unit needs only enough of its own history for its level; alone, a series needs its trend too.
+        needed = MIN_PRE_PERIODS_PANEL if len(controls) >= MIN_CONTROL_UNITS else MIN_PRE_PERIODS
+        enough_before = [row for row in treated if starts[row] - int(split) >= needed]
         if not enough_before:
-            return f"{measure}: fewer than {MIN_PRE_PERIODS} {grain}s before the change."
+            return f"{measure}: fewer than {needed} {grain}s before the change."
         enough_before = [row for row in enough_before if starts[row] < len(index)]
         if not enough_before:
             return f"{measure}: no complete {grain} after the change yet."
-        controls = [row for row, start in enumerate(starts) if start is None]
         keep_rows = sorted(enough_before + controls)
         if len(controls) >= MIN_CONTROL_UNITS:
             return self._panel_effect(values[keep_rows], [starts[row] for row in keep_rows], [labels[row] for row in keep_rows], index, grain, split)
@@ -454,16 +522,79 @@ class ChangeEffectEngine:
             series = np.nansum(rows, axis=0) if aggregation == "sum" else np.nanmean(rows, axis=0)
         series = np.where(np.isfinite(rows).any(axis=0), series, np.nan)
         start = min(starts[row] for row in enough_before)
+        changed = [str(labels[row]) for row in enough_before if labels[row] != "all"]
+        after_count = int(np.isfinite(series[start:]).sum())
+        if after_count < MIN_WIDTH[grain]:
+            return (f"{measure}: only {after_count} {grain}(s) after the change so far; at least {MIN_WIDTH[grain]} "
+                    "are needed to tell its effect from the usual ups and downs.")
+        try:
+            model = interrupted_series(series, grain, start, split=split)
+        except (ValueError, np.linalg.LinAlgError):
+            model = None
         result = before_after(series, grain, start, split=split)
+        if model and model["moved_before"]:
+            # The series moved before the change date: the date cannot explain the move.
+            return {
+                "design": "single_series",
+                "method": (
+                    f"Segmented regression (trend, season, AR(1) errors) around the change; a single step fits best "
+                    f"{model['moved_before']} {grain}(s) before the change date, not at it"
+                ),
+                "effect": model["effect"], "baseline": model["baseline"],
+                "relative_effect": _relative(model["effect"], model["baseline"]),
+                "p_value": model["p_value"], "interval": list(model["interval"]),
+                "interval_kind": "95% interval from simulated series with the same trend, season and correlation but no change",
+                "moved_before": model["moved_before"],
+                "seasonal_adjustment": model["seasonal_adjustment"],
+                "periods_before": int(start), "periods_after": model["periods_after"],
+                "changed_units": changed, "control_units": 0, "event_profile": self._profile(result),
+            }
+        usable = (
+            model is not None and model["periods_after"] >= MIN_WIDTH[grain] and model["plain_change_agrees"]
+            and (model["lead_p_value"] is None or model["lead_p_value"] >= LEAD_ALPHA)
+        )
+        if usable:
+            return {
+                "design": "single_series",
+                "method": (
+                    f"Segmented regression on {start} {grain}s before and {model['periods_after']} after the change: trend"
+                    + (", season" if model["seasonal_adjustment"] else "")
+                    + f" and AR(1) errors (correlation {model['autocorrelation']:.2f}); the level and the slope may both "
+                    "change; the effect is their average after the change"
+                    + (" on the log scale (a relative effect)" if model["log_scale"] else "")
+                    + f"; p-value from {model['simulations']} simulated series with no change"
+                ),
+                "effect": model["effect"],
+                "baseline": model["baseline"],
+                "relative_effect": _relative(model["effect"], model["baseline"]),
+                "p_value": model["p_value"],
+                "interval": list(model["interval"]),
+                "interval_kind": "95% interval from simulated series with the same trend, season and correlation but no change",
+                "detectable_effect": model["interval"][1] - model["effect"],
+                "seasonal_adjustment": model["seasonal_adjustment"],
+                "lead_check": {"periods": model["lead_periods"], "p_value": model["lead_p_value"]},
+                "simple_check": ({"effect": result["effect"], "p_value": result.get("p_value")} if result else None),
+                "periods_before": int(start),
+                "periods_after": model["periods_after"],
+                "changed_units": changed,
+                "control_units": 0,
+                "event_profile": self._profile(result),
+            }
         if result is None:
             return f"{measure}: the history around the change is too short to compare."
-        changed = [str(labels[row]) for row in enough_before if labels[row] != "all"]
+        skipped = (
+            None if model is None else
+            "too few periods after the change for a trend model" if model["periods_after"] < MIN_WIDTH[grain] else
+            "the series already moved in the periods just before the change" if (model["lead_p_value"] or 1.0) < LEAD_ALPHA else
+            "the trend model and the plain before/after change point different ways"
+        )
         return {
             "design": "single_series",
             "method": (
                 f"Level change over {result['width']} {grain}s after vs before the change, compared with the same change at "
                 f"{result['placebo_dates']} other dates" + (" after removing the yearly season (same period a year earlier)" if result["seasonal_adjustment"] else "")
             ),
+            "model_skipped": skipped,
             "effect": result["effect"],
             "baseline": result["baseline"],
             "relative_effect": _relative(result["effect"], result["baseline"]),
@@ -478,8 +609,14 @@ class ChangeEffectEngine:
             "periods_after": int(result["width"]),
             "changed_units": changed,
             "control_units": 0,
-            "event_profile": [{"offset": key, "gap": value} for key, value in sorted(result["event_effects"].items())],
+            "event_profile": self._profile(result),
         }
+
+    @staticmethod
+    def _profile(result: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+        if not result:
+            return []
+        return [{"offset": key, "gap": value} for key, value in sorted(result["event_effects"].items())]
 
     def _panel_effect(
         self,
@@ -503,8 +640,9 @@ class ChangeEffectEngine:
 
         estimate = imputation_effect(values, starts, horizon=horizon, skip=split_cells(starts, values.shape[1]) if split else None)
         earliest = min(start for start in starts if start is not None)
-        leads = min(PRETREND_LEADS[grain], earliest - int(split) - MIN_PRE_PERIODS)
-        pretrend = pretrend_check(values, starts, leads, draws=draws, exact_limit=exact_limit) if leads >= 1 else None
+        leads = min(PRETREND_LEADS[grain], earliest - int(split) - MIN_PRE_PERIODS_PANEL)
+        pretrend = pretrend_check(values, starts, leads, draws=draws, exact_limit=exact_limit,
+                                  min_pre=MIN_PRE_PERIODS_PANEL) if leads >= 1 else None
         changed = [str(label) for label, start in zip(labels, starts) if start is not None]
         controls = [str(label) for label, start in zip(labels, starts) if start is None]
         after = [min(horizon, len(index) - start) for start in starts if start is not None]
@@ -540,6 +678,8 @@ class ChangeEffectEngine:
     # ---------------------------------------------------------------- wording
 
     def _verdict(self, item: Mapping[str, Any]) -> str:
+        if item.get("moved_before"):
+            return "moved_before"
         pretrend = item.get("pretrend") or {}
         if (
             pretrend and pretrend.get("p_value") is not None and pretrend["p_value"] <= PRETREND_ALPHA
@@ -566,6 +706,9 @@ class ChangeEffectEngine:
                 parts.append(f"{item['measure']}: changed units were already drifting from the others before the change, so no effect is claimed")
             elif verdict == "too_few_units":
                 parts.append(f"{item['measure']}: too few comparison units to tell an effect from chance")
+            elif verdict == "moved_before":
+                parts.append(f"{item['measure']}: the series moved {item['moved_before']} period(s) before the change date, "
+                             "so the change cannot explain it")
             elif verdict == "too_short":
                 parts.append(f"{item['measure']}: the history is too short to judge the change")
             else:

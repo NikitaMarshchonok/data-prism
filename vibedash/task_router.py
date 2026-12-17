@@ -127,6 +127,11 @@ _CHANGE_NOUNS = _cues(
     r"\bdiscount", r"\bintroduc", r"\bprogram", r"\bnew\s+\w+", r"\bакци", r"\bкампани", r"\bзапуск|\bзапустил",
     r"\bполитик", r"\bзакон", r"\bизменени\w*\s+цен", r"\bскидк", r"\bвнедр", r"\bпрограмм", r"\bнов\w+\s+\w+",
 )
+# "after", "since" before a date the question names: "did X drop after 1898", «выросла ли выручка после 1 марта».
+_AFTER_DATE = _cues(
+    r"\bafter\b", r"\bsince\b", r"\bfollowing\b", r"\bпосле\b", r"\bс\s+момента\b", r"\bначиная\s+с",
+    r"(?:^|\s)со?\s+(?:\d|янв|фев|мар|апр|ма[яй]|июн|июл|авг|сен|окт|ноя|дек)",
+)
 # Tasks that answer the main question; two of them in one question need a choice.
 HEADLINE = ("forecast", "predict", "experiment", "change_effect", "drivers")
 SECONDARY = ("group_gaps", "anomalies", "data_readiness", "trends", "associations", "describe")
@@ -171,6 +176,12 @@ def _target_from_question(question: str, profile: Mapping[str, Any], after: int)
 def _intents(question: str, profile: Mapping[str, Any]) -> Dict[str, List[str]]:
     found = {name: [match.group(0).strip() for match in pattern.finditer(question)] for name, pattern in CUES.items()}
     found = {name: cues for name, cues in found.items() if cues}
+    # A question that names a date and asks about what came after it is about the change on that date, whatever
+    # verb it uses ("drop", "rise", "change"), unless it asks for a forecast, a prediction or a test readout.
+    change = profile.get("change") or {}
+    after = _AFTER_DATE.search(question)
+    if change.get("source") == "question" and after and not any(name in found for name in ("forecast", "predict", "experiment")):
+        found.setdefault("change_effect", []).append(f"{after.group(0).strip()} {change.get('date')}")
     horizon = [match.group(0).strip() for match in _HORIZON.finditer(question)]
     if horizon:
         found.setdefault("forecast", []).extend(horizon)

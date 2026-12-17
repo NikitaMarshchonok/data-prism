@@ -1,5 +1,6 @@
 """Auditable statistical validation for automatically generated hypotheses."""
 
+import math
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -1879,6 +1880,7 @@ class StatisticalValidationEngine:
 
 MIN_JOINT_DF = 4.0
 NEAR_IDENTICAL_R = 0.995
+LOCKSTEP_FLOOR = 0.99
 
 
 def _near_identical(result: Any) -> Optional[Dict[str, Any]]:
@@ -1891,6 +1893,13 @@ def _near_identical(result: Any) -> Optional[Dict[str, Any]]:
     """
     value = abs(float((result.effect_size or {}).get("value") or 0.0))
     if value < NEAR_IDENTICAL_R:
+        return None
+    # On a handful of rows two different measurements can reach r = 0.995 (the heights and weights of
+    # 15 groups of women: 0.9955).  Lockstep is claimed only when the data show the correlation is
+    # above LOCKSTEP_FLOOR with 95% confidence (Fisher z interval), which a copy or a part of a
+    # total on dozens of rows easily passes.
+    size = int(getattr(result, "sample_size", 0) or 0)
+    if size <= 3 or math.tanh(math.atanh(min(value, 0.9999999)) - 1.959964 / math.sqrt(size - 3)) < LOCKSTEP_FLOOR:
         return None
     first, second = result.columns[:2]
     return {

@@ -58,6 +58,11 @@ The log scale, checked on 2,000 simulated pairs of samples (log-normal, 40 and 6
 
 ## Still wrong or missed (not fixed)
 
+Step 32 (2026-12-17) changed two of these: women is now answered as a link (the lockstep rule needs the
+correlation above 0.99 with 95% confidence, and 15 rows give 0.986); Lake Huron keeps "no clear trend"
+but says the level ended lower and why that is not called a trend.  See
+[CHANGE_EFFECT.md](CHANGE_EFFECT.md).  The text below is the state after step 27.
+
 * **Lake Huron (wrong).** The level fell by about 2 feet over 1875-1972; a linear trend with AR(2)
   errors (the textbook model) finds it, our trend test (Mann-Kendall with the Hamed-Rao correction for
   autocorrelation) says "no clear trend". The test is cautious on slowly wandering series on purpose,
