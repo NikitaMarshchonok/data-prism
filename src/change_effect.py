@@ -48,6 +48,8 @@ GRAINS = ("day", "week", "month", "year")
 FREQUENCY = {"day": "D", "week": "W-SUN", "month": "M", "year": "Y"}
 MAX_PERIODS = 400
 MIN_PRE_PERIODS = 8
+#: With comparison units a changed unit needs only enough history for its own level.
+MIN_PRE_PERIODS_PANEL = 3
 MIN_POST_PERIODS = 1
 HORIZON_CAP = {"day": 56, "week": 26, "month": 12, "year": 12}
 PRETREND_LEADS = {"day": 14, "week": 4, "month": 3, "year": 3}
@@ -392,6 +394,7 @@ def pretrend_check(
     draws: int = DEFAULT_DRAWS,
     seed: int = 20261204,
     exact_limit: int = EXACT_LIMIT,
+    min_pre: int = MIN_PRE_PERIODS,
 ) -> Optional[Dict[str, Any]]:
     """Pretend each change happened ``leads`` periods early, using only data before it.
 
@@ -402,7 +405,7 @@ def pretrend_check(
     treated, _ = treatment_cells(starts, values.shape[1])
     truncated = np.where(treated, np.nan, values)
     pseudo = [None if start is None else start - leads for start in starts]
-    if any(start is not None and start < MIN_PRE_PERIODS for start in pseudo):
+    if any(start is not None and start < min_pre for start in pseudo):
         return None
     result = permutation_test(truncated, pseudo, horizon=leads, draws=draws, seed=seed, exact_limit=exact_limit)
     if result is None:
@@ -537,3 +540,285 @@ def _jump_test(values: np.ndarray, grain: str, start: int, width: int, gap: int)
             result["interval"] = (effect - margin, effect + margin)
             result["degrees_of_freedom"] = int(degrees)
     return result
+
+
+# --------------------------------------------------------------------------
+# One series: interrupted time series (segmented regression)
+# --------------------------------------------------------------------------
+
+#: Periods just before the change that are checked for a move the model did not expect.
+LEAD_PERIODS = {"day": 28, "week": 8, "month": 6, "year": 3}
+LEAD_ALPHA = 0.10
+SIMULATIONS = 199
+LEAD_SIMULATIONS = 99
+_MIN_SPARE_ROWS = 6
+
+
+def _season_columns(positions: np.ndarray, grain: str, harmonics: int) -> List[np.ndarray]:
+    """Weekday columns (days) and ``harmonics`` sines and cosines of the yearly cycle."""
+    columns: List[np.ndarray] = []
+    if grain == "day":
+        for day in range(1, 7):
+            columns.append((positions % 7 == day).astype(float))
+    period = YEAR_PERIODS.get(grain, 0.0)
+    for harmonic in range(1, harmonics + 1):
+        angle = 2.0 * np.pi * harmonic * positions / period
+        columns.append(np.sin(angle))
+        if not (period == 12.0 and harmonic == 6):  # sin(pi * t) is zero at whole months
+            columns.append(np.cos(angle))
+    return columns
+
+
+YEAR_PERIODS = {"day": 364.0, "week": 52.0, "month": 12.0}
+#: Yearly harmonics tried, by grain; 6 for months is a free value per calendar month.
+HARMONIC_CHOICES = {"day": (0, 2, 3), "week": (0, 1, 2, 3), "month": (0, 1, 2, 3, 6)}
+
+
+def _choose_harmonics(target: np.ndarray, positions: np.ndarray, start: int, grain: str) -> int:
+    """The yearly season the history supports, by BIC on the periods before the change.
+
+    A year of history is needed before any yearly term is tried.  A smooth
+    season costs two columns; a December peak needs all six harmonics (one
+    value per month).  BIC picks the shape the data before the change
+    supports instead of a fixed one: a free month-by-month season fitted on
+    three years spends most of the series on itself.
+    """
+    history = positions < start
+    if grain not in YEAR_PERIODS or int(history.sum()) < YEAR_PERIODS[grain]:
+        return 0
+    y, t = target[history], positions[history]
+    best, chosen = math.inf, 0
+    for harmonics in HARMONIC_CHOICES[grain]:
+        design = np.column_stack([np.ones(len(t)), t] + _season_columns(t, grain, harmonics))
+        if design.shape[1] + _MIN_SPARE_ROWS > len(t):
+            continue
+        beta, *_ = np.linalg.lstsq(design, y, rcond=None)
+        rss = float(np.sum((y - design @ beta) ** 2))
+        if rss <= 0:
+            return harmonics
+        bic = len(t) * math.log(rss / len(t)) + design.shape[1] * math.log(len(t))
+        if bic < best:
+            best, chosen = bic, harmonics
+    return chosen
+
+
+def _ar1(residuals: np.ndarray) -> float:
+    denominator = float(np.sum(residuals[:-1] ** 2))
+    if denominator <= 0:
+        return 0.0
+    return float(np.clip(np.sum(residuals[1:] * residuals[:-1]) / denominator, -0.95, 0.95))
+
+
+def _prais_winsten(target: np.ndarray, design: np.ndarray, contrast: np.ndarray) -> tuple[float, float, np.ndarray]:
+    """Regression with AR(1) errors (Prais-Winsten, iterated): the contrast, its t statistic, coefficients."""
+    beta, *_ = np.linalg.lstsq(design, target, rcond=None)
+    rho = _ar1(target - design @ beta)
+    for _ in range(3):
+        scale = math.sqrt(1.0 - rho ** 2)
+        x = np.vstack([design[:1] * scale, design[1:] - rho * design[:-1]])
+        y = np.concatenate([target[:1] * scale, target[1:] - rho * target[:-1]])
+        beta, *_ = np.linalg.lstsq(x, y, rcond=None)
+        rho = _ar1(target - design @ beta)
+    errors = y - x @ beta
+    degrees = max(1, len(target) - design.shape[1] - 1)
+    covariance = float(errors @ errors) / degrees * np.linalg.pinv(x.T @ x)
+    estimate = float(contrast @ beta)
+    spread = math.sqrt(max(float(contrast @ covariance @ contrast), 1e-300))
+    return estimate, estimate / spread, beta
+
+
+BIAS_DRAWS = 40
+
+
+def _residual(target: np.ndarray, design: np.ndarray) -> np.ndarray:
+    beta, *_ = np.linalg.lstsq(design, target, rcond=None)
+    return target - design @ beta
+
+
+def _innovation_scale(residuals: np.ndarray, rho: float, parameters: int) -> float:
+    innovations = residuals[1:] - rho * residuals[:-1]
+    return float(np.std(innovations, ddof=min(len(innovations) - 1, parameters)))
+
+
+def _ar_noise(rng: np.random.Generator, size: int, rho: float, scale: float) -> np.ndarray:
+    shocks = rng.normal(0.0, scale, size + 50)
+    noise = np.zeros(size + 50)
+    for index in range(1, size + 50):
+        noise[index] = shocks[index] + rho * noise[index - 1]
+    return noise[50:]
+
+
+def _segmented(
+    target: np.ndarray, positions: np.ndarray, start: int, grain: str, sims: int, seed: int,
+) -> Optional[Dict[str, Any]]:
+    """Level and slope change at ``start`` with AR(1) errors; t judged against simulated series without a change."""
+    pre_periods = int(np.sum(positions < start))
+    base = [np.ones(len(positions)), (positions - start) / max(1.0, float(start))]
+    base += _season_columns(positions, grain, _choose_harmonics(target, positions, start, grain))
+    null_design = np.column_stack(base)
+    after = positions >= start
+    if not after.any() or pre_periods < max(MIN_PRE_PERIODS, null_design.shape[1] + _MIN_SPARE_ROWS):
+        return None
+    since = np.where(after, positions - start, 0).astype(float)
+    design = np.column_stack([null_design, after.astype(float), since])
+    contrast = np.zeros(design.shape[1])
+    contrast[-2], contrast[-1] = 1.0, float(np.mean(since[after]))
+    estimate, statistic, _ = _prais_winsten(target, design, contrast)
+    if not np.isfinite(statistic):
+        return None
+    # Small samples make the AR(1) t statistic too wide-tailed for a t table (the
+    # estimated correlation is biased low).  Its distribution is simulated instead:
+    # series with the fitted trend, season and correlation but no change.
+    null_beta, *_ = np.linalg.lstsq(null_design, target, rcond=None)
+    fitted = null_design @ null_beta
+    season_fit = null_design[:, 2:] @ null_beta[2:]
+    residuals = target - fitted
+    estimated = _ar1(residuals)
+    rng = np.random.default_rng(seed)
+    # The estimated correlation is biased low, more so with a trend and a season in
+    # the model; the bias is measured on series simulated with it and added back once.
+    rho = float(np.clip(estimated + (1.0 + 3.0 * estimated) / len(target), -0.95, 0.97))
+    scale = _innovation_scale(residuals, rho, null_design.shape[1])
+    refits = [_ar1(_residual(fitted + _ar_noise(rng, len(target), rho, scale), null_design)) for _ in range(BIAS_DRAWS)]
+    rho = float(np.clip(rho + (rho - float(np.mean(refits))), -0.95, 0.97))
+    scale = _innovation_scale(residuals, rho, null_design.shape[1])
+    simulated = np.empty(sims)
+    for draw in range(sims):
+        _, simulated[draw], _ = _prais_winsten(fitted + _ar_noise(rng, len(target), rho, scale), design, contrast)
+    simulated = np.abs(simulated[np.isfinite(simulated)])
+    if simulated.size < 20:
+        return None
+    critical = float(np.quantile(simulated, 0.95))
+    spread = abs(estimate / statistic)
+    return {
+        "estimate": estimate,
+        "p_value": float((1 + np.sum(simulated >= abs(statistic))) / (simulated.size + 1)),
+        "interval": (estimate - critical * spread, estimate + critical * spread),
+        "autocorrelation": rho,
+        "parameters": int(design.shape[1]),
+        "season_terms": int(null_design.shape[1] - 2),
+        "season_fit": season_fit,
+    }
+
+
+#: How much better a step elsewhere must fit than a step at the change date (in units of the error variance).
+STEP_MARGIN = 4.0
+#: A step this many periods or more before the change date counts as a move before the change.
+EARLIER_BY = {"day": 7, "week": 2, "month": 2, "year": 2}
+
+
+def _best_step(target: np.ndarray, positions: np.ndarray, start: int, reach: int, grain: str) -> Optional[int]:
+    """Where a single step in level fits best within ``reach`` periods of the change date.
+
+    Returns that position when it fits clearly better (by ``STEP_MARGIN`` error variances) than a
+    step at the change date, otherwise None.  A step that fits best several periods before the
+    change means the series moved before it: the date the person gave does not explain the move.
+    """
+    harmonics = _choose_harmonics(target, positions, start, grain)
+    base = np.column_stack([np.ones(len(positions)), positions / max(1.0, float(start))]
+                           + _season_columns(positions, grain, harmonics))
+    scores: Dict[int, float] = {}
+    for step in range(start - reach, start + reach + 1):
+        moved = (positions >= step).astype(float)
+        if moved.sum() < 2 or (1 - moved).sum() < base.shape[1] + _MIN_SPARE_ROWS:
+            continue
+        design = np.column_stack([base, moved])
+        residual = _residual(target, design)
+        scores[step] = float(residual @ residual)
+    if start not in scores:
+        return None
+    best = min(scores, key=scores.get)
+    if best > start - EARLIER_BY[grain]:
+        return None
+    variance = scores[best] / max(1, len(target) - base.shape[1] - 1)
+    # Neighbouring errors move together, so a step fits noise better than with independent
+    # errors; the margin grows with the long-run variance factor (1 + rho) / (1 - rho).
+    design = np.column_stack([base, (positions >= best).astype(float)])
+    rho = max(0.0, _ar1(_residual(target, design)))
+    margin = STEP_MARGIN * (1.0 + rho) / (1.0 - min(rho, 0.9))
+    if variance > 0 and (scores[start] - scores[best]) / variance > margin:
+        return best
+    return None
+
+
+def interrupted_series(
+    values: np.ndarray,
+    grain: str,
+    start: int,
+    *,
+    split: bool = False,
+    sims: int = SIMULATIONS,
+    seed: int = 0,
+) -> Optional[Dict[str, Any]]:
+    """The change at ``start`` as a break in the series' own trend and season (segmented regression).
+
+    The series before the change gives a trend, a season and how strongly
+    neighbouring periods move together (AR(1) errors, Prais-Winsten).  After
+    the change the level and the slope may both differ: a jump on the day and
+    an effect that grows are both effects.  The reported effect is their
+    average over the periods after the change (at most ``HORIZON_CAP``),
+    on the log scale when every value is positive (a relative effect, which
+    also makes growth straight).  The p-value and the interval come from
+    series simulated with the same trend, season and correlation but no
+    change (a parametric bootstrap of the t statistic); a t table is too
+    optimistic with a few dozen periods (in simulations 12-30% false alarms
+    instead of 5%).
+
+    The model trusts its trend.  ``lead_p_value`` checks that trust where it
+    matters: the same test at a date ``LEAD_PERIODS`` before the change, on
+    the history only.  A small value means the series had already moved
+    shortly before the change, and the caller should not use this model.
+    """
+    horizon = min(len(values) - start, HORIZON_CAP[grain])
+    if horizon < 1 or start < MIN_PRE_PERIODS:
+        return None
+    window = np.asarray(values[:start + horizon], dtype=float)
+    positions = np.arange(len(window))
+    keep = np.isfinite(window)
+    if split and start >= 1:
+        keep[start - 1] = False  # the period that holds the change date is part before, part after
+    log_scale = bool(keep.any() and np.all(window[keep] > 0))
+    target = np.log(window[keep]) if log_scale else window[keep]
+    positions = positions[keep]
+    fit = _segmented(target, positions, start, grain, sims, seed)
+    if fit is None:
+        return None
+    lead = min(LEAD_PERIODS[grain], max(3, horizon))
+    history = positions < start
+    lead_fit = _segmented(target[history], positions[history], start - lead, grain, LEAD_SIMULATIONS, seed + 1) \
+        if start - lead >= MIN_PRE_PERIODS else None
+    # The model's effect must point the same way as the plain change from the last
+    # ``lead`` periods before to the periods after (season removed).  A trend bent by a
+    # move shortly before the change gives an "effect" that the plain change does not show.
+    season = fit["season_fit"]
+    recent = (positions < start) & (positions >= start - lead)
+    later = positions >= start
+    plain = float(np.mean((target - season)[later]) - np.mean((target - season)[recent])) if recent.any() else 0.0
+    moved_at = _best_step(target, positions, start, 2 * lead, grain)
+    after_values = window[start:][np.isfinite(window[start:])]
+    actual = float(np.mean(after_values))
+    low, high = fit["interval"]
+    if log_scale:
+        baseline = actual / math.exp(fit["estimate"])
+        effect = actual - baseline
+        interval = (baseline * (math.exp(low) - 1.0), baseline * (math.exp(high) - 1.0))
+    else:
+        effect = fit["estimate"]
+        baseline = actual - effect
+        interval = (low, high)
+    return {
+        "effect": float(effect),
+        "baseline": float(baseline),
+        "p_value": fit["p_value"],
+        "interval": (float(interval[0]), float(interval[1])),
+        "log_scale": log_scale,
+        "periods_after": int(np.isfinite(window[start:]).sum()),
+        "autocorrelation": fit["autocorrelation"],
+        "season_terms": fit["season_terms"],
+        "seasonal_adjustment": fit["season_terms"] > 0,
+        "lead_periods": int(lead) if lead_fit else None,
+        "lead_p_value": lead_fit["p_value"] if lead_fit else None,
+        "moved_before": int(start - moved_at) if moved_at is not None else 0,
+        "plain_change_agrees": bool(plain == 0.0 or math.copysign(1.0, plain) == math.copysign(1.0, fit["estimate"])),
+        "simulations": int(sims),
+    }

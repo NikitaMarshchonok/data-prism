@@ -328,6 +328,13 @@ def _trends(finding: Finding) -> Tuple[str, str]:
     name, effect, kind = _subject(finding), finding.effect, finding.kind
     up = finding.verdict == "increase"
     if finding.verdict == "no_reliable_difference":
+        drift = effect.estimate if effect is not None else None
+        if drift and any(check.name == "values independent of their neighbours"
+                                                for check in finding.checks):
+            return (f"No clear trend in {name}, although it ended about {_percent(abs(drift))} "
+                    f"{'higher' if drift > 0 else 'lower'} than it began.",
+                    "Each value stays close to the ones before it for long stretches, so a slow drift of this "
+                    "size also happens by chance; more years of data would tell.")
         return f"No clear trend in {name}.", "Its ups and downs over the period are within normal variation."
     if kind == "seasonality":
         return (f"{name} follows a regular cycle.",
@@ -376,12 +383,26 @@ def _gaps(finding: Finding) -> Tuple[str, str]:
             f"By about {_amount(effect.estimate)} per {grain}, period after period. It does not say why.")
 
 
+def _moved_before(finding: Finding) -> Optional[str]:
+    """How many periods before the change date the series moved, when the engine found that."""
+    for check in finding.checks:
+        if check.name == "no move before the change date" and check.status == "failed":
+            match = re.search(r"(\d+) period", check.detail or "")
+            return match.group(1) if match else "a few"
+    return None
+
+
 def _change_effect(finding: Finding) -> Tuple[str, str]:
     name, effect, verdict = _subject(finding), finding.effect, finding.verdict
     if verdict == "invalid_design":
         return (f"The effect of the change on {name} cannot be measured fairly.",
                 "The changed and unchanged units were already moving apart before the change.")
     span = _range(effect, _amount)
+    moved = _moved_before(finding)
+    if verdict == "no_reliable_difference" and moved:
+        return (f"{name[0].upper() + name[1:]} had already moved before the change, so the change does not explain it.",
+                f"The move came about {moved} period(s) before the date of the change. Check that date, or what "
+                "happened at the time of the move.")
     if verdict == "no_reliable_difference":
         return (f"No reliable effect of the change on {name}.",
                 f"The data is consistent with anything between {span}." if span else

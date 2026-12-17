@@ -38,7 +38,7 @@ from src.core.catalog import DATA_SHAPES, TASKS, passports_for
 from src.repeated_entities import detect_entity_column
 
 from .ab_test_engine import CONTROL_LABELS, EXPLICIT_LABELS, TREATMENT_LABELS, VARIANT_TERMS, ABTestEngine, _label
-from .change_effect_engine import parse_change_dates, switch_schedule
+from .change_effect_engine import choose_switch, flag_view, parse_change_dates, switch_schedule
 
 
 PROFILE_CONTRACT = "data-profile-v1"
@@ -213,21 +213,26 @@ def _change(frame: pd.DataFrame, profiles: Mapping[Any, Mapping[str, Any]], prom
     if dates:
         return {"source": "question", "date": str(dates[0]["date"].date()), "column": None}
     units = frame[entity["column"]] if entity else None
+    candidates = []
     for column in frame.columns:
         profile = profiles.get(column) or {}
-        if column == time["column"] or profile.get("role") == "temporal" or int(profile.get("unique_count") or 0) != 2:
+        if column == time["column"] or profile.get("role") == "temporal":
+            continue
+        flag = flag_view(frame[column]) if int(profile.get("unique_count") or 0) >= 2 else None
+        if flag is None:
             continue
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            schedule = switch_schedule(frame[time["column"]], frame[column], units)
+            schedule = switch_schedule(frame[time["column"]], flag, units)
         if schedule:
             starts = [start for start in schedule["starts"].values() if start is not None]
-            return {
+            candidates.append((column, {
                 "source": "column", "column": str(column), "date": str(min(starts).date()),
                 "switched_units": len(starts),
                 "comparison_units": sum(start is None for start in schedule["starts"].values()),
-            }
-    return None
+            }))
+    chosen = choose_switch(candidates, prompt)
+    return dict(chosen[1]) if chosen else None
 
 
 def profile_data(

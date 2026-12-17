@@ -231,6 +231,13 @@ def _trends(finding: Finding) -> Tuple[str, str]:
     name, effect, kind = _subject(finding), finding.effect, finding.kind
     up = finding.verdict == "increase"
     if finding.verdict == "no_reliable_difference":
+        drift = effect.estimate if effect is not None else None
+        if drift and any(check.name == "values independent of their neighbours"
+                                                for check in finding.checks):
+            return (f"Нет явного тренда в {name}, хотя к концу периода показатель примерно на {percent(abs(drift))} "
+                    f"{'выше' if drift > 0 else 'ниже'}, чем в начале.",
+                    "Каждое значение подолгу держится близко к предыдущим, поэтому медленный дрейф такого размера "
+                    "бывает и случайно; больше лет данных покажут точнее.")
         return f"Нет явного тренда в {name}.", "Подъёмы и спады за период в пределах обычных колебаний."
     if kind == "seasonality":
         return (f"Показатель {name} следует регулярному циклу.",
@@ -282,12 +289,26 @@ def _gaps(finding: Finding) -> Tuple[str, str]:
             "Это не объясняет почему.")
 
 
+def _moved_before(finding: Finding) -> Optional[str]:
+    """За сколько периодов до даты изменения ряд уже сдвинулся (если движок это нашёл)."""
+    for check in finding.checks:
+        if check.name == "no move before the change date" and check.status == "failed":
+            match = re.search(r"(\d+) period", check.detail or "")
+            return match.group(1) if match else "несколько"
+    return None
+
+
 def _change_effect(finding: Finding) -> Tuple[str, str]:
     name, effect, verdict = _subject(finding), finding.effect, finding.verdict
     if verdict == "invalid_design":
         return (f"Эффект изменения на {name} нельзя честно измерить.",
                 "Объекты с изменением и без него расходились ещё до изменения.")
     span = _range(effect, amount)
+    moved = _moved_before(finding)
+    if verdict == "no_reliable_difference" and moved:
+        return (f"Показатель {name} сдвинулся ещё до изменения, поэтому изменение этот сдвиг не объясняет.",
+                f"Сдвиг случился примерно за {moved} период(а) до даты изменения. Проверьте эту дату или то, что "
+                "происходило во время сдвига.")
     if verdict == "no_reliable_difference":
         return (f"Нет надёжного эффекта изменения на {name}.",
                 f"Данные согласуются с любым значением {span}." if span else

@@ -237,6 +237,11 @@ def statistical_findings(report: Mapping[str, Any]) -> List[Finding]:
 
 # ------------------------------------------------------------------ trends
 
+MEMORY_CHECK = "values independent of their neighbours"
+#: Variance inflation from autocorrelation at which a drift is called out as possibly chance.
+MEMORY_INFLATION = 3.0
+
+
 def temporal_findings(report: Mapping[str, Any]) -> List[Finding]:
     engine, task = "temporal", "trends"
     if report.get("status") != "ok":
@@ -265,9 +270,15 @@ def temporal_findings(report: Mapping[str, Any]) -> List[Finding]:
                 limitations=("A historical trend is not a forecast and does not identify its cause.",),
                 **common))
         else:
+            # Strong memory between neighbouring values (a lake level, a stock of anything) makes slow drifts
+            # common by chance; the plain text then says the series did move, and why that is not a trend.
+            inflation = _number(trend.get("variance_inflation")) or 1.0
+            memory = (Check(MEMORY_CHECK, "warning",
+                            f"neighbouring values move together: the test's variance is {inflation:.1f} times larger"),
+                      ) if inflation >= MEMORY_INFLATION else ()
             findings.append(Finding(verdict="no_reliable_difference", evidence="none", kind="trend",
                                     headline=f"{column}: no reliable trend over {span}.", effect=effect,
-                                    baseline="no trend", **common))
+                                    baseline="no trend", checks=memory, **common))
         latest = series.get("latest_period") or {}
         if latest.get("significant"):
             deviation = _number(latest.get("relative_deviation")) or 0.0
@@ -384,6 +395,8 @@ def change_effect_findings(report: Mapping[str, Any]) -> List[Finding]:
         return _not_answered(engine, task, report, "change_effect")
     findings = []
     alpha = _number(report.get("alpha")) or 0.05
+    # The on/off column that marks the change is part of what each result is about.
+    flag = (report.get("request") or {}).get("flag_column")
     for index, item in enumerate(report.get("results") or []):
         if not isinstance(item, Mapping):
             continue
@@ -403,13 +416,20 @@ def change_effect_findings(report: Mapping[str, Any]) -> List[Finding]:
             checks.append(Check("no difference before the change (pre-trend)",
                                 "failed" if verdict == "pretrend_violation" else "passed",
                                 f"p = {pretrend.get('p_value')}"))
+        lead = item.get("lead_check") or {}
+        if item.get("moved_before"):
+            checks.append(Check("no move before the change date", "failed",
+                                f"a step fits best {item['moved_before']} period(s) earlier"))
+        elif lead.get("p_value") is not None:
+            checks.append(Check("no move just before the change date", "passed",
+                                f"p = {_number(lead.get('p_value')):.3g} over the last {lead.get('periods')} periods"))
         smallest = _number(item.get("smallest_possible_p"))
         if smallest is not None:
             checks.append(Check("enough comparison units for the test", "passed" if smallest <= alpha else "failed",
                                 f"smallest possible p = {smallest:.3g}"))
         interval = item.get("interval") or [None, None]
         common = dict(engine=engine, task=task, status="answered", kind=str(item.get("design") or "change"),
-                      subject=(measure,),
+                      subject=(measure,) + ((str(flag),) if flag and str(flag) != measure else ()),
                       effect=Effect.build(item.get("effect"), "absolute", f"effect of the change on {measure}",
                                           item.get("interval")),
                       baseline=baseline, checks=tuple(checks), source=source,
@@ -423,6 +443,12 @@ def change_effect_findings(report: Mapping[str, Any]) -> List[Finding]:
                           f"({_pct(item.get('relative_effect'))}) after the change; 95% interval "
                           f"{_num(interval[0])} to {_num(interval[1])}."),
                 action="Check that nothing else changed at the same time before scaling the change.", **common))
+        elif verdict == "moved_before":
+            findings.append(Finding(
+                verdict="no_reliable_difference", evidence="none",
+                headline=(f"{measure} moved about {item['moved_before']} period(s) before the change date, not at it: "
+                          "the change does not explain that move."),
+                action="Check the date of the change, or what happened at the time of the move.", **common))
         elif verdict == "pretrend_violation":
             findings.append(Finding(
                 verdict="invalid_design", evidence="moderate",

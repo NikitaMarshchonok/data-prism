@@ -117,6 +117,9 @@ def read_table(
     frame, decimal = convert_decimal_years(frame)
     if decimal:
         result.report["decimal_dates"] = decimal
+    frame, quarters = convert_quarter_labels(frame)
+    if quarters:
+        result.report["quarter_dates"] = quarters
     frame, derived = derive_calendar_date(frame)
     result.frame = frame
     if derived:
@@ -744,6 +747,46 @@ def convert_decimal_years(frame: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]
             continue
         frame = frame.copy()
         frame[column] = dates.reindex(series.index)
+        converted.append(str(column))
+    return frame, converted
+
+
+_QUARTER_LABELS = (
+    re.compile(r"^\s*q\s*([1-4])\s*[-/ ']?\s*(\d{4})\s*$", re.IGNORECASE),           # Q4 2010, Q42010
+    re.compile(r"^\s*(\d{4})\s*[-/ ]?\s*q\s*([1-4])\s*$", re.IGNORECASE),           # 2010Q4, 2010-Q4
+    re.compile(r"^\s*([1-4])\s*(?:кв\.?|квартал)\s*(\d{4})(?:\s*г\.?)?\s*$", re.IGNORECASE),  # 4 кв. 2010
+)
+
+
+def _quarter_start(text: str) -> Optional[pd.Timestamp]:
+    for index, pattern in enumerate(_QUARTER_LABELS):
+        match = pattern.match(text)
+        if match:
+            year, quarter = (int(match[1]), int(match[2])) if index == 1 else (int(match[2]), int(match[1]))
+            if 1000 <= year <= 2200:
+                return pd.Timestamp(year=year, month=3 * quarter - 2, day=1)
+    return None
+
+
+def convert_quarter_labels(frame: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
+    """Read quarter labels such as Q42010, Q4 2010, 2010-Q4 or «4 кв. 2010» as the quarter's first day.
+
+    Spreadsheets and statistics offices write quarters this way; read as text the table has no time
+    axis.  Every filled cell (at least four) must be such a label, so ordinary codes are never touched.
+    """
+    converted: List[str] = []
+    for position, column in enumerate(frame.columns):  # by position: repeated header names stay apart
+        series = frame.iloc[:, position]
+        if pd.api.types.is_numeric_dtype(series) or pd.api.types.is_datetime64_any_dtype(series):
+            continue
+        filled = series.dropna().astype(str)
+        if len(filled) < 4:
+            continue
+        dates = filled.map(_quarter_start)
+        if dates.isna().any():
+            continue
+        frame = frame.copy()
+        frame.isetitem(position, pd.to_datetime(dates.reindex(series.index)))
         converted.append(str(column))
     return frame, converted
 
