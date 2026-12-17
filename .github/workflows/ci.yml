@@ -17,7 +17,8 @@ jobs:
   test:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The suite takes 10-12 minutes on a normal runner; slow runners took over 19.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +46,11 @@ jobs:
       XDG_CACHE_HOME: /tmp/data-prism-cache
       PYTHONDONTWRITEBYTECODE: "1"
       LOG_LEVEL: WARNING
+      # One thread per numerical library: the tests fit many small models, and BLAS/OpenMP threads
+      # competing for the runner's cores made them slower and their time erratic.
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
 
     steps:
       - name: Check out repository
