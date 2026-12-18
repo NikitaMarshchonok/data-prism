@@ -16,10 +16,25 @@ from src.core.domain_pack import safe_apply_domain
 from src.question_check import CONTRACT, safe_check_question
 
 from .data_profile import safe_profile_data
+from .revenue_change import revenue_change
 from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "revenue_scope": ("Ask for one breakdown and one or two calendar months, e.g. “Why did revenue fall by region in 2025-02 vs 2025-01?” Apply any row filters before upload.",
+                      "Укажите одну группировку и один или два месяца. Например, «Почему упала выручка по регионам в 2025-02 по сравнению с 2025-01?» Отфильтруйте строки до загрузки."),
+    "revenue_metric": ("Select a numeric revenue amount. A rate or a unit count cannot be added as revenue.",
+                       "Укажите числовой столбец выручки в деньгах. Проценты и количество товаров для этого не подходят."),
+    "revenue_dates": ("Select a date column with valid dates for both months.",
+                      "Укажите столбец с корректными датами за оба месяца."),
+    "revenue_coverage": ("Missing or incomplete month {month}. Supply monthly totals or data covering every calendar day.",
+                         "Нет полных данных за {month}. Загрузите месячные итоги или данные за каждый календарный день."),
+    "revenue_groups": ("Choose a category with at most {limit} segments across the two months.",
+                       "Выберите категорию, в которой за два месяца не более {limit} сегментов."),
+    "revenue_no_group": ("Add a segment column or mark a column as a category to break down revenue.",
+                         "Добавьте столбец сегмента или отметьте столбец как категорию для разбивки выручки."),
+    "revenue_amounts": ("Check “{column}” for missing or invalid amounts. Use amounts with at most two decimal places.",
+                        "Проверьте пропуски и ошибки в столбце «{column}». Укажите суммы с точностью до сотых."),
     "cutoff_required": ("Choose a decision date for this prediction. Review the history and confirm what was known then.",
                         "Укажите дату решения для прогноза. Проверьте историю и подтвердите, что было известно к этой дате."),
     "group_column": ("Which column should be used to group the rows for “{phrase}”?",
@@ -158,6 +173,7 @@ def describe(check: Optional[Mapping[str, Any]], language: str = "en") -> Dict[s
 
 def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mapping[str, Any]] = None,
                  route: Optional[Mapping[str, Any]] = None,
+                 domain=None, profiles=None,
                  table_assembly: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The check for a table that has not been analysed yet (the data check before the run)."""
     question = str(question or "").strip()
@@ -165,8 +181,14 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
         return {"contract": CONTRACT, "status": "answer", "codes": [], "items": []}
     if profile is None:
         profile = safe_profile_data(frame, prompt=question)
+    if domain is None:
+        domain = safe_apply_domain(frame, profile, question)
     if route is None:
-        route = safe_route_task(profile, question, domain=safe_apply_domain(frame, profile, question))
+        route = safe_route_task(profile, question, domain=domain)
+    if route.get("task") == "change_drivers":
+        comparison = revenue_change(frame, question, profile, domain, profiles)
+        if comparison is not None:
+            return comparison
     check = safe_check_question(question, frame, profile, route)
     if table_assembly is not None and route.get("task") == "predict" and not table_assembly.get("snapshot"):
         return dict(check, status="ask", codes=["cutoff_required"],

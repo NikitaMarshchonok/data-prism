@@ -37,7 +37,7 @@ from src.core.domain_pack import directions as _directions
 
 from . import two_level_report_ru as _ru
 from .question_gate import describe as describe_gate
-from .direct_answers import wording
+from .direct_answers import change_table, wording
 
 REPORT_CONTRACT = "two-level-report-v1"
 LANGUAGES = ("en", "ru")
@@ -609,6 +609,9 @@ def two_levels(finding: Finding, ref: str = "", direction: Optional[str] = None,
     plain = plain_view(finding, direction, language)
     if direct and finding.kind == "direct_answer":
         plain["headline"], plain["meaning"] = wording(direct, language)
+        if direct["operation"] == "revenue_change":
+            plain["caveat"] = ("Разбивка показывает, где изменилась выручка. Причину нужно проверить отдельно."
+                               if language == "ru" else "The breakdown shows where revenue changed. It cannot establish why.")
     problems = plain_problems(finding, plain, language)
     if problems:
         label, note = _certainty(finding, language)
@@ -824,6 +827,10 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         first_problem = views[failed[0]]["plain"]["headline"]
         caution = _ru.check_first(first_problem) if russian else f"Check the data first: {first_problem}"
     titles = _ru.TASK_WORDS if russian else TASK_WORDS
+    monthly = direct and answer and direct.get("operation") == "revenue_change"
+    title = titles.get(task, (None,))[0] if task else None
+    if monthly:
+        title = "Изменение выручки" if russian else "Monthly revenue change"
     shown = [views[i] for i in data_checks + answer + highlights + blocked + ([data] if data is not None else [])]
     gate_view = _gate_view(gate, language)
     if held:
@@ -837,8 +844,9 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         "language": language,
         "gate": gate_view,
         "question_task": task,
-        "question_task_title": titles.get(task, (None,))[0] if task else None,
+        "question_task_title": title,
         "question_columns": asked,
+        "revenue_change": change_table(direct, language) if monthly else None,
         "headline": headline,
         "caution": caution,
         "answer": [views[i] for i in answer],

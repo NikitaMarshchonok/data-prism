@@ -32,6 +32,39 @@ profit fall?"), the answer was about another column.
 | `identifier_measure` | stop | The measure named is an identifier ("average customer_id") |
 | `task_not_supported` | stop | The task needs data of another shape (a trend with no dates) |
 
+## Monthly revenue by segment
+
+Ask “Why did revenue fall last month? Show the change by segment.” For a specific period
+and group, try “Why did revenue fall by region in 2025-02 vs 2025-01?” The same calculation
+supports “Почему упала выручка в прошлом месяце? Покажи вклад каждого сегмента.”
+Choose a single revenue amount and a category. When the group is ambiguous, the data check
+offers alternative questions that keep the selected period.
+
+The default compares the latest complete month in the upload with its immediate predecessor.
+One named month compares with the preceding month. Two named months compare earlier to later.
+“Year over year” compares with the same month one year earlier. Use YYYY-MM for ambiguous dates.
+Dates consistently on the first or last day of each month are treated as monthly totals.
+Otherwise both months must cover every calendar day. A partial final month is skipped by default.
+Daily averages help distinguish a shorter month from a lower daily sales pace.
+
+| Segment | January | February | Change | Share of losses |
+|---|---:|---:|---:|---:|
+| Stores | 15,000 | 9,000 | −6,000 | 75% |
+| Online | 12,000 | 10,000 | −2,000 | 25% |
+| Partners | 3,000 | 5,000 | +2,000 | — |
+| Total | 30,000 | 24,000 | −6,000 | — |
+
+Losses total 8,000. Growth offsets 2,000, leaving a net decline of 20%. The split locates
+the decline. Establishing a cause such as a price change needs separate evidence.
+
+The report includes every segment across both months, up to 50. An absent segment has zero
+observed revenue and is marked “no rows”. Blank category values form a separate group. A zero
+starting amount has no percentage change. Missing amounts, mixed currencies, incomplete dates
+and truncated uploads block the calculation. Use monetary amounts with up to two decimal places.
+Apply filters before upload. The standalone HTML includes the same comparison.
+
+## Matching questions to columns
+
 How a question is read: only shapes it recognises ("why did X fall", "what drives X", "which Y has
 the most X", "forecast X", "compare A and B", a year), so a question it cannot parse is left to the
 router instead of being blocked.  A phrase matches a column by its words, by stem (score/scores,
