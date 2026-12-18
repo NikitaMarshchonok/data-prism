@@ -1000,6 +1000,11 @@ if vibedash_bp:
             semantic_contract_prevalidated=True,
         )
         dashboard_data['readiness'] = readiness
+        check = dashboard_data.get('question_check') or {}
+        if truncated and check.pop('direct_answer', None):
+            check.update(status='stop', codes=['partial_table'], items=[{
+                'code': 'partial_table', 'kind': 'stop', 'values': {'used': len(df), 'total': source_row_count},
+            }])
         dashboard_data['input_report'] = dict(table.report, row_selection=row_selection)
         if isinstance(payload.get('table_assembly'), Mapping):
             dashboard_data['input_report']['assembly'] = payload['table_assembly']
@@ -1336,7 +1341,8 @@ if vibedash_bp:
         # Предустановленные промпты
         preset_prompts = {
             "saas_review": "Review weekly SaaS performance: compare revenue, customer count and churn across periods and available segments. Check data quality and show supporting numbers and limitations. Identify what needs investigation before making a business decision.",
-            "sales": "Sales dashboard for a monthly CSV: main KPIs (Total Sales, Orders, AOV), top 10 categories, revenue trend by week, bar by region, filter by region, highlight YoY growth.",
+            "sales": ("В каком регионе самая высокая выручка?" if page_language() == "ru"
+                      else "Which region has the highest total revenue?"),
             "finance": "Show total income and expenses, their difference and weekly trends. Identify the largest expense categories, include a department filter, and flag unusual values for review.",
             "real_estate": "Real-estate listing analysis: median price by city, distribution by rooms, time trend by posting date (W), filter by city, show top 10 streets by average price."
         }

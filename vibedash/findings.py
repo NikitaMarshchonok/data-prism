@@ -17,6 +17,7 @@ from src.core.adapters import (panel_forecast_findings, prediction_findings, ser
                                series_interval_forecast_findings)
 from src.core.catalog import PASSPORTS
 from src.core.contract import Check, Effect, Finding, bundle, data_fingerprint, unanswered
+from .direct_answers import direct_finding
 
 
 _STATUS = {
@@ -636,6 +637,9 @@ def collect_findings(
             "data_fingerprint": data_fingerprint(frame),
         }
     findings: List[Finding] = []
+    direct = (dashboard_data.get("question_check") or {}).get("direct_answer")
+    if direct:
+        findings.append(direct_finding(direct))
     for key in ADAPTERS:
         if key in dashboard_data and dashboard_data[key] is not None:
             findings.extend(_safe(key, dashboard_data[key]))

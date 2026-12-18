@@ -12,11 +12,7 @@ import pandas as pd
 
 DEMO_DATASET_ID = "saas_growth"
 DEMO_FILENAME = "saas_growth_demo.csv"
-DEMO_PROMPT = (
-    "Create an evidence-first SaaS growth dashboard with revenue and customer KPIs, "
-    "regional and plan comparisons, trends, anomalies, statistical validation, and "
-    "clear next-step recommendations."
-)
+DEMO_PROMPT = "Which plan has the highest average monthly revenue?"
 
 
 def create_saas_growth_demo(row_count: int = 360, *, seed: int = 42) -> pd.DataFrame:

@@ -1,0 +1,112 @@
+"""Bounded descriptive questions. Keep the operation, measure and group together."""
+
+from __future__ import annotations
+
+import math
+import re
+
+import pandas as pd
+
+from src.column_semantics import column_terms
+
+
+_RANK = re.compile(
+    r"(?:which|what) (?P<group>[\w -]+?) (?:has|had|have|generate[sd]?|brings?(?: in)?|brought(?: in)?|"
+    r"earns?|makes?|scores?|ships?|shipped|sells?|sold) "
+    r"(?:the )?(?P<order>highest|largest|most|lowest|smallest|least|more|fewer|less) (?P<value>.+)", re.I)
+_RANK_RU = re.compile(
+    r"(?:какой|какое|какая|у какого|у какой|в каком|на каком) (?P<group>[\w -]+?) "
+    r"(?:(?:приносит|прин[её]с\w*|да[её]т|показал\w*|отгружа\w*|прода[её]т) )?"
+    r"(?P<order>больше|меньше|выше|ниже|(?:самая )?(?:высокая|низкая|большая|маленькая)|"
+    r"максимальн\w+|минимальн\w+|наибольш\w+|наименьш\w+)"
+    r"(?: всего)? (?P<value>.+)", re.I)
+_TOP = re.compile(r"(?P<order>top|bottom|топ)[ -](?P<count>\d{1,3}) (?P<group>.+?) (?:by|по) (?P<value>.+)", re.I)
+_OPERATIONS = {
+    "sum": r"total|sum|сумм[аыу]|общ(?:ая|ую|ий|ее)|суммарн(?:ая|ую|ый|ое)",
+    "mean": r"average|avg|mean|средн(?:яя|юю|ий|ее|ей|его|ему)",
+    "median": r"median|медиан(?:а|у|ная|ный|ное|ную|ной)",
+    "max": r"max(?:imum)?|highest|максимум|максимальн(?:ая|ый|ое|ую)",
+    "min": r"min(?:imum)?|lowest|минимум|минимальн(?:ая|ый|ое|ую)",
+}
+_LOW = re.compile(r"lowest|smallest|least|bottom|less|fewer|меньше|ниже|(?:самая )?(?:низкая|маленькая)|"
+                  r"минимальн\w+|наименьш\w+", re.I)
+_PREFIX = re.compile(r"^(?:(?:what is|what's|what was|show(?: me)?|calculate|give me|какова?|какая|какой|"
+                     r"покажи|посчитай|рассчитай) )?(?:the )?", re.I)
+
+
+def parse_calculation(question: str) -> dict | None:
+    """Recognize a whole request, never an aggregate mentioned inside a different task."""
+    text = " ".join(question.strip().rstrip("?.!").split())
+    rank = _RANK_RU.fullmatch(text)
+    if not rank:
+        text = _PREFIX.sub("", text, count=1)
+        rank = _RANK.fullmatch(text) or _TOP.fullmatch(text)
+    group = None
+    limit = None
+    ascending = False
+    if rank:
+        group, text = rank["group"], rank["value"]
+        ascending = bool(_LOW.fullmatch(rank["order"]))
+        limit = int(rank.groupdict().get("count") or 1)
+    else:
+        parts = re.split(r" (?:by|per|по) ", text, maxsplit=1, flags=re.I)
+        if len(parts) == 2:
+            text, group = parts
+    operation = None
+    for name, pattern in _OPERATIONS.items():
+        prefix = re.match(rf"(?:{pattern}) (?:of (?:the )?)?", text, re.I)
+        if prefix:
+            operation = name
+            text = text[prefix.end():]
+            break
+    if not operation and not rank and not (group and re.fullmatch(r"[\w-]+", text)):
+        return None
+    return {"measure": text, "group": group, "operation": operation, "ascending": ascending, "limit": limit}
+
+
+def default_operation(column: str) -> str:
+    """Totals for additive business metrics, per-row averages for prices, scores and rates."""
+    terms = column_terms(column)
+    if terms & {"rate", "ratio", "share", "pct", "percent", "per", "average", "avg", "price", "доля", "цена"}:
+        return "mean"
+    if terms & {"revenue", "sales", "profit", "orders", "spend", "quantity", "amount", "units", "goals",
+                "выручка", "продажи", "прибыль", "заказы", "расходы", "сумма"}:
+        return "sum"
+    return "mean"
+
+
+def calculate(frame: pd.DataFrame, plan: dict) -> dict | None:
+    """Compute only from complete, finite rows. Keep ties at the requested boundary."""
+    measure, group = plan["measure"], plan["group"]
+    values = pd.to_numeric(frame[measure], errors="coerce").astype(float)
+    valid = values.notna() & values.abs().lt(float("inf"))
+    if group:
+        valid &= frame[group].notna() & frame[group].astype(str).str.strip().ne("")
+    values = values[valid]
+    if values.empty:
+        return None
+    operation = plan["operation"]
+    if group:
+        groups = values.groupby(frame.loc[valid, group], observed=True, sort=False)
+        counts = groups.size()
+        if len(counts) < 2 or counts.max() == 1:
+            return None
+        scores = groups.agg(operation).sort_values(ascending=plan["ascending"], kind="stable")
+        if not scores.abs().lt(float("inf")).all():
+            return None
+        limit = min(plan["limit"] or len(scores), len(scores))
+        boundary = scores.iloc[limit - 1]
+        # Floating sums such as 0.1 + 0.2 and 0.3 represent the same amount.
+        ties = sum(math.isclose(value, boundary, rel_tol=1e-14) for value in scores.iloc[limit:])
+        selected = scores.iloc[:limit + ties]
+        rows = [{"label": str(label), "value": float(value), "count": int(counts[label])}
+                for label, value in selected.head(10).items()]
+        selected_count = len(selected)
+        group_count = len(scores)
+    else:
+        rows = [{"label": "", "value": float(values.agg(operation)), "count": len(values)}]
+        selected_count = group_count = 1
+    if not all(math.isfinite(row["value"]) for row in rows):
+        return None
+    return {**plan, "rows": rows, "used": len(values), "total": len(frame),
+            "group_count": group_count, "selected_count": selected_count}

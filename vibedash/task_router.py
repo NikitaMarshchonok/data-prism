@@ -29,6 +29,7 @@ from src.column_semantics import column_terms
 from src.core.catalog import AVAILABILITY, TASKS, passports_for
 from src.core.domain_pack import target_for_question
 from src.answer_checks import asks_for_cause
+from src.direct_answers import parse_calculation
 
 ROUTE_CONTRACT = "task-route-v1"
 STATUSES = ("routed", "needs_clarification", "not_supported_by_data", "unknown_task")
@@ -297,6 +298,11 @@ def route_task(profile: Mapping[str, Any], question: str = "", *, task: Optional
                              "questions": ["Which should come first?"],
                              "alternatives": [_INTENT_TASK.get(name, name) for name in headline]}
         named = headline or [name for name in SECONDARY if name in intents]
+        if not headline:
+            calculation = parse_calculation(question)
+            if calculation:
+                result["calculation"] = calculation
+                named = ["describe"]
         if not named:
             result.update(task="describe", source="question", status="needs_clarification",
                           reasons=["The question does not name a task the router knows; showing an overview."],
