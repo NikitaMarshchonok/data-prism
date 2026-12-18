@@ -49,8 +49,69 @@ def _number(value: float, russian: bool, unit: str) -> str:
     return text.replace(",", " ").replace(".", ",") if russian else text
 
 
+def _change_wording(answer, russian):
+    def amount(value):
+        return _number(value, russian, "currency")
+
+    before, after = amount(answer["before"]), amount(answer["after"])
+    net = answer["change"]
+    delta = ("+" if net > 0 else "") + amount(net)
+    if answer["relative_change"] is not None:
+        delta += f" ({_number(answer['relative_change'], russian, 'ratio')})"
+    metric, prior, current = answer["measure"], answer["prior"], answer["current"]
+    losses, gains = amount(answer["losses"]), amount(answer["gains"])
+    if russian:
+        headline = f"«{metric}» за {prior} и {current} — с {before} до {after}. Изменение {delta}."
+        detail = f"Сумма потерь по сегментам — {losses}. Сумма прироста — {gains}."
+    else:
+        movement = "fell" if net < 0 else "rose" if net > 0 else "went"
+        headline = f"“{metric}” {movement} from {before} in {prior} to {after} in {current}. Net change {delta}."
+        detail = f"Declining segments lost {losses} in total. Growing segments added {gains}."
+    if net:
+        row = answer["rows"][0 if net < 0 else -1]
+        value = amount(abs(row["contribution"]))
+        if russian:
+            direction = "снижение" if net < 0 else "рост"
+            detail += f" Наибольшее {direction} в сегменте «{row['segment']}» — {value}."
+        else:
+            direction = "decline" if net < 0 else "gain"
+            detail += f" “{row['segment']}” had the largest {direction} at {value}."
+        if row["loss_share"] is not None:
+            share = _number(row["loss_share"], russian, "ratio")
+            detail += (f" Это {share} всех потерь." if russian else f" That accounts for {share} of all losses.")
+    if answer.get("daily"):
+        first, second = map(amount, answer["daily"])
+        detail += (f" В среднем за календарный день — {first} и {second} соответственно." if russian else
+                   f" Revenue per calendar day went from {first} to {second}.")
+    return headline, detail
+
+
+def change_table(answer, language):
+    """Presentation only. All numeric values come from the reviewed monthly breakdown."""
+    russian = language == "ru"
+
+    def cells(row, delta):
+        share = row.get("loss_share")
+        relative = row["relative_change"]
+        return {
+            "name": row.get("segment"), "before": _number(row["before"], russian, "currency"),
+            "after": _number(row["after"], russian, "currency"),
+            "absent_before": row.get("absent_before"), "absent_after": row.get("absent_after"),
+            "delta": ("+" if delta > 0 else "") + _number(delta, russian, "currency"),
+            "direction": "loss" if delta < 0 else "gain" if delta > 0 else "flat",
+            "percent": _number(relative, russian, "ratio") if relative is not None else "—",
+            "loss_share": _number(share, russian, "ratio") if share is not None else "—",
+        }
+
+    return {"group": answer["group"], "prior": answer["prior"], "current": answer["current"],
+            "time": answer["time"], "total": cells(answer, answer["change"]),
+            "rows": [cells(row, row["contribution"]) for row in answer["rows"]]}
+
+
 def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     russian = language == "ru"
+    if answer["operation"] == "revenue_change":
+        return _change_wording(answer, russian)
     start, end = ("«", "»") if russian else ("“", "”")
     metric = f"{start}{answer['measure']}{end}"
     label = _LABELS[answer["operation"]][int(russian)]
@@ -89,6 +150,15 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
 
 def direct_finding(answer: dict) -> Finding:
     headline, details = wording(answer)
+    if answer["operation"] == "revenue_change":
+        return Finding(
+            engine="drivers", task="change_drivers", kind="direct_answer", verdict="observed", evidence="exact",
+            status="answered", subject=(answer["measure"], answer["group"], answer["time"]),
+            headline=headline, source="question_check.direct_answer",
+            checks=(Check("Segment contributions", "passed", details),
+                    Check("Rows in the two months", "passed", str(answer["used"]))),
+            limitations=("Segment changes locate the difference. They do not establish its cause.",),
+        )
     columns = (answer["measure"], answer["group"]) if answer["group"] else (answer["measure"],)
     return Finding(
         engine="insights", task="describe", kind="direct_answer", verdict="observed", evidence="exact",

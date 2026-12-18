@@ -74,6 +74,9 @@ CUES = {
     "drivers": _cues(
         r"\bwhy\b", r"\bdr(?:o|i)ve", r"\bdriver", r"\bcaused?\b", r"\bexplain", r"\breason", r"\bbehind\b", r"\bresponsible\s+for", r"\baccount\s+for", r"\bcontribut",
         r"\bпочему", r"\bиз-за\s+чего", r"\bпричин", r"\bобъясни",
+        r"\bвклад\w*\b.*\b(?:паден|снижен|изменен|рост)", r"\b(?:паден|снижен|изменен|рост)\w*\b.*\bвклад",
+        r"\b(?:break\s*down|разложи|разбери)\b.*\b(?:drop|decline|fall|паден|снижен)",
+        r"\brevenue\s+(?:drop|decline|decrease|change)\s+by\b", r"\b(?:падение|снижение)\s+выручки\s+по\b",
     ),
     "group_gaps": _cues(
         r"\balways\b", r"\bconsistent", r"\bgap\b", r"\bstable\b", r"\bpersist", r"\boutsell", r"\bahead\s+of\b", r"\bevery\s+(?:day|week|month|quarter|year|period)\b", r"\bвсегда",
@@ -211,7 +214,11 @@ def _intents(question: str, profile: Mapping[str, Any]) -> Dict[str, List[str]]:
     # "Why did sales drop" explains a change; it does not ask whether there is a trend or an effect.
     if "drivers" in found:
         found.pop("trends", None)
-        if not profile.get("change"):
+        # Comparing months ("по сравнению с 2025-01") supplies a baseline,
+        # not a second request to evaluate an intervention.
+        month_comparison = re.search(r"\b(?:по сравнению с|с[о]?\s+[\w-]+(?:\s+\d{4})?\s+по)\b", question, re.I)
+        if not change or (change.get("source") == "question" and not _CHANGE_NOUNS.search(question)
+                          and (not after or month_comparison)):
             found.pop("change_effect", None)
     # "Does ad spend cause revenue to grow?", «из-за тренировок растут результаты?»: a yes/no question about a
     # cause is answered with the link between the two (and its limit), not with the latest change or a trend.

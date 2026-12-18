@@ -103,6 +103,38 @@
             {% else %}
             <div class="decision-banner"><div><small>{% if levels.question_task_title %}{{ levels.question_task_title }}{% else %}{{ _('Overview') }}{% endif %}</small><strong>{{ levels.headline }}</strong>{% if levels.caution %}<p class="domain-caution" role="alert">{{ levels.caution }}</p>{% endif %}</div><span>{{ _('{findings} results checked', findings=levels.counts.findings) }}</span></div>
             {% endif %}
+            {% if levels.revenue_change %}
+            {% set change = levels.revenue_change %}
+            <div class="revenue-change">
+                <div class="table-scroll" tabindex="0" role="region" aria-labelledby="revenue-change-heading">
+                    <table>
+                        <caption id="revenue-change-heading">{{ _('Revenue change by {group} using {time}', group=change.group, time=change.time) }}</caption>
+                        <thead><tr>
+                            <th scope="col">{{ change.group }}</th>
+                            <th scope="col">{{ change.prior }}</th><th scope="col">{{ change.current }}</th>
+                            <th scope="col">{{ _('Change') }}</th><th scope="col">{{ _('Change (%)') }}</th>
+                            <th scope="col">{{ _('Share of losses') }}</th>
+                        </tr></thead>
+                        <tbody>
+                        {% for row in change.rows %}
+                            <tr>
+                                <th scope="row">{{ row.name }}</th>
+                                <td>{{ row.before }}{% if row.absent_before %} <small>{{ _('(no rows)') }}</small>{% endif %}</td>
+                                <td>{{ row.after }}{% if row.absent_after %} <small>{{ _('(no rows)') }}</small>{% endif %}</td>
+                                <td class="{{ row.direction }}">{{ row.delta }}</td><td>{{ row.percent }}</td><td>{{ row.loss_share }}</td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                        <tfoot><tr>
+                            <th scope="row">{{ _('All segments') }}</th>
+                            <td>{{ change.total.before }}</td><td>{{ change.total.after }}</td>
+                            <td class="{{ change.total.direction }}">{{ change.total.delta }}</td><td>{{ change.total.percent }}</td><td>—</td>
+                        </tr></tfoot>
+                    </table>
+                </div>
+                <p>{{ _('Loss shares use only declining segments. Growth offsets those losses. A missing segment counts as zero for that month. Totals use the uploaded months, without adjusting for month length.') }}</p>
+            </div>
+            {% endif %}
             <div class="decision-grid">
                 {% for item in (levels.data_checks or []) + levels.answer + levels.highlights + levels.not_checked %}{{ level_card(item) }}{% endfor %}
                 {% if levels.data %}{{ level_card(levels.data) }}{% endif %}

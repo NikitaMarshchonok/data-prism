@@ -367,9 +367,11 @@ def generate_dashboard_data(
             result["prediction"]["notes"].append(
                 "Left out as probably recorded after the outcome: " + ", ".join(leak["column"] for leak in leaks) + ".")
     # Ask or stop instead of answering another question: the report leads with this when it is not "answer".
-    if route.get("calculation"):
-        result["question_check"] = check_upload(filtered_df, prompt, profile=result["data_profile"], route=route)
-        add_calculation(result["question_check"], filtered_df, column_profiles, result["domain"])
+    if route.get("calculation") or route.get("task") == "change_drivers":
+        result["question_check"] = check_upload(filtered_df, prompt, profile=result["data_profile"], route=route,
+                                                domain=result["domain"], profiles=column_profiles)
+        if route.get("calculation"):
+            add_calculation(result["question_check"], filtered_df, column_profiles, result["domain"])
     else:
         result["question_check"] = safe_check_question(prompt, filtered_df, result["data_profile"], route)
     result["findings"] = collect_findings(result, filtered_df)
