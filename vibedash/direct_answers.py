@@ -49,6 +49,57 @@ def _number(value: float, russian: bool, unit: str) -> str:
     return text.replace(",", " ").replace(".", ",") if russian else text
 
 
+_FACTORS = {
+    "orders": ("Orders", "Заказы"),
+    "order_value": ("Average order value", "Средний чек"),
+    "visits": ("Traffic", "Трафик"),
+    "conversion": ("Conversion (orders per visit)", "Конверсия в заказ"),
+    "basket_size": ("Units per order", "Товаров в заказе"),
+    "units": ("Units sold", "Продано единиц"),
+    "unit_revenue": ("Revenue per unit", "Выручка на единицу"),
+}
+_FACTOR_NOTES = {
+    "absent": ("This segment has rows in only one month.", "По этому сегменту есть строки только за один месяц."),
+    "negative_revenue": ("Net revenue is negative in a month. Check refunds first.",
+                         "За один из месяцев выручка отрицательная. Проверьте возвраты."),
+    "invalid_ids": ("Order IDs are missing or repeated. Supply order counts.",
+                    "Есть пропуски или повторы номеров заказов. Укажите число заказов."),
+    "visits_below_orders": ("Orders exceed visits. Check the definition of a visit.",
+                            "Заказов больше, чем визитов. Проверьте определение визита."),
+    "need_counts": ("Add order counts, unique order IDs or units sold to split this change.",
+                    "Для расчёта добавьте число заказов, уникальные номера заказов или количество проданных единиц."),
+}
+
+
+def _factor_note(code, russian):
+    if code in _FACTOR_NOTES:
+        return _FACTOR_NOTES[code][russian]
+    issue, key = code.split("_", 1)
+    label = _FACTORS[key][russian]
+    if issue == "ambiguous":
+        return (f"Для «{label}» оставьте один столбец с количеством." if russian else
+                f"Keep one count column for “{label}”.")
+    return (f"«{label}» требует целых неотрицательных значений и положительного итога за каждый месяц."
+            if russian else f"“{label}” needs complete nonnegative whole counts and a positive total in each month.")
+
+
+def _impact(factor, russian):
+    cents = factor["impact_cents"]
+    return ("+" if cents > 0 else "") + _number(cents / 100, russian, "currency")
+
+
+def _factor_view(factor, russian):
+    key = factor["key"]
+    unit = "ratio" if key == "conversion" else "number"
+    cents = factor["impact_cents"]
+    return {
+        "name": _FACTORS[key][russian], "before": _number(factor["before"], russian, unit),
+        "after": _number(factor["after"], russian, unit), "impact": _impact(factor, russian),
+        "direction": "loss" if cents < 0 else "gain" if cents > 0 else "flat",
+        "components": [_factor_view(item, russian) for item in factor.get("components", [])],
+    }
+
+
 def _change_wording(answer, russian):
     def amount(value):
         return _number(value, russian, "currency")
@@ -79,6 +130,10 @@ def _change_wording(answer, russian):
         if row["loss_share"] is not None:
             share = _number(row["loss_share"], russian, "ratio")
             detail += (f" Это {share} всех потерь." if russian else f" That accounts for {share} of all losses.")
+        for factor in row.get("factors", []):
+            label = _FACTORS[factor["key"]][russian]
+            value = _impact(factor, russian)
+            detail += f" {label} — {value}." if russian else f" {label} contributed {value}."
     if answer.get("daily"):
         first, second = map(amount, answer["daily"])
         detail += (f" В среднем за календарный день — {first} и {second} соответственно." if russian else
@@ -101,11 +156,19 @@ def change_table(answer, language):
             "direction": "loss" if delta < 0 else "gain" if delta > 0 else "flat",
             "percent": _number(relative, russian, "ratio") if relative is not None else "—",
             "loss_share": _number(share, russian, "ratio") if share is not None else "—",
+            "factors": [_factor_view(f, russian) for f in row.get("factors", [])],
+            "note": " ".join(_factor_note(code, russian) for code in row.get("factor_issues", [])),
         }
 
+    sources = answer.get("factor_sources", {})
+    rows = [cells(row, row["contribution"]) for row in answer["rows"]]
     return {"group": answer["group"], "prior": answer["prior"], "current": answer["current"],
             "time": answer["time"], "total": cells(answer, answer["change"]),
-            "rows": [cells(row, row["contribution"]) for row in answer["rows"]]}
+            "rows": rows, "sources": list(sources.values()), "order_ids": sources.get("order_ids"),
+            "uses_orders": "orders" in sources or "order_ids" in sources,
+            "uses_visits": "visits" in sources, "uses_units": "units" in sources,
+            "show_factors": any(row["factors"] for row in rows),
+            "notes": list(dict.fromkeys(row["note"] for row in rows if row["note"]))}
 
 
 def wording(answer: dict, language: str = "en") -> tuple[str, str]:

@@ -58,6 +58,23 @@ def column_terms(column: Any) -> set[str]:
     }
 
 
+_COMMERCE_COUNTS = {
+    "orders": {"orders", "order_count", "number_of_orders", "total_orders", "transactions", "purchases",
+               "заказы", "заказов", "количество_заказов", "число_заказов", "покупки", "чеки"},
+    "visits": {"visits", "sessions", "traffic", "visit_count", "session_count", "total_visits", "total_sessions",
+               "визиты", "визитов", "сессии", "трафик", "посещения", "количество_визитов"},
+    "units": {"units", "units_sold", "quantity", "qty", "items_sold", "quantity_sold", "items",
+              "количество", "продано_единиц", "единицы", "количество_товаров"},
+}
+
+
+def commerce_count_kind(column: Any) -> Optional[str]:
+    """Whole names only. For example, orders per visit is not an order count."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(column))
+    name = re.sub(r"[\s_-]+", "_", spaced.strip().lower())
+    return next((kind for kind, names in _COMMERCE_COUNTS.items() if name in names), None)
+
+
 def is_temporal_name(column: Any) -> bool:
     return bool(column_terms(column) & _TEMPORAL_TERMS)
 
@@ -228,7 +245,7 @@ def profile_dataframe_columns(
             role = "identifier"
         elif is_numeric and is_code_name(column):
             role = "identifier" if unique_count > 50 else "category"
-        elif is_numeric and terms & _MEASURE_TERMS:
+        elif is_numeric and (terms & _MEASURE_TERMS or commerce_count_kind(column)):
             role = "measure"
         elif terms & _CATEGORY_TERMS:
             role = "category"
@@ -287,7 +304,7 @@ def _mark_category_codes(dataframe: pd.DataFrame, profiles: ColumnProfiles) -> N
     for column, profile in profiles.items():
         if profile["role"] != "measure" or not profile["is_integer_like"] or profile["unique_count"] < 3:
             continue
-        if column_terms(column) & _MEASURE_TERMS:
+        if column_terms(column) & _MEASURE_TERMS or commerce_count_kind(column):
             continue
         for text in texts:
             if profiles[text]["unique_count"] != profile["unique_count"]:
