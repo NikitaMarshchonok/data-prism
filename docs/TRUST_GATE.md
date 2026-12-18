@@ -63,6 +63,38 @@ starting amount has no percentage change. Missing amounts, mixed currencies, inc
 and truncated uploads block the calculation. Use monetary amounts with up to two decimal places.
 Apply filters before upload. The standalone HTML includes the same comparison.
 
+### What changed within each segment?
+
+Select **Revenue drivers** or ask “Why did revenue fall within each segment? Show each
+factor in monetary terms.” Each count must describe the same business activity as the
+revenue on its row. Use additive counts and avoid repeating monthly totals across rows.
+
+| Available counts | What the report can split |
+| --- | --- |
+| Orders | Revenue = orders × average order value |
+| Orders and visits | Orders = visits × conversion, where conversion is orders per visit |
+| Orders and units sold | Average order value = units per order × revenue per unit |
+| Units sold without orders | Revenue = units sold × revenue per unit |
+
+The report derives ratios from monthly totals. It does not average row-level rates or use a
+list price in place of realized revenue per unit. Changes in the product mix, discounts and
+refunds can affect this value. Without an order count, one complete, unique order ID per row
+also supports an order split. Repeated IDs could be order lines or duplicates, so supply
+order counts at the right grain instead.
+
+For any product x × y the split uses the change in x times the two-month average of y,
+and the change in y times the two-month average of x. This divides the interaction equally.
+For example, a move from 1,000 orders at 15 to 750 at 12 reduces revenue by 6,000.
+Order volume contributes −250 × 13.5 = −3,375 and average order value contributes
+−3 × 875 = −2,625. The nested splits use the same rule and scale back to money using
+the average of the other parent factor. Each pair reconciles to its parent to the cent.
+Adding child rows to the parent would count the same movement twice.
+
+Missing or ambiguous counts, fractional or negative counts, zero monthly denominators,
+or more orders than visits disable the affected split. The original segment change remains
+visible when a segment is absent in one month or net revenue is negative. The calculation
+attributes an observed change arithmetically. It cannot identify a causal intervention.
+
 ## Matching questions to columns
 
 How a question is read: only shapes it recognises ("why did X fall", "what drives X", "which Y has

@@ -10,6 +10,7 @@ import pandas as pd
 from src.change_effect import as_times
 from src.column_semantics import column_terms
 from src.question_check import CONTRACT, MAX_OPTIONS, column_words, language_of, same_stem, word_variants
+from src.revenue_factors import attach_factors
 
 from .driver_analysis import MAX_DIMENSION_CARDINALITY, decompose_sum
 
@@ -18,6 +19,12 @@ _MEASURE = re.compile(r"\b(?:(?:net|gross|monthly|total|чист\w*|валов\w
 _MOVEMENT = re.compile(
     r"\b(?:drop\w*|fall\w*|fell|declin\w*|decreas\w*|down|dip\w*|lost|loss\w*|chang\w*|grew|grow\w*|rose|rise|"
     r"increas\w*|упал\w*|паден\w*|сни[зж]\w*|просе\w*|сокра\w*|измен\w*|вырос\w*|рост\w*)\b", re.I)
+_FACTOR = re.compile(
+    r"\b(?:(?:each|every|which|by|како\w*|кажд\w+|по)\s+)?"
+    r"(?:factors?|drivers?|order volume|number of orders|orders?|average order value|aov|basket size|"
+    r"unit price|units(?: sold)?|prices?|volume|quantity|traffic|visits?|sessions?|conversion(?: rate)?|"
+    r"фактор\w*|количеств\w* заказ\w*|заказ\w*|средн\w* чек\w*|цен[аыуеой]*|объ[её]м\w* продаж\w*|"
+    r"трафик\w*|визит\w*|конверси\w*)\b", re.I)
 _GROUP = re.compile(
     r"\b(?:by|across|per|for each|each|по(?! сравнени)|в разрезе|вклад(?:а)?(?! в | внес)|кажд\w+|which|каки\w*)\s+"
     r"(?:(?:each|every|the|кажд\w+|всех)\s+)?(?P<name>(?:customer segments?|acquisition channels?|[\w-]+))", re.I)
@@ -38,9 +45,11 @@ _YOY = re.compile(r"\b(?:yoy|year[- ]over[- ]year|same month last year|год к
 _GLUE = re.compile(
     r"\b(?:why|did|does|has|have|our|the|a|in|from|to|vs|versus|and|with|between|compared|against|during|"
     r"what|which|how|much|went|go|was|is|of|for|each|every|by|please|show|me|explain|break|it|down|"
+    r"within|inside|monetary|money|terms|split|into|decompose|between|versus|vs|fewer|lower|"
     r"breakdown|drove|drive|behind|caused|contribut\w*|accounted|most|biggest|largest|numbers?|figures?|amounts?|"
     r"почему|объясни\w*|разбер\w*|разложи|покажи\w*|како\w*|каки\w*|сколько|из-за|чего|что|"
     r"нас|наша|за|на|у|в|во|с|со|от|до|к|и|по|вклад\w*|вн[её]с\w*|кажд\w*|больше|всего|"
+    r"внутри|сч[её]т|деньгах|денежн\w*|выражении|разбей|долю|"
     r"сравнению|сравнении|относительно|разрезе|конкретн\w*|цифр\w*|сумм\w*|наибольш\w*|года|г)\b", re.I)
 
 
@@ -93,7 +102,7 @@ def _months(question, dates):
     return prior, current
 
 
-def _breakdown(frame, dates, metric, group, periods):
+def _breakdown(frame, dates, metric, group, periods, roles, profiles):
     before, after = periods
     month = dates.dt.to_period("M")
     selected = month.isin(periods)
@@ -140,6 +149,7 @@ def _breakdown(frame, dates, metric, group, periods):
     }
     if before.days_in_month != after.days_in_month and dates.dt.normalize().nunique() > month.nunique():
         answer["daily"] = [answer["before"] / before.days_in_month, answer["after"] / after.days_in_month]
+    attach_factors(answer, frame.loc[selected], labels, month[selected], sums, roles, profiles or {})
     return {"contract": CONTRACT, "status": "answer", "items": [], "codes": [], "direct_answer": answer}
 
 
@@ -153,7 +163,8 @@ def revenue_change(frame, question, profile, domain, profiles=None):
     roles = profile.get("roles") or {}
     groups = [name for name, role in roles.items() if role == "category"
               and not column_terms(name) & {"currency", "валюта"}]
-    group_match = next((m for m in _GROUP.finditer(question) if not _MONTH.fullmatch(m["name"])), None)
+    group_match = next((m for m in _GROUP.finditer(question)
+                        if not _MONTH.fullmatch(m["name"]) and not _FACTOR.fullmatch(m["name"])), None)
     group_match = group_match or _SEGMENT.search(question)
     if not group_match and not (_MONTH.search(question) or _LATEST.search(question) or _YOY.search(question)):
         if not (len(groups) == 1 or any("segment" in column_terms(g) for g in groups)):
@@ -207,7 +218,7 @@ def revenue_change(frame, question, profile, domain, profiles=None):
     remainder = question
     if group_match:
         remainder = remainder[:group_match.start()] + " " + remainder[group_match.end():]
-    for pattern in (_MEASURE, _MOVEMENT, _LATEST, _YOY, _MONTH, _GLUE):
+    for pattern in (_MEASURE, _MOVEMENT, _LATEST, _YOY, _MONTH, _FACTOR, _GLUE):
         remainder = pattern.sub(" ", remainder)
     if re.search(r"\w", remainder) or len(_MEASURE.findall(question)) > 1:
         return _issue("revenue_scope")
@@ -224,4 +235,4 @@ def revenue_change(frame, question, profile, domain, profiles=None):
         return _issue("revenue_scope")
     if isinstance(periods, dict):
         return periods
-    return _breakdown(frame, dates, metric, matches[0], periods)
+    return _breakdown(frame, dates, metric, matches[0], periods, roles, profiles)

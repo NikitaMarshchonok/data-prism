@@ -77,6 +77,7 @@ CUES = {
         r"\bвклад\w*\b.*\b(?:паден|снижен|изменен|рост)", r"\b(?:паден|снижен|изменен|рост)\w*\b.*\bвклад",
         r"\b(?:break\s*down|разложи|разбери)\b.*\b(?:drop|decline|fall|паден|снижен)",
         r"\brevenue\s+(?:drop|decline|decrease|change)\s+by\b", r"\b(?:падение|снижение)\s+выручки\s+по\b",
+        r"\bза\s+сч[её]т\s+чего\b", r"\b(?:decompose|split)\b.*\brevenue\b.*\b(?:change|drop|decline)\b",
     ),
     "group_gaps": _cues(
         r"\balways\b", r"\bconsistent", r"\bgap\b", r"\bstable\b", r"\bpersist", r"\boutsell", r"\bahead\s+of\b", r"\bevery\s+(?:day|week|month|quarter|year|period)\b", r"\bвсегда",

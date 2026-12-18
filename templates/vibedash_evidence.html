@@ -133,6 +133,47 @@
                     </table>
                 </div>
                 <p>{{ _('Loss shares use only declining segments. Growth offsets those losses. A missing segment counts as zero for that month. Totals use the uploaded months, without adjusting for month length.') }}</p>
+                {% if change.show_factors %}
+                <section class="revenue-factors" aria-labelledby="revenue-factors-heading">
+                    <h3 id="revenue-factors-heading">{{ _('What changed within each segment') }}</h3>
+                    <p>{{ _('Contributions use the same currency as revenue. The two main amounts add up to the segment change. Indented rows split the amount above them.') }}</p>
+                    <p>{{ _('Inputs') }} · {{ change.sources | join(', ') }}{% if change.order_ids %} · {{ _('One order per unique ID in {column}.', column=change.order_ids) }}{% endif %}</p>
+                    {% if change.uses_orders and not change.uses_visits %}<p>{{ _('Add Visits to separate traffic and conversion within the order contribution.') }}</p>{% endif %}
+                    {% if change.uses_orders and not change.uses_units %}<p>{{ _('Add UnitsSold to separate basket size and revenue per unit within the average order contribution.') }}</p>{% endif %}
+                    {% if not change.uses_orders %}<p>{{ _('Add Orders to separate order volume and average order value.') }}</p>{% endif %}
+                    {% for row in change.rows %}
+                    {% if row.factors %}
+                    <details {% if loop.first %}open{% endif %}>
+                        <summary><strong>{{ row.name }} · {{ row.delta }}</strong>
+                            {% for factor in row.factors %}<span>{{ factor.name }} <b class="{{ factor.direction }}">{{ factor.impact }}</b></span>{% endfor %}
+                        </summary>
+                        <div class="table-scroll" tabindex="0" role="region" aria-label="{{ row.name }}">
+                            <table>
+                                <thead><tr><th scope="col">{{ _('Factor') }}</th><th scope="col">{{ change.prior }}</th>
+                                    <th scope="col">{{ change.current }}</th><th scope="col">{{ _('Contribution to revenue change') }}</th></tr></thead>
+                                <tbody>
+                                {% for factor in row.factors %}
+                                    {% for item in [factor] + factor.components %}
+                                    <tr{% if not loop.first %} class="factor-component"{% endif %}>
+                                        <th scope="row">{% if not loop.first %}↳ {% endif %}{{ item.name }}</th>
+                                        <td>{{ item.before }}</td><td>{{ item.after }}</td>
+                                        <td class="{{ item.direction }}">{{ item.impact }}</td>
+                                    </tr>
+                                    {% endfor %}
+                                {% endfor %}
+                                </tbody>
+                                <tfoot><tr><th scope="row" colspan="3">{{ _('Segment change') }}</th><td>{{ row.delta }}</td></tr></tfoot>
+                            </table>
+                        </div>
+                    </details>
+                    {% else %}<p><strong>{{ row.name }} · {{ row.delta }}</strong></p>{% endif %}
+                    {% if row.note %}<p>{{ row.note }}</p>{% endif %}
+                    {% endfor %}
+                    <p>{{ _('Each factor is valued at the average level of its counterpart across the two months. Rates use monthly totals. Revenue per unit can reflect the product mix and discounts. These calculations do not establish causation.') }}</p>
+                </section>
+                {% elif change.notes %}
+                <p>{{ _('Factor breakdown unavailable') }} · {{ change.notes | join(' ') }}</p>
+                {% endif %}
             </div>
             {% endif %}
             <div class="decision-grid">
