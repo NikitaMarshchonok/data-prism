@@ -44,8 +44,44 @@ The page asks again when the question changes and redoes the review only if the 
   (named like the file, "orders", 0 when there are none), `total X` and `average X` for each measure,
   and `days since last ...` from the first date column.
 * **Report:** every link with its match rate, every added column with its meaning, rows that point
-  nowhere, files left out, and a leakage caution whenever summaries use dated rows: if the outcome
-  being predicted happened earlier, rows after it leak the answer.
+  nowhere and files left out. Without a decision date, dated summaries use the entire history
+  and include a leakage warning.
+
+### What was known when the prediction was made?
+
+For a question such as “Which customers will churn?”, upload one row per customer with the later
+outcome (`churned`) and a separate file of orders. Choose **customers** as the base and set
+**Decision date for predictions** to the first day to exclude, for example `2025-02-01`.
+
+| Order date | Recorded at | Amount | Included in this customer's total |
+| --- | --- | ---: | --- |
+| Jan 20 | Jan 21 | 40 | Yes |
+| Jan 31 | Feb 2 | 90 | No, recorded late |
+| Feb 1 | Feb 1 | 30 | No, on the boundary |
+
+The model sees one order worth 40, with 12 days since that order if the dates are at midnight.
+The service filters each related file **before** finding keys, joining or summarizing. Every
+detected timestamp in a row must precede midnight UTC on the decision date. Offsets are converted
+to UTC and timestamps without offsets are treated as UTC. Recency uses the first eligible date
+column and counts whole elapsed days to that boundary.
+
+Use full ISO dates or timestamps, such as `2025-01-20` or `2025-01-20T16:30:00+02:00`.
+The review lists detected date columns, retained and excluded row counts, and undated files.
+Missing or invalid values in a detected date column block the review. A month or quarter start
+inferred by the reader cannot establish when the figures became available. Dates on or after
+the boundary in the base table block the run to avoid silently removing outcomes.
+
+Check that the base predictors and undated values were already known, including any fields
+updated in place. Include a recording timestamp such as `recorded_at` when reporting can lag an
+event. Confirm the review and the column roles before starting. An undated export alone cannot
+establish availability. Use a separate upload for each decision date.
+
+The web review sends `table_grain` and `prediction_cutoff` to `/vibedash/readiness`. For a
+multi-file row prediction, submit `input.assembly.review` as `table_review` with
+`snapshot_confirmed=yes` and the confirmed column contract to `/vibedash/jobs` or
+`/vibedash/preview`. The server checks the base, date, coverage and combined CSV again.
+The job manifest records the UTC boundary, excluded row count and review digest in
+`prediction_snapshot`. Descriptive questions still work without a decision date.
 
 ## 4. Evaluation
 
@@ -60,7 +96,7 @@ The page asks again when the question changes and redoes the review only if the 
 | company_salary | employees, departments (24) | Does salary differ by location? | difference found |
 | league_payroll | results, payroll (season + team) | Are points related to payroll_musd? | link of two columns, association |
 | unrelated_files | weather, staff | Does salary depend on temperature? | refused with the reason |
-| shop_churn_no_signal | customers, orders (churn at random) | Which customers will churn? | no model better than a guess |
+| shop_churn_no_signal | random churn, later orders only from customers who stayed | Which customers will churn? | later orders excluded, no improvement over the baseline |
 | Lahman (real) | People, Salaries, Teams | Does salary differ by bats? / ...each team | salaries -> people by playerID, salaries -> teams by yearID + teamID; one row per salary / per team |
 
 Result on 2026-12-13: 10 of 10. First run: 8 correct, 1 honest miss, 1 wrong. What the first run
@@ -79,7 +115,9 @@ found:
 * Up to 5 files; links of 1-3 columns; lookups two levels deep, summaries one level (order items ->
   orders -> customers summarizes orders, not items).
 * Derived column names are English ("total amount", "days since last order").
-* Summaries use all dated rows; a cut-off date ("only rows before the decision") is not offered yet.
+* Multi-file row predictions use one shared decision date. Per-row decision times and single-file
+  histories are outside this check. Date detection cannot reconstruct an earlier version of a
+  mutable field or detect an outcome hidden in an undated feature.
 * Large joins are slow: Lahman salaries (26,428 rows, 79 columns after the join) take about 100 s.
 * One Excel workbook with several sheets is still read as one sheet; upload the sheets as files.
 

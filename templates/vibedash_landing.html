@@ -218,6 +218,16 @@
                         <span>{{ _('One row of the analysis is one row of') }}</span>
                         <select name="table_grain" id="table-grain" disabled></select>
                     </label>
+                    <div class="table-grain" id="snapshot-fields" hidden>
+                        <label for="prediction-cutoff">{{ _('Decision date for predictions') }}</label>
+                        <input type="date" name="prediction_cutoff" id="prediction-cutoff" disabled>
+                        <small>{{ _('Choose the table with the outcome above. Use one date for all rows. Related records must be earlier than 00:00 UTC on that date.') }}</small>
+                        <input type="hidden" name="table_review" id="table-review" disabled>
+                        <label id="snapshot-confirmation" hidden>
+                            <input type="checkbox" name="snapshot_confirmed" value="yes" id="snapshot-confirmed" required disabled>
+                            {{ _('I checked the dates and all predictors, including undated values, were available before this decision. The outcome came later.') }}
+                        </label>
+                    </div>
                 </div>
 
                 <div class="field-card prompt-card">
@@ -456,6 +466,11 @@
         const fileName = document.getElementById('file-selected-name');
         const tableGrain = document.getElementById('table-grain');
         const tableGrainField = document.getElementById('table-grain-field');
+        const snapshotFields = document.getElementById('snapshot-fields');
+        const cutoff = document.getElementById('prediction-cutoff');
+        const tableReview = document.getElementById('table-review');
+        const snapshotConfirmed = document.getElementById('snapshot-confirmed');
+        const snapshotConfirmation = document.getElementById('snapshot-confirmation');
         const MAX_DATA_FILES = 5;
         let grainChosen = false;
         const prompt = document.getElementById('prompt');
@@ -656,6 +671,11 @@
             fileName.textContent = selectedFile ? selectedFiles.map((file) => file.name).join(' + ') : t('No file selected');
             fileName.classList.toggle('has-file', Boolean(selectedFile));
             grainChosen = false;
+            if (readinessRequest) readinessRequest.abort();
+            readinessRequest = null;
+            if (questionCheckRequest) questionCheckRequest.abort();
+            questionCheckRequest = null;
+            hideQuestionCheck();
             showTableGrain(null);
             if (selectedFiles.length > MAX_DATA_FILES) {
                 renderReadinessError(t('Upload at most {limit} related files at once.', {limit: MAX_DATA_FILES}));
@@ -670,6 +690,14 @@
             tableGrain.replaceChildren();
             tableGrain.disabled = !assembly;
             tableGrainField.hidden = !assembly;
+            snapshotFields.hidden = !assembly;
+            cutoff.disabled = !assembly;
+            if (!assembly) cutoff.value = '';
+            tableReview.value = assembly?.review || '';
+            tableReview.disabled = !tableReview.value;
+            snapshotConfirmed.checked = false;
+            snapshotConfirmed.disabled = !tableReview.value;
+            snapshotConfirmation.hidden = !tableReview.value;
             if (!assembly) return;
             assembly.tables.forEach((table) => {
                 const option = document.createElement('option');
@@ -686,7 +714,8 @@
             files.forEach((file) => formData.append('datafile', file));
             if (files.length > 1) {
                 formData.append('prompt', prompt.value);
-                if (grainChosen && tableGrain.value) formData.append('table_grain', tableGrain.value);
+                if ((grainChosen || cutoff.value) && tableGrain.value) formData.append('table_grain', tableGrain.value);
+                if (cutoff.value) formData.append('prediction_cutoff', cutoff.value);
             }
             return formData;
         }
@@ -697,16 +726,25 @@
             await checkDatasetReadiness(fileInput.files[0]);
         });
 
+        cutoff.addEventListener('change', async () => {
+            grainChosen = true;
+            invalidateTaskConfirmation(true);
+            await checkDatasetReadiness(fileInput.files[0]);
+        });
+
         // With several files, what one row means may follow the question ("which customers will churn"):
         // ask again when the question changes, and redo the review only if the answer changes.
         prompt.addEventListener('change', async () => {
             if (fileInput.files.length < 2 || grainChosen || readinessState !== 'allowed') return;
+            const previousFiles = fileInput.files;
+            const previousQuestion = prompt.value;
             try {
                 const response = await fetch(readinessUrl, {
                     method: 'POST', body: readinessFormData(),
                     headers: {'Accept': 'application/json'}, credentials: 'same-origin',
                 });
                 const payload = await readResponse(response);
+                if (grainChosen || previousFiles !== fileInput.files || previousQuestion !== prompt.value) return;
                 const assembly = response.ok && payload.input ? payload.input.assembly : null;
                 if (assembly && assembly.base !== tableGrain.value) await checkDatasetReadiness(fileInput.files[0]);
             } catch (error) {
@@ -728,6 +766,7 @@
         prompt.addEventListener('change', () => checkQuestion());
 
         function hideQuestionCheck() {
+            cutoff.required = false;
             questionCheckBox.hidden = true;
             questionCheckItems.replaceChildren();
         }
@@ -765,23 +804,23 @@
                 }
                 questionCheckItems.append(entry);
             });
+            questionCheckNote.hidden = cutoff.required;
             questionCheckNote.textContent = check.status === 'ask'
                 ? t('Pick an option or rewrite the question. If you run it as it is, the result starts with this question instead of an answer.')
                 : t('Rewrite the question or upload data that covers it. If you run it as it is, you get an overview of the data, not an answer.');
         }
 
         async function checkQuestion() {
+            if (questionCheckRequest) questionCheckRequest.abort();
+            questionCheckRequest = null;
             if (!fileInput.files.length || readinessState !== 'allowed' || !prompt.value.trim()) {
                 hideQuestionCheck();
                 return;
             }
-            if (questionCheckRequest) questionCheckRequest.abort();
             const controller = new AbortController();
             questionCheckRequest = controller;
-            const formData = new FormData();
-            Array.from(fileInput.files).forEach((file) => formData.append('datafile', file));
-            formData.append('prompt', prompt.value);
-            if (grainChosen && tableGrain.value) formData.append('table_grain', tableGrain.value);
+            const formData = readinessFormData();
+            formData.set('prompt', prompt.value);
             try {
                 const response = await fetch(questionCheckUrl, {
                     method: 'POST', body: formData, headers: {'Accept': 'application/json'},
@@ -789,7 +828,9 @@
                 });
                 const payload = await readResponse(response);
                 if (questionCheckRequest !== controller) return;
-                renderQuestionCheck(response.ok ? payload.question_check : null);
+                const check = response.ok ? payload.question_check : null;
+                cutoff.required = Boolean(check?.codes?.includes('cutoff_required'));
+                renderQuestionCheck(check);
             } catch (error) {
                 if (error.name !== 'AbortError') hideQuestionCheck();
             } finally {
@@ -943,7 +984,7 @@
 
         analysisForm.addEventListener('input', (event) => {
             if (event.target !== semanticConfirmed && event.target !== fileInput
-                && event.target.name !== 'pilot_metrics') {
+                && event.target !== snapshotConfirmed && event.target.name !== 'pilot_metrics') {
                 invalidateTaskConfirmation(![forecastAvailable, forecastPolicyConfirmed].includes(event.target));
             }
         });
@@ -1175,6 +1216,13 @@
 
         async function checkDatasetReadiness(file) {
             if (readinessRequest) readinessRequest.abort();
+            if (questionCheckRequest) questionCheckRequest.abort();
+            questionCheckRequest = null;
+            snapshotConfirmed.checked = false;
+            snapshotConfirmed.disabled = true;
+            snapshotConfirmation.hidden = true;
+            tableReview.value = '';
+            hideQuestionCheck();
             const controller = new AbortController();
             readinessRequest = controller;
             readinessState = 'checking';

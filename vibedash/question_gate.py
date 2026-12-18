@@ -20,6 +20,8 @@ from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "cutoff_required": ("Choose a decision date for this prediction. Review the history and confirm what was known then.",
+                        "Укажите дату решения для прогноза. Проверьте историю и подтвердите, что было известно к этой дате."),
     "group_column": ("Which column should be used to group the rows for “{phrase}”?",
                      "В каком столбце указаны группы для «{phrase}»?"),
     "calculation_scope": ("Choose one measure and one optional grouping column. Apply filters before uploading. "
@@ -155,7 +157,8 @@ def describe(check: Optional[Mapping[str, Any]], language: str = "en") -> Dict[s
 
 
 def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mapping[str, Any]] = None,
-                 route: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                 route: Optional[Mapping[str, Any]] = None,
+                 table_assembly: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The check for a table that has not been analysed yet (the data check before the run)."""
     question = str(question or "").strip()
     if not question or frame is None or frame.empty:
@@ -165,6 +168,9 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
     if route is None:
         route = safe_route_task(profile, question, domain=safe_apply_domain(frame, profile, question))
     check = safe_check_question(question, frame, profile, route)
+    if table_assembly is not None and route.get("task") == "predict" and not table_assembly.get("snapshot"):
+        return dict(check, status="ask", codes=["cutoff_required"],
+                    items=[{"code": "cutoff_required", "kind": "ask", "options": []}])
     try:
         # An empty or constant measure is known before the run too: say it instead of asking about wording.
         from .answer_gate import combine, named_columns

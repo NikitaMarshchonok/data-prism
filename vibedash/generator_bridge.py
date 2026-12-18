@@ -187,6 +187,7 @@ def generate_dashboard_data(
     semantic_contract: Optional[Mapping[str, Any]] = None,
     semantic_contract_prevalidated: bool = False,
     prompt: str = "",
+    table_assembly: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Генерирует данные дашборда на основе VizSpec
@@ -355,6 +356,10 @@ def generate_dashboard_data(
         result["series_forecast"] = safe_run_series_forecast(filtered_df, result["data_profile"], prompt)
     leaks: List[Dict[str, Any]] = []
     if route.get("task") == "predict" and route.get("status") == "routed":
+        if table_assembly is not None and not (
+            table_assembly.get("snapshot") and table_assembly.get("snapshot_confirmed") is True
+        ):
+            raise ValueError("Multi-table predictions require a reviewed decision date.")
         # A column that tells the outcome almost perfectly is recorded after it: the model learns without it.
         model_df, leaks = prediction_frame(filtered_df, route, result["data_profile"].get("roles") or {})
         result["prediction"] = safe_run_prediction(model_df, result["data_profile"], route, prompt)
