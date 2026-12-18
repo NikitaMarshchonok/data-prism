@@ -20,6 +20,22 @@ from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "group_column": ("Which column should be used to group the rows for “{phrase}”?",
+                     "В каком столбце указаны группы для «{phrase}»?"),
+    "calculation_scope": ("Choose one measure and one optional grouping column. Apply filters before uploading. "
+                          "For a ranking, choose between 1 and 10 groups.",
+                          "Выберите один показатель и, при необходимости, один столбец группировки. "
+                          "Примените фильтры до загрузки. Для рейтинга выберите от 1 до 10 групп."),
+    "calculation_unavailable": ("Check the numeric values and grouping column. A comparison needs at least two "
+                                "groups with data and a grouping key that repeats.",
+                                "Проверьте числовые значения и столбец группировки. Для сравнения нужны хотя бы две "
+                                "группы с данными и повторяющиеся значения в столбце группировки."),
+    "partial_table": ("This calculation needs the full table. Only {used} of {total} rows were analyzed.",
+                      "Для расчёта нужна вся таблица. Обработано строк {used} из {total}."),
+    "mixed_currency": ("Convert amounts to one currency before comparing or adding them.",
+                       "Приведите суммы к одной валюте перед сравнением или сложением."),
+    "sum_rate": ("Adding percentages can be misleading. Ask for the average per row or provide the underlying counts.",
+                 "Сумма процентов может ввести в заблуждение. Запросите среднее по строкам или загрузите исходные количества."),
     "unknown_measure": ("The data has no column for “{phrase}”. Which column means it?",
                         "В данных нет столбца для «{phrase}». Какой столбец это означает?"),
     "ambiguous_measure": ("“{phrase}” could mean {columns}. Which one?",
@@ -154,6 +170,12 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
         from .answer_gate import combine, named_columns
         from src.answer_checks import measure_items
         roles = {str(column): str(role) for column, role in (profile.get("roles") or {}).items()}
-        return combine(check, measure_items(frame, named_columns(frame, question, roles)))
+        plan = check.get("calculation")
+        columns = [plan["measure"]] if plan else named_columns(frame, question, roles)
+        issues = measure_items(frame, columns)
+        if plan and not plan["group"]:
+            # A single repeated value still has a well-defined total and average.
+            issues = [item for item in issues if item["code"] != "measure_constant"]
+        return combine(check, issues)
     except Exception:  # noqa: BLE001 - the question check stands on its own
         return check

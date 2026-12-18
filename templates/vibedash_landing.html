@@ -225,7 +225,7 @@
                         <span class="field-number">2</span>
                         <span><strong>{{ _('Describe the analysis') }}</strong><small>{{ _('Be specific about KPIs, comparisons, and trends.') }}</small></span>
                     </label>
-                    <textarea id="prompt" name="prompt" rows="5" maxlength="4000" required placeholder="{{ _('Example: Compare revenue and churn by plan and region, identify anomalies, validate the strongest differences, and recommend what to investigate next.') }}"></textarea>
+                    <textarea id="prompt" name="prompt" rows="5" maxlength="4000" required placeholder="{{ _('Example: Which plan has the highest average revenue?') }}"></textarea>
                     <div class="prompt-presets" aria-label="{{ _('Prompt templates') }}">
                         <button type="button" data-prompt="{{ preset_prompts.saas_review|e }}">{{ _('Weekly SaaS review') }}</button>
                         <button type="button" data-prompt="{{ preset_prompts.sales|e }}">{{ _('Revenue') }}</button>

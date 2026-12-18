@@ -37,6 +37,7 @@ from src.core.domain_pack import directions as _directions
 
 from . import two_level_report_ru as _ru
 from .question_gate import describe as describe_gate
+from .direct_answers import wording
 
 REPORT_CONTRACT = "two-level-report-v1"
 LANGUAGES = ("en", "ru")
@@ -603,9 +604,11 @@ def expert_view(finding: Finding) -> Dict[str, Any]:
 
 
 def two_levels(finding: Finding, ref: str = "", direction: Optional[str] = None,
-               language: str = "en") -> Dict[str, Any]:
+               language: str = "en", *, direct: Optional[dict] = None) -> Dict[str, Any]:
     """Plain and expert views of one finding; the plain view only if it passes :func:`plain_problems`."""
     plain = plain_view(finding, direction, language)
+    if direct and finding.kind == "direct_answer":
+        plain["headline"], plain["meaning"] = wording(direct, language)
     problems = plain_problems(finding, plain, language)
     if problems:
         label, note = _certainty(finding, language)
@@ -755,6 +758,11 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
                     min(position.get(column, len(asked)) for column in subject))
 
         candidates = sorted(about, key=closeness)
+    direct = (gate or {}).get("direct_answer")
+    if direct and not held:
+        candidates = [index for index in order if findings[index].kind == "direct_answer"]
+        asked = [direct["measure"]]
+        named_groups = [direct["group"]] if direct["group"] else []
     answer: List[int] = []
     for index in candidates:  # the same sentence twice (a readout and its primary metric) is shown once
         if len(answer) < MAX_ANSWER and plain[index] not in {plain[i] for i in answer}:
@@ -783,7 +791,8 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     sequence = data_checks + answer + ([data] if data is not None else []) + highlights + blocked + quiet + rest
     refs = {index: f"E{position + 1}" for position, index in enumerate(sequence)}
     views = {index: two_levels(findings[index], refs[index],
-                               good.get(findings[index].subject[0]) if findings[index].subject else None, language)
+                               good.get(findings[index].subject[0]) if findings[index].subject else None, language,
+                               direct=direct)
              for index in sequence}
 
     counts: Dict[str, int] = {}

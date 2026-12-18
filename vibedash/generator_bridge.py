@@ -41,6 +41,8 @@ from .data_profile import safe_profile_data
 from .findings import collect_findings
 from .two_level_report import safe_build_two_level_report
 from src.question_check import safe_check_question
+from .question_gate import check_upload
+from .direct_answers import add_calculation
 from .answer_gate import combine as combine_gate, prediction_frame, safe_answer_items
 from src.core.domain_pack import safe_apply_domain
 from .panel_forecast_task import safe_run_panel_forecast, safe_run_series_forecast
@@ -359,9 +361,13 @@ def generate_dashboard_data(
         if leaks and isinstance(result["prediction"].get("notes"), list):
             result["prediction"]["notes"].append(
                 "Left out as probably recorded after the outcome: " + ", ".join(leak["column"] for leak in leaks) + ".")
-    result["findings"] = collect_findings(result, filtered_df)
     # Ask or stop instead of answering another question: the report leads with this when it is not "answer".
-    result["question_check"] = safe_check_question(prompt, filtered_df, result["data_profile"], route)
+    if route.get("calculation"):
+        result["question_check"] = check_upload(filtered_df, prompt, profile=result["data_profile"], route=route)
+        add_calculation(result["question_check"], filtered_df, column_profiles, result["domain"])
+    else:
+        result["question_check"] = safe_check_question(prompt, filtered_df, result["data_profile"], route)
+    result["findings"] = collect_findings(result, filtered_df)
     report = safe_build_two_level_report(result["findings"], route, result["domain"], result.get("analysis_context"),
                                          gate=result["question_check"])
     if result["question_check"].get("status") in {"answer", "ask"}:

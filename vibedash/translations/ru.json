@@ -424,7 +424,7 @@
  "Example evidence report": "Пример отчёта",
  "Example finding": "Пример вывода",
  "Example: activation rate": "Например: доля активации",
- "Example: Compare revenue and churn by plan and region, identify anomalies, validate the strongest differences, and recommend what to investigate next.": "Например: сравни выручку и отток по тарифам и регионам, найди аномалии, проверь самые сильные различия и подскажи, что изучить дальше.",
+ "Example: Which plan has the highest average revenue?": "Например, у какого тарифа самая высокая средняя выручка?",
  "Example: increase from 42% to at least 47%": "Например: рост с 42% хотя бы до 47%",
  "Exclude": "Исключить",
  "Exclude from ML": "Не использовать в ML",

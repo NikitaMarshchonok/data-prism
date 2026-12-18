@@ -94,6 +94,13 @@ silently treated as independent random rows by the legacy predictive module.
 
 ## Reproducible product demo
 
+The demo asks “Which plan has the highest average monthly revenue?” The answer names the plan,
+the average per row and the number of rows used. Try “Which plan has the highest revenue?” for
+the sum, “Top 3 plans by revenue” for a ranking, or “Median revenue by region” for a breakdown.
+The same calculations support Russian questions. For rankings, additive measures such as revenue
+default to totals and prices and rates to row averages. The report names the operation. Ties share
+a rank. Up to ten groups are shown. Filter the input before upload for a specific period or segment.
+
 Start the application, open `http://localhost:5001/vibedash/`, and select **Run the live demo**. No upload or external model is required. The application generates the same privacy-safe SaaS dataset and dashboard specification on every run, then calculates:
 
 - four traceable business KPIs and five visual diagnostics;

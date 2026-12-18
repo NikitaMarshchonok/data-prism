@@ -30,9 +30,11 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 
 import pandas as pd
 
+from src.direct_answers import default_operation
+
 CONTRACT = "question-check-v1"
 ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_tasks", "unclear_task",
-             "missing_change_date", "missing_target", "missing_measure")
+             "missing_change_date", "missing_target", "missing_measure", "group_column", "calculation_scope")
 STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure")
 MAX_OPTIONS = 6
 
@@ -60,6 +62,7 @@ _FILLER = {"the", "a", "an", "our", "my", "your", "their", "its", "this", "that"
            "показатели", "уровень", "значение", "общий", "общая", "средний", "средняя", "всего"}
 # Russian word stems and the English words a column name would use for them.
 _RU_WORDS: Dict[str, Tuple[str, ...]] = {
+    "тариф": ("plan", "tier"), "стран": ("country",), "город": ("city",), "категори": ("category",),
     "прибыл": ("profit", "margin"), "выручк": ("revenue", "sales"), "продаж": ("sales", "revenue"),
     "доход": ("income", "revenue"), "расход": ("cost", "costs", "expense", "expenses", "spend"),
     "затрат": ("cost", "costs", "expense", "spend"), "стоимост": ("cost", "price", "value"), "цен": ("price",),
@@ -431,6 +434,64 @@ def _route_items(route: Mapping[str, Any], profile: Mapping[str, Any], frame: pd
     return []
 
 
+def _calculation_columns(phrase: str, columns: List[str]) -> List[str]:
+    """Resolve a complete name first. Partial matches must account for every requested word."""
+    words = _tokens(phrase)
+    exact = [column for column in columns if _tokens(column) == words]
+    if exact or not words:
+        return exact
+    variants = [_variants(word) for word in words]
+    # A broad field synonym can describe a different quantity. "Sales units" cannot
+    # answer a question about revenue, nor can "profit margin" stand in for profit.
+    qualifiers = {"per", "rate", "ratio", "pct", "percent", "share", "growth", "margin",
+                  "доля", "рост", "процент", "маржа"}
+    requested = set(words)
+    if "revenue" in requested or any(word.startswith("выручк") for word in words):
+        qualifiers.add("units")
+    candidates = []
+    for column in columns:
+        tokens = _tokens(column)
+        if (qualifiers & set(tokens)) - requested:
+            continue
+        if all(any(variant == token or (len(variant) >= 3 and _same_stem(variant, token))
+                   for variant in options for token in tokens) for options in variants):
+            candidates.append(column)
+    return candidates
+
+
+def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mapping[str, str],
+                         result: Dict[str, Any]) -> List[Dict[str, Any]]:
+    plan = dict(request)
+    question = " ".join(question.split())
+    if plan["limit"] is not None and not 1 <= plan["limit"] <= 10:
+        return [_item("calculation_scope")]
+    for key, role in (("measure", "measure"), ("group", "category")):
+        phrase = plan[key]
+        if not phrase:
+            continue
+        columns = [name for name, kind in roles.items() if kind == role]
+        if key == "measure" and any(kind == "identifier" and _tokens(name) == _tokens(phrase)
+                                    for name, kind in roles.items()):
+            return [_item("identifier_measure", {"column": phrase})]
+        matches = _calculation_columns(phrase, columns)
+        if len(matches) == 1:
+            plan[key] = matches[0]
+            continue
+        if not matches and re.search(r"\b(?:in|for|during|since|after|before|last|where|and|or|за|в|после|до|и|или|\d+)\b",
+                                     phrase, re.I):
+            return [_item("calculation_scope")]
+        before, _, after = question.rpartition(phrase) if key == "measure" else question.partition(phrase)
+        options = [{"label": name, "question": before + name + after}
+                   for name in (matches or columns)[:MAX_OPTIONS]]
+        code = "ambiguous_measure" if matches else "unknown_measure"
+        if key == "group":
+            code = "group_column"
+        return [_item(code, {"phrase": phrase, "columns": matches}, options)]
+    plan["operation"] = plan["operation"] or default_operation(plan["measure"])
+    result["calculation"] = plan
+    return []
+
+
 def check_question(question: str, frame: pd.DataFrame, profile: Mapping[str, Any],
                    route: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """``answer`` when the question fits the table, else what to ask or why to stop (see the module notes)."""
@@ -440,8 +501,11 @@ def check_question(question: str, frame: pd.DataFrame, profile: Mapping[str, Any
     if not question or frame is None or frame.empty:
         return result
     roles = {str(column): str(role) for column, role in (profile.get("roles") or {}).items()}
-    values = _category_values(frame, roles)
     items = _period_items(question, profile)
+    if (route or {}).get("calculation"):
+        items = items or _resolve_calculation(question, route["calculation"], roles, result)
+        return _checked(result, items)
+    values = _category_values(frame, roles)
     measure_items = _measure_items(question, frame, roles, values)
     items += measure_items
     words = [word for word in _tokens(question) if word not in _FILLER]
@@ -454,6 +518,10 @@ def check_question(question: str, frame: pd.DataFrame, profile: Mapping[str, Any
         # A question about a measure the table lacks is asked about once, not again as an unclear task.
         better = _better_items(question, frame, roles, words, (route or {}).get("task"), language)
         items += better or _route_items(route or {}, profile, frame, roles, measure, language)
+    return _checked(result, items)
+
+
+def _checked(result: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not items:
         return result
     if any(item["kind"] == "stop" for item in items):

@@ -43,7 +43,8 @@ def answer_items(frame: pd.DataFrame, question: str, profile: Mapping[str, Any],
     roles = {str(column): str(role) for column, role in (profile.get("roles") or {}).items()}
     task = route.get("task")
     items: List[Dict[str, Any]] = []
-    items += checks.measure_items(frame, named_columns(frame, question, roles))
+    if not route.get("calculation"):
+        items += checks.measure_items(frame, named_columns(frame, question, roles))
     if task == "predict":
         items += checks.target_items(frame, route.get("target"))
     if leaks:
