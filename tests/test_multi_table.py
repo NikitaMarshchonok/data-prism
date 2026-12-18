@@ -80,6 +80,18 @@ class RelationTests(unittest.TestCase):
 
 
 class AssemblyTests(unittest.TestCase):
+    def test_no_orders_zero_orders_and_unknown_amounts_are_distinct(self):
+        tables, counts = _shop()
+        unknown, zero = np.flatnonzero(counts > 1)[:2]
+        orders = tables["orders"]
+        for index, amount in [(unknown, np.nan), (zero, 0.0)]:
+            customer = tables["customers"].loc[index, "customer_id"]
+            orders.loc[orders.customer_id == customer, "amount"] = amount
+        frame = assemble(tables, grain="customers").frame
+        self.assertTrue(pd.isna(frame.loc[unknown, "total amount"]))
+        self.assertEqual(frame.loc[zero, "total amount"], 0)
+        self.assertTrue(frame.loc[counts == 0, "total amount"].eq(0).all())
+
     def test_question_about_customers_summarizes_their_orders(self):
         tables, counts = _shop()
         assembly = assemble(tables, question="Which customers will churn?")

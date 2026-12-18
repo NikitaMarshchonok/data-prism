@@ -495,7 +495,9 @@ def assemble(
             totals = values.groupby(child_keys.to_numpy(), dropna=True)
             total = f"total {measure}"
             total_name = _free_name(total if total not in taken else f"total {relation.child} {measure}", taken)
-            frame[total_name] = base_keys.map(totals.sum()).fillna(0).to_numpy()
+            # No orders contribute zero. Orders with unknown amounts have an unknown total.
+            amounts = base_keys.map(totals.sum(min_count=1))
+            frame[total_name] = amounts.mask(frame[count_name].eq(0).to_numpy(), 0).to_numpy()
             columns.append({"name": total_name, "meaning": f"sum of “{measure}”"})
             mean = f"average {measure}"
             mean_name = _free_name(mean if mean not in taken else f"average {relation.child} {measure}", taken)
