@@ -37,7 +37,7 @@ from src.core.domain_pack import directions as _directions
 
 from . import two_level_report_ru as _ru
 from .question_gate import describe as describe_gate
-from .direct_answers import change_table, wording
+from .direct_answers import change_table, scenario_view, wording
 
 REPORT_CONTRACT = "two-level-report-v1"
 LANGUAGES = ("en", "ru")
@@ -60,6 +60,9 @@ NOT_ANSWERED = ("Not answered", "There is no result to rely on here.")
 
 
 def _certainty(finding: Finding, language: str = "en") -> Tuple[str, str]:
+    if finding.source == "question_check.direct_answer.scenario":
+        return (("Сценарий", "Расчёт при заданных условиях. Остальные независимые показатели остаются прежними.")
+                if language == "ru" else ("Scenario", "Conditional estimate. Other independent factors stay fixed."))
     if language == "ru":
         return _ru.CERTAINTY[finding.evidence] if finding.status == "answered" else _ru.NOT_ANSWERED
     return CERTAINTY[finding.evidence] if finding.status == "answered" else NOT_ANSWERED
@@ -612,6 +615,8 @@ def two_levels(finding: Finding, ref: str = "", direction: Optional[str] = None,
         if direct["operation"] == "revenue_change":
             plain["caveat"] = ("Разбивка показывает, где изменилась выручка. Причину нужно проверить отдельно."
                                if language == "ru" else "The breakdown shows where revenue changed. It cannot establish why.")
+        if direct["operation"] == "revenue_scenario":
+            plain["caveat"] = plain["certainty_note"]
     problems = plain_problems(finding, plain, language)
     if problems:
         label, note = _certainty(finding, language)
@@ -765,7 +770,7 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     if direct and not held:
         candidates = [index for index in order if findings[index].kind == "direct_answer"]
         asked = [direct["measure"]]
-        named_groups = [direct["group"]] if direct["group"] else []
+        named_groups = [direct["group"]] if direct["group"] and direct["operation"] != "revenue_scenario" else []
     answer: List[int] = []
     for index in candidates:  # the same sentence twice (a readout and its primary metric) is shown once
         if len(answer) < MAX_ANSWER and plain[index] not in {plain[i] for i in answer}:
@@ -831,6 +836,8 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     title = titles.get(task, (None,))[0] if task else None
     if monthly:
         title = "Изменение выручки" if russian else "Monthly revenue change"
+    if direct and answer and direct["operation"] == "revenue_scenario":
+        title = "Сценарий выручки" if russian else "Revenue scenario"
     shown = [views[i] for i in data_checks + answer + highlights + blocked + ([data] if data is not None else [])]
     gate_view = _gate_view(gate, language)
     if held:
@@ -847,6 +854,7 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         "question_task_title": title,
         "question_columns": asked,
         "revenue_change": change_table(direct, language) if monthly else None,
+        "scenario": scenario_view(direct, language) if direct and answer else None,
         "headline": headline,
         "caution": caution,
         "answer": [views[i] for i in answer],

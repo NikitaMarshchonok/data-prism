@@ -171,8 +171,51 @@ def change_table(answer, language):
             "notes": list(dict.fromkeys(row["note"] for row in rows if row["note"]))}
 
 
+def scenario_view(answer, language):
+    """Expose aggregate counts and the original assumptions only, never uploaded rows."""
+    bases = answer.get("scenario_bases")
+    if not bases or not (bases["total"] or bases["segments"]):
+        return None
+    return {"bases": bases, "plan": answer.get("plan", {}), "month": answer["current"],
+            "group": answer["group"], "measure": answer["measure"], "language": language,
+            "names": {key: pair[language == "ru"] for key, pair in _FACTORS.items()}}
+
+
+def _scenario_wording(answer, russian):
+    def money(cents):
+        return _number(cents / 100, russian, "currency")
+
+    result = answer["scenario"]
+    period = answer["current"] or ("все строки" if russian else "all rows")
+    amount = money(result["cents"])
+    current = money(answer["scenario_bases"]["total"]["cents"])
+    delta = ("+" if result["delta"] > 0 else "") + money(result["delta"])
+    head = (f"Сценарий по данным за {period} — выручка с {current} до {amount}. Изменение {delta}."
+            if russian else f"Revenue for {period} would move from {current} to {amount}. Change {delta}.")
+    notes = []
+    for key, (mode, raw) in answer["plan"].items():
+        item = result["impacts"][key]
+        label = _FACTORS[key][russian]
+        unit = "percent" if key == "conversion" else "number"
+        value = _number(item["value"], russian, unit)
+        if mode == "goal":
+            target = _number(float(raw), russian, "currency")
+            head = (f"Для выручки {target} нужен средний чек не ниже {value}." if russian else
+                    f"To reach {target} in revenue the minimum average order value is {value}.")
+            notes.append(f"При числе заказов за {period} выручка составит {amount} ({delta})." if russian else
+                         f"At the order count for {period} revenue would be {amount} ({delta}).")
+        else:
+            change = ("+" if item["delta"] > 0 else "") + money(item["delta"])
+            assumption = f" ({_number(float(raw), russian, 'percent')})" if mode == "by" else ""
+            notes.append(f"{label} {value}{assumption} — отдельно {change}." if russian else
+                         f"{label} {value}{assumption} alone would change revenue by {change}.")
+    return head, " ".join(notes)
+
+
 def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     russian = language == "ru"
+    if answer["operation"] == "revenue_scenario":
+        return _scenario_wording(answer, russian)
     if answer["operation"] == "revenue_change":
         return _change_wording(answer, russian)
     start, end = ("«", "»") if russian else ("“", "”")
@@ -213,6 +256,15 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
 
 def direct_finding(answer: dict) -> Finding:
     headline, details = wording(answer)
+    if answer["operation"] == "revenue_scenario":
+        return Finding(
+            engine="insights", task="describe", kind="direct_answer", verdict="observed", evidence="exact",
+            status="answered", subject=(answer["measure"], *answer["factor_sources"].values()),
+            headline=headline, source="question_check.direct_answer.scenario",
+            checks=(Check("Scenario assumptions", "passed", details),
+                    Check("Rows in scope", "passed", str(answer["used"]))),
+            limitations=("Conditional calculation only. Other independent factors stay fixed.",),
+        )
     if answer["operation"] == "revenue_change":
         return Finding(
             engine="drivers", task="change_drivers", kind="direct_answer", verdict="observed", evidence="exact",

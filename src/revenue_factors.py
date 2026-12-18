@@ -77,8 +77,8 @@ def _counts(values, keys):
     return {key: count for key, count in totals.items() if key not in invalid and 0 < count <= 2**52}
 
 
-def attach_factors(answer, frame, labels, months, sums, roles, profiles):
-    """Use exactly the selected rows, segment labels and minor-unit totals of the parent comparison."""
+def count_totals(frame, labels, months, roles, profiles):
+    """Only complete additive counts or unique order rows can define a denominator."""
     candidates = {}
     for column in frame.columns:
         key = commerce_count_kind(column)
@@ -105,6 +105,33 @@ def attach_factors(answer, frame, labels, months, sums, roles, profiles):
                 totals["orders"] = Counter(keys)
             else:
                 issues.append("invalid_ids")
+    return sources, totals, issues
+
+
+def scenario_bases(month, amounts, totals):
+    """Preserve integer source totals. An invalid segment cannot silently leave a pooled rate."""
+    def base(segments):
+        result = {"cents": sum(amounts[s] for s in segments)}
+        for key, values in totals.items():
+            counts = [values.get((month, s)) for s in segments]
+            if all(counts) and sum(counts) <= 2**52:
+                result[key] = sum(counts)
+        if "visits" in result and ("orders" not in result or any(
+                totals["orders"][month, s] > totals["visits"][month, s] for s in segments)):
+            del result["visits"]
+        if result["cents"] > 0 and ("orders" in result or "units" in result):
+            return result
+
+    return {"total": base(amounts), "segments": [
+        dict(item, label=segment) for segment in amounts if (item := base([segment])) is not None
+    ]}
+
+
+def attach_factors(answer, frame, labels, months, sums, roles, profiles):
+    """Use exactly the selected rows, segment labels and minor-unit totals of the parent comparison."""
+    sources, totals, issues = count_totals(frame, labels, months, roles, profiles)
+    current = next(reversed(sums))
+    answer["scenario_bases"] = scenario_bases(current, sums[current], totals)
     answer["factor_sources"] = sources
     for row in answer["rows"]:
         segment = row["segment"]

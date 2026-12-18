@@ -367,7 +367,7 @@ def generate_dashboard_data(
             result["prediction"]["notes"].append(
                 "Left out as probably recorded after the outcome: " + ", ".join(leak["column"] for leak in leaks) + ".")
     # Ask or stop instead of answering another question: the report leads with this when it is not "answer".
-    if route.get("calculation") or route.get("task") == "change_drivers":
+    if route.get("calculation") or route.get("revenue_scenario") or route.get("task") == "change_drivers":
         result["question_check"] = check_upload(filtered_df, prompt, profile=result["data_profile"], route=route,
                                                 domain=result["domain"], profiles=column_profiles)
         if route.get("calculation"):
@@ -377,7 +377,7 @@ def generate_dashboard_data(
     result["findings"] = collect_findings(result, filtered_df)
     report = safe_build_two_level_report(result["findings"], route, result["domain"], result.get("analysis_context"),
                                          gate=result["question_check"])
-    if result["question_check"].get("status") in {"answer", "ask"}:
+    if not route.get("revenue_scenario") and result["question_check"].get("status") in {"answer", "ask"}:
         # The question fits; now the data behind the answer: an empty measure, a leak, one row that makes it...
         # (when the wording is unclear, only an empty or constant measure is said instead).
         items = safe_answer_items(filtered_df, prompt, result["data_profile"], route, report, leaks)

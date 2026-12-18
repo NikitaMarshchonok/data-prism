@@ -3566,7 +3566,8 @@ if vibedash_bp:
             single_file_html = make_single_file_html(
                 html_content,
                 css_paths=[str(Path(current_app.static_folder) / 'vibedash_preview.css')],
-                js_paths=[str(Path(current_app.static_folder) / 'vibedash_charts.js')],
+                js_paths=[str(Path(current_app.static_folder) / asset)
+                          for asset in ('vibedash_charts.js', 'vibedash_scenarios.js')],
             )
             
             # Сохраняем файл

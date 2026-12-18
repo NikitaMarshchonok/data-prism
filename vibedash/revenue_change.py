@@ -10,7 +10,8 @@ import pandas as pd
 from src.change_effect import as_times
 from src.column_semantics import column_terms
 from src.question_check import CONTRACT, MAX_OPTIONS, column_words, language_of, same_stem, word_variants
-from src.revenue_factors import attach_factors
+from src.revenue_factors import attach_factors, count_totals, scenario_bases
+from src.revenue_scenarios import parse_scenario, simulate
 
 from .driver_analysis import MAX_DIMENSION_CARDINALITY, decompose_sum
 
@@ -54,7 +55,7 @@ _GLUE = re.compile(
 
 
 def _issue(code, *, options=(), **values):
-    status = "ask" if code in {"revenue_scope", "group_column", "ambiguous_measure"} else "stop"
+    status = "ask" if code in {"revenue_scope", "group_column", "ambiguous_measure", "scenario_scope", "scenario_overlap"} else "stop"
     item = {"code": code, "kind": status, "values": values, "options": list(options)[:MAX_OPTIONS]}
     return {"contract": CONTRACT, "status": status, "codes": [code], "items": [item]}
 
@@ -67,7 +68,7 @@ def _choices(question, match, names):
     return [{"label": name, "question": question[:start] + prefix + name + question[end:]} for name in names]
 
 
-def _months(question, dates):
+def _months(question, dates, *, latest_only=False):
     """Use dataset time, never the server clock. Do not skip a gap to find a better-looking pair."""
     periods = dates.dt.to_period("M")
     days = dates.dt.normalize()
@@ -75,6 +76,10 @@ def _months(question, dates):
     latest = periods.max()
     if not monthly and not days.max().is_month_end:
         latest -= 1
+    if latest_only:
+        if days[periods == latest].nunique() != (1 if monthly else latest.days_in_month):
+            return _issue("revenue_coverage", month=str(latest))
+        return latest
     named = []
     for match in _MONTH.finditer(question):
         if match["iso"]:
@@ -102,13 +107,11 @@ def _months(question, dates):
     return prior, current
 
 
-def _breakdown(frame, dates, metric, group, periods, roles, profiles):
-    before, after = periods
-    month = dates.dt.to_period("M")
-    selected = month.isin(periods)
+def _amounts(frame, metric, group, periods, month, selected):
     # Sum in minor units. Reject values with unresolved precision and overflow
     # before passing integer cents to the shared additive decomposition.
-    labels = frame.loc[selected, group].astype("string").str.strip()
+    labels = (frame.loc[selected, group].astype("string").str.strip() if group else
+              pd.Series("", index=month[selected].index, dtype="string"))
     missing = "(missing)"
     known = set(labels.dropna())
     while missing in known:
@@ -116,7 +119,7 @@ def _breakdown(frame, dates, metric, group, periods, roles, profiles):
     labels = labels.fillna(missing).replace("", missing)
     if labels.nunique() > MAX_DIMENSION_CARDINALITY:
         return _issue("revenue_groups", limit=MAX_DIMENSION_CARDINALITY)
-    sums = {before: {}, after: {}}
+    sums = {period: {} for period in periods}
     magnitude = 0
     try:
         for period, label, raw in zip(month[selected], labels, frame.loc[selected, metric]):
@@ -130,6 +133,17 @@ def _breakdown(frame, dates, metric, group, periods, roles, profiles):
         return _issue("revenue_amounts", column=metric)
     if magnitude > 2**52:
         return _issue("revenue_amounts", column=metric)
+    return sums, labels
+
+
+def _breakdown(frame, dates, metric, group, periods, roles, profiles):
+    before, after = periods
+    month = dates.dt.to_period("M")
+    selected = month.isin(periods)
+    amounts = _amounts(frame, metric, group, periods, month, selected)
+    if isinstance(amounts, dict):
+        return amounts
+    sums, labels = amounts
     split = decompose_sum(sums[before], sums[after])
     rows = sorted(split["segments"], key=lambda row: row["contribution"])
     losses = -sum(row["contribution"] for row in rows if row["contribution"] < 0)
@@ -172,11 +186,18 @@ def revenue_change(frame, question, profile, domain, profiles=None):
         if re.search(r"\b(?:period|период\w*)\b", question, re.I):
             return None
 
+    metric = revenue_measure(frame, question, metric_match, roles, profiles, domain)
+    if isinstance(metric, dict):
+        return metric
+    return _by_group(frame, question, group_match, groups, profile, profiles, metric)
+
+
+def revenue_measure(frame, question, metric_match, roles, profiles, domain):
     candidates = [name for name, role in roles.items() if role == "measure"
                   and any(t == "revenue" or t.startswith("выручк") for t in column_terms(name))
                   and not column_terms(name) & {"rate", "per", "avg", "average", "share", "pct", "ratio",
                                                 "growth", "percent", "margin", "доля", "рост", "средняя"}]
-    requested = set(column_words(metric_match.group())) - {"total"}
+    requested = set(column_words(metric_match.group())) - {"total"} if metric_match else {"revenue"}
     exact = [name for name in candidates if set(column_words(name)) == requested]
     if exact:
         candidates = exact
@@ -189,6 +210,8 @@ def revenue_change(frame, question, profile, domain, profiles=None):
     if not candidates:
         return _issue("revenue_metric")
     if len(candidates) != 1:
+        if not metric_match:
+            return _issue("ambiguous_measure", phrase="revenue", columns=candidates)
         return _issue("ambiguous_measure", phrase=metric_match.group(), columns=candidates,
                       options=_choices(question, metric_match, candidates))
     metric = candidates[0]
@@ -199,7 +222,11 @@ def revenue_change(frame, question, profile, domain, profiles=None):
     for name in frame.columns:
         if column_terms(name) & {"currency", "валюта"} and frame[name].nunique(dropna=False) != 1:
             return _issue("mixed_currency")
+    return metric
 
+
+def _by_group(frame, question, group_match, groups, profile, profiles, metric):
+    roles = profile.get("roles") or {}
     phrase = (group_match.groupdict().get("name") or group_match.group()) if group_match else "segment"
     generic = _SEGMENT.fullmatch(phrase)
     matches = [g for g in groups if g.casefold() == phrase.casefold()]
@@ -236,3 +263,57 @@ def revenue_change(frame, question, profile, domain, profiles=None):
     if isinstance(periods, dict):
         return periods
     return _breakdown(frame, dates, metric, matches[0], periods, roles, profiles)
+
+
+def revenue_scenario(frame, question, profile, domain, profiles):
+    """A scenario needs a current baseline, but no preceding comparison month."""
+    plan = parse_scenario(question)
+    if not plan:
+        return _issue("scenario_scope")
+    roles = profile.get("roles") or {}
+    profiles = profiles or {}
+    metric = revenue_measure(frame, question, None, roles, profiles, domain)
+    if isinstance(metric, dict):
+        return metric
+    temporal = [c for c, role in roles.items() if role == "temporal"]
+    time = (profile.get("time") or {}).get("column")
+    if temporal or time:
+        if not time and len(temporal) == 1:
+            time = temporal[0]
+        if not time or (len(temporal) > 1 and not profiles.get(time, {}).get("is_time")):
+            return _issue("revenue_dates")
+        dates = as_times(frame[time])
+        if dates.isna().any() or pd.api.types.is_numeric_dtype(frame[time]):
+            return _issue("revenue_dates")
+        current = _months("", dates, latest_only=True)
+        if isinstance(current, dict):
+            return current
+        month = dates.dt.to_period("M")
+    else:
+        current = ""
+        month = pd.Series(current, index=frame.index)
+    selected = month.eq(current)
+    groups = [c for c, role in roles.items() if role == "category" and
+              column_terms(c) & {"segment", "сегмент", "region", "регион", "plan", "тариф", "channel", "канал"}
+              and frame.loc[selected, c].nunique(dropna=False) <= MAX_DIMENSION_CARDINALITY]
+    group = next((g for g in groups if column_terms(g) & {"segment", "сегмент"}), None)
+    if not group and len(groups) == 1:
+        group = groups[0]
+    amounts = _amounts(frame, metric, group, [current], month, selected)
+    if isinstance(amounts, dict):
+        return amounts
+    sums, labels = amounts
+    sources, counts, _ = count_totals(frame.loc[selected], labels, month[selected], roles, profiles)
+    bases = scenario_bases(current, sums[current], counts)
+    if not bases["total"]:
+        return _issue("scenario_missing")
+    if not group:
+        bases["segments"] = []
+    try:
+        result = simulate(bases["total"], plan)
+    except ValueError as exc:
+        return _issue(str(exc))
+    answer = {"operation": "revenue_scenario", "measure": metric, "group": group,
+              "time": time, "current": str(current), "scenario_bases": bases, "plan": plan,
+              "scenario": result, "factor_sources": sources, "used": int(selected.sum()), "total": len(frame)}
+    return {"contract": CONTRACT, "status": "answer", "items": [], "codes": [], "direct_answer": answer}

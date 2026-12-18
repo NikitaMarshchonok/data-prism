@@ -1,0 +1,62 @@
+{% set model = levels.scenario %}
+<section class="scenario" aria-labelledby="scenario-heading" data-scenario='{{ model|tojson }}' hidden>
+    <div class="scenario-toolbar">
+        <div>
+            <h3 id="scenario-heading">{{ _('Revenue scenarios') }}</h3>
+            <small>{{ model.measure }} · {{ model.month or _('All uploaded rows') }}</small>
+        </div>
+        <label>{{ model.group or _('Scope') }}
+            <select data-scope>
+                {% if model.bases.total %}<option value="-1">{{ _('All segments') }}</option>{% endif %}
+                {% for segment in model.bases.segments %}<option value="{{ loop.index0 }}">{{ segment.label }}</option>{% endfor %}
+            </select>
+        </label>
+        <label>{{ _('Mode') }}
+            <select data-mode>
+                <option value="joint">{{ _('Combine changes') }}</option>
+                <option value="separate">{{ _('Compare separately') }}</option>
+            </select>
+        </label>
+        <button type="button" data-reset>{{ _('Reset changes') }}</button>
+    </div>
+    <div class="scenario-results" aria-live="polite" aria-atomic="true">
+        <div><small>{{ _('Actual revenue') }}</small><strong data-base></strong></div>
+        <div><small data-joint>{{ _('Scenario revenue') }}</small><small data-best hidden>{{ _('Highest single revenue') }}</small><strong data-result></strong></div>
+        <div><small>{{ _('Change') }}</small><strong data-delta></strong></div>
+    </div>
+    <p data-joint>{{ _('Change one or more factors. Each row shows its effect alone. The combined result multiplies the changes and holds other factors constant.') }}</p>
+    <p data-best hidden>{{ _('Each edit is a separate scenario. The highest revenue among the edited rows is shown above.') }} <strong data-winner></strong></p>
+    <div class="table-scroll" role="region" aria-labelledby="scenario-heading" tabindex="0">
+        <table>
+            <thead><tr><th scope="col">{{ _('Factor') }}</th><th scope="col">{{ _('Observed') }}</th>
+                <th scope="col">{{ _('Assumption') }}</th><th scope="col">{{ _('New value') }}</th>
+                <th scope="col">{{ _('Revenue if changed alone') }}</th><th scope="col">{{ _('Change alone') }}</th>
+            </tr></thead>
+            <tbody>
+            {% for key, label in model.names.items() %}
+                <tr data-key="{{ key }}" hidden>
+                    <th scope="row">{{ label }}</th><td data-old data-label="{{ _('Observed') }}"></td>
+                    <td><div class="scenario-controls">
+                        <select aria-label="{{ label }} · {{ _('Assumption') }}">
+                            <option value="by">{{ _('Change by %') }}</option>
+                            <option value="to">{{ _('Set to %') if key == 'conversion' else _('Set to') }}</option>
+                        </select>
+                        <input type="number" step="any" inputmode="decimal" aria-label="{{ label }}" placeholder="0">
+                    </div></td>
+                    <td data-new data-label="{{ _('New value') }}"></td>
+                    <td data-alone data-label="{{ _('Revenue if changed alone') }}"></td>
+                    <td data-impact data-label="{{ _('Change alone') }}"></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="scenario-target" hidden>
+        <label>{{ _('Revenue target') }} <input data-goal type="number" inputmode="decimal" min="0.01" step="0.01"></label>
+        <button type="button" data-solve>{{ _('Find minimum average order value') }}</button>
+        <small>{{ _('Uses the observed order count and replaces your edits.') }}</small>
+    </div>
+    <p data-error role="alert" hidden>{{ _('Check your inputs. Values cannot be negative, conversion cannot exceed 100% and targets must be positive.') }}</p>
+    <p data-conflict hidden>{{ _('A total and its components cannot both change. Clear the active input to unlock related factors.') }}</p>
+    <p>{{ _('Hypothetical amounts in the original currency. Conversion is orders per visit. Counts can be fractional in a scenario. Edits stay on this page and reset when it reopens.') }}</p>
+</section>
