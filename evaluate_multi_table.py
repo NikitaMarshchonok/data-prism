@@ -43,7 +43,8 @@ REAL_CASES = [
 ]
 
 
-def ask(files: Sequence[Tuple[str, bytes]], question: str, grain: Optional[str] = None) -> Dict[str, Any]:
+def ask(files: Sequence[Tuple[str, bytes]], question: str, grain: Optional[str] = None,
+        *, cutoff: Optional[str] = None) -> Dict[str, Any]:
     """Upload all files with the question, confirm the column roles and build the dashboard."""
     import web_app  # imported here so that ``--help`` works without the app's settings
 
@@ -55,6 +56,8 @@ def ask(files: Sequence[Tuple[str, bytes]], question: str, grain: Optional[str] 
         data = {"datafile": [(io.BytesIO(raw), name) for name, raw in files], "prompt": question}
         if grain:
             data["table_grain"] = grain
+        if cutoff:
+            data["prediction_cutoff"] = cutoff
         ready = client.post("/vibedash/readiness", content_type="multipart/form-data", data=data)
         body = ready.get_json(silent=True) or {}
         if ready.status_code != 200:
@@ -67,6 +70,8 @@ def ask(files: Sequence[Tuple[str, bytes]], question: str, grain: Optional[str] 
             return {**found, "error": "data check blocked the analysis", "seconds": time.perf_counter() - started}
         data = {"datafile": [(io.BytesIO(raw), name) for name, raw in files], "prompt": question,
                 "semantic_contract": json.dumps(dict(contract, confirmed=True)), "table_grain": assembly.get("base")}
+        if cutoff:
+            data.update(prediction_cutoff=cutoff, table_review=assembly["review"], snapshot_confirmed="yes")
         preview = client.post("/vibedash/preview", content_type="multipart/form-data", data=data)
         if not save.called:
             return {**found, "error": f"no dashboard ({preview.status_code})", "seconds": time.perf_counter() - started}
@@ -83,7 +88,7 @@ def run(cases: Sequence[MultiCase] = CASES, *, echo: bool = True) -> List[Dict[s
     results = []
     for case in cases:
         try:
-            result = ask(case_files(case), case.question)
+            result = ask(case_files(case), case.question, case.base if case.cutoff else None, cutoff=case.cutoff)
         except Exception as error:  # noqa: BLE001 - a crash is a result to report
             result = {"error": f"{type(error).__name__}: {error}"}
         outcome = score(case, result)

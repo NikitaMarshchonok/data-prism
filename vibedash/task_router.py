@@ -57,6 +57,7 @@ CUES = {
         r"^\s*will\s+.+\b(?:default|churn|buy|leave|convert|cancel|return|pay|survive)\b",
         r"\bprobability\b", r"\bchance\b", r"\brisk\b", r"\bscore\s+(?:every|each|all)\b", r"\blikel(?:y|ihood)\b", r"\bmodel\b", r"\bin\s+advance\b",
         r"\bпредска", r"\bклассифиц", r"\bкто\b", r"\bвероятност", r"\bмодел", r"\bзаранее\b",
+        r"\bкакие\s+клиенты\s+(?:уйдут|отпишутся|перестанут)\b",
     ),
     "experiment": _cues(
         r"\ba\s*/\s*b\b", r"\bab[\s_-]?test", r"split[\s-]?test", r"\bexperiment", r"\bvariant", r"\bversion\s+\w\b",

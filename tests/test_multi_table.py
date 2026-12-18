@@ -1,8 +1,14 @@
 """Several related files -> one analysis table (step 28)."""
 
 import io
+import json
+import os
+import time
 import unittest
 import warnings
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -80,6 +86,53 @@ class RelationTests(unittest.TestCase):
 
 
 class AssemblyTests(unittest.TestCase):
+    def test_adding_post_outcome_orders_cannot_change_any_predictor(self):
+        tables, _ = _shop()
+        options = {"grain": "customers", "cutoff": "2025-02-01"}
+        original = assemble(tables, **options)
+        retained = tables["customers"].query("churned == 'No'")["customer_id"]
+        orders = tables["orders"]
+        later = orders[orders.customer_id.isin(retained)].assign(
+            order_date=pd.Timestamp("2025-02-01"), amount=99000.0)
+        tables["orders"] = pd.concat([later, orders], ignore_index=True)
+        result = assemble(tables, **options)
+        pd.testing.assert_frame_equal(result.frame, original.frame)
+        self.assertEqual(result.report["snapshot"]["tables"][1], {
+            "table": "orders", "columns": ["order_date"], "used": len(orders), "excluded": len(later)})
+        self.assertNotIn("leak", {item["code"] for item in result.report["warnings"]})
+        last = orders.groupby("customer_id").order_date.max()
+        expected = (pd.Timestamp(options["cutoff"]) - last).dt.days
+        actual = result.frame.set_index("customer_id")["days since last order"]
+        self.assertEqual(actual.loc[last.index].tolist(), expected.tolist())
+
+    def test_both_the_event_and_its_availability_must_precede_midnight_utc(self):
+        tables, _ = _shop()
+        orders = tables["orders"]
+        orders["recorded_at"] = "2025-01-31"
+        orders.loc[0, "recorded_at"] = "2025-02-01T01:00:00+02:00"
+        orders.loc[1, "recorded_at"] = "2025-01-31T23:00:00-02:00"
+        orders.loc[2, "recorded_at"] = "2025-02-01T00:00:00Z"
+        result = assemble(tables, grain="customers", cutoff="2025-02-01")
+        self.assertEqual(result.report["snapshot"]["tables"][1]["excluded"], 2)
+        self.assertEqual(result.frame.orders.sum(), len(orders) - 2)
+        self.assertAlmostEqual(result.frame["total amount"].sum(), orders.drop([1, 2]).amount.sum())
+
+    def test_bad_dates_and_loss_of_the_base_or_all_links_are_refused(self):
+        tables, _ = _shop()
+        for grain, cutoff, code in [(None, "2025-02-01", "cutoff_base"),
+                                    ("customers", "2025-02-30", "invalid_cutoff"),
+                                    ("orders", "2024-01-01", "late_base"),
+                                    ("customers", "2024-01-01", "no_history")]:
+            with self.subTest(code=code), self.assertRaises(TableRelationError) as error:
+                assemble({k: tables[k] for k in ("customers", "orders")}, grain=grain, cutoff=cutoff)
+            self.assertEqual(error.exception.code, code)
+        for column, invalid in [("available_at", 1738454400), ("event_time", "01/30/2025"),
+                                ("date", None), ("posted", "2025-02-30")]:
+            with self.subTest(column=column), self.assertRaises(TableRelationError) as error:
+                bad = tables["orders"].assign(**{column: invalid})
+                assemble(dict(tables, orders=bad), grain="customers", cutoff="2025-02-01")
+            self.assertEqual(error.exception.code, "invalid_history_date")
+
     def test_no_orders_zero_orders_and_unknown_amounts_are_distinct(self):
         tables, counts = _shop()
         unknown, zero = np.flatnonzero(counts > 1)[:2]
@@ -163,6 +216,7 @@ class RouteTests(unittest.TestCase):
         response = client.post("/vibedash/readiness", content_type="multipart/form-data",
                                data={"datafile": self._files(), "prompt": "Which customers will churn?"})
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["question_check"]["codes"], ["cutoff_required"])
         assembly = response.get_json()["input"]["assembly"]
         self.assertEqual(assembly["base"], "customers")
         self.assertIn("one row is one row of “customers”", assembly["summary"])
@@ -182,6 +236,86 @@ class RouteTests(unittest.TestCase):
         response = client.post("/vibedash/readiness", content_type="multipart/form-data", data=data)
         self.assertEqual(response.status_code, 400)
 
+    def test_a_quarter_start_does_not_establish_when_the_data_arrived(self):
+        tables, _ = _shop()
+        tables["orders"]["order_date"] = "Q1 2025"
+        files = [(io.BytesIO(frame.to_csv(index=False).encode()), f"{name}.csv") for name, frame in tables.items()]
+        response = self.app.test_client().post("/vibedash/readiness", data={
+            "datafile": files, "table_grain": "customers", "prediction_cutoff": "2025-02-01"})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("order_date", response.get_json()["error"])
+
+
+class PredictionReviewTests(unittest.TestCase):
+    def setUp(self):
+        import web_app
+
+        root = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"DATA_PRISM_STATE_DIR": root}))
+        self.store = str(Path(root) / "jobs.sqlite3")
+        self.enterContext(patch.dict(web_app.app.config, {"UPLOAD_FOLDER": root, "VIBEDASH_JOB_STORE_PATH": self.store}))
+        self.client = web_app.app.test_client()
+        self.tables, _ = _shop()
+        self.tables["orders"].loc[0, "order_date"] = pd.Timestamp("2025-02-01")
+        self.form = {"prompt": "Which customers will churn?", "table_grain": "customers",
+                     "prediction_cutoff": "2025-02-01"}
+        ready = self.post("/vibedash/readiness").get_json()
+        assembly = ready["input"]["assembly"]
+        self.assertIn("excluded 1", assembly["summary"])
+        self.assertIn("no detected dates", assembly["summary"])
+        self.form.update(table_review=assembly["review"], snapshot_confirmed="yes",
+                         semantic_contract=json.dumps(dict(ready["semantic_contract"], confirmed=True)))
+
+    def post(self, url, **overrides):
+        files = [(io.BytesIO(table.to_csv(index=False).encode()), f"{name}.csv")
+                 for name, table in self.tables.items()]
+        return self.client.post(url, data={**self.form, **overrides, "datafile": files})
+
+    @patch("vibedash.routes.analysis_job_dispatcher.submit")
+    def test_unreviewed_or_changed_inputs_do_not_start_training(self, submit):
+        for overrides in [{"prediction_cutoff": ""}, {"snapshot_confirmed": ""},
+                          {"prediction_cutoff": "2025-02-02"}, {"table_review": "wrong"},
+                          {"prediction_cutoff": "", "prompt": "Какие клиенты уйдут?"}]:
+            with self.subTest(overrides=overrides):
+                self.assertEqual(self.post("/vibedash/jobs", **overrides).status_code, 422)
+        self.tables["orders"].loc[1, "amount"] += 100
+        changed = self.post("/vibedash/jobs")
+        self.assertEqual(changed.status_code, 422)
+        self.assertIn("changed", changed.get_json()["error"])
+        submit.assert_not_called()
+        with patch("vibedash.routes._build_dashboard_session") as build:
+            self.assertEqual(self.post("/vibedash/preview", prediction_cutoff="").status_code, 302)
+            build.assert_not_called()
+
+    @patch("vibedash.routes.analysis_job_dispatcher.submit", return_value=True)
+    def test_worker_rechecks_the_stored_csv(self, _submit):
+        from vibedash import routes
+        from vibedash.analysis_jobs import AnalysisJobStore
+
+        queued = self.post("/vibedash/jobs")
+        self.assertEqual(queued.status_code, 202, queued.get_json())
+        job = AnalysisJobStore(self.store).get(queued.get_json()["job_id"])
+        path = Path(self.store).parent / job["payload"]["stored_filename"]
+        path.write_bytes(path.read_bytes() + b"\n")
+        with self.client.application.app_context(), self.assertRaisesRegex(routes.SemanticContractError, "snapshot"):
+            routes._process_analysis_job(job)
+
+    def test_review_follows_the_queued_job_to_the_manifest(self):
+        queued = self.post("/vibedash/jobs")
+        self.assertEqual(queued.status_code, 202, queued.get_json())
+        for _ in range(400):
+            status = self.client.get(queued.get_json()["status_url"]).get_json()
+            if status["status"] in {"completed", "failed"}:
+                break
+            time.sleep(0.05)
+        self.assertEqual(status["status"], "completed", status)
+        snapshot = self.client.get(status["manifest_url"]).get_json()["prediction_snapshot"]
+        self.assertEqual(snapshot, {"before": "2025-02-01", "timezone": "UTC", "excluded_rows": 1,
+                                    "review_sha256": self.form["table_review"]})
+        page = self.client.get(status["result_url"])
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("2025-02-01 at 00:00 UTC", page.get_data(as_text=True))
+
 
 class QualityGateTests(unittest.TestCase):
     """The planted multi-file questions (vibedash/multi_table_cases.py) through the whole app."""
@@ -193,6 +327,7 @@ class QualityGateTests(unittest.TestCase):
             warnings.simplefilter("ignore")
             results = run(echo=False)
         outcomes = {item["case"]: item["outcome"] for item in results}
+        self.assertEqual(outcomes["shop_churn_no_signal"], "correct", outcomes)
         self.assertEqual([name for name, outcome in outcomes.items() if outcome == "wrong"], [])
         self.assertGreaterEqual(sum(outcome == "correct" for outcome in outcomes.values()), 7, outcomes)
 

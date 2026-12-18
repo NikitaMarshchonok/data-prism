@@ -27,6 +27,7 @@ import pandas as pd
 
 from src.analysis_context import column_aliases, prompt_contains_alias
 from src.column_semantics import column_terms, is_identifier_name, is_temporal_name
+from src.forecasting import validate_forecast_date
 
 CONTRACT = "table-assembly-v1"
 MAX_TABLES = 5
@@ -366,10 +367,12 @@ def _measure_columns(frame: pd.DataFrame, skip: set) -> List[str]:
     return measures[:MAX_SUMMARIZED_MEASURES]
 
 
-def _date_column(frame: pd.DataFrame, skip: set) -> Optional[str]:
+def _date_column(frame: pd.DataFrame, skip: set, *, typed_only: bool = False) -> Optional[str]:
     for column in frame.columns:
         if str(column) not in skip and pd.api.types.is_datetime64_any_dtype(frame[column]):
             return str(column)
+    if typed_only:
+        return None
     for column in frame.columns:
         if str(column) in skip or not is_temporal_name(column) or pd.api.types.is_numeric_dtype(frame[column]):
             continue
@@ -387,11 +390,60 @@ def _free_name(name: str, taken: set) -> str:
     return candidate
 
 
+def _history_before(tables: Mapping[str, pd.DataFrame], base: Optional[str], cutoff: str):
+    """Restrict joined histories before inferring keys, multiplicity or measures."""
+    try:
+        boundary = pd.Timestamp(validate_forecast_date(cutoff), tz="UTC")
+    except ValueError as error:
+        raise TableRelationError("invalid_cutoff", "Use a valid ISO decision date.") from error
+    if base not in tables:
+        raise TableRelationError("cutoff_base", "Choose the prediction table first.")
+
+    selected = {}
+    history = []
+    for name, frame in tables.items():
+        keep = pd.Series(True, index=frame.index)
+        dates = {}
+        for column, values in frame.items():
+            # Accept precise calendar dates only. Numbers such as Unix timestamps
+            # must not silently turn into nanoseconds since 1970.
+            named = (column_terms(column) & {"date", "datetime", "timestamp", "time", "дата", "время"}
+                     or str(column).lower().endswith("_at"))
+            timestamp = pd.api.types.is_datetime64_any_dtype(values)
+            if not timestamp:
+                if pd.api.types.is_numeric_dtype(values) and not named:
+                    continue
+                text = values.astype("string").str.strip()
+                iso = text.str.match(r"^\d{4}-\d\d-\d\d(?:$|[ T])", na=False)
+                if not named and not text.str.match(
+                    r"^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?:$|[ T])", na=False
+                ).any():
+                    continue
+                values = text.where(iso)
+            parsed = pd.to_datetime(values, format="ISO8601", errors="coerce", utc=True)
+            if parsed.isna().any():
+                raise TableRelationError("invalid_history_date", "Incomplete or invalid date column.",
+                                         table=name, column=str(column))
+            dates[str(column)] = parsed
+            keep &= parsed.lt(boundary)
+
+        if name == base and not keep.all():
+            raise TableRelationError("late_base", "The prediction table contains later dates.", table=name)
+        current = frame.loc[keep].copy()
+        for column, parsed in dates.items():
+            current[column] = parsed.loc[keep]
+        selected[name] = current
+        history.append({"table": name, "columns": list(dates), "used": len(current),
+                        "excluded": len(frame) - len(current)})
+    return selected, {"before": cutoff, "timezone": "UTC", "tables": history}
+
+
 def assemble(
     tables: Mapping[str, pd.DataFrame],
     *,
     grain: Optional[str] = None,
     question: str = "",
+    cutoff: Optional[str] = None,
 ) -> Assembly:
     """Combine related tables into one table at the chosen grain, with a full account of how."""
     tables = {str(name): frame for name, frame in tables.items()}
@@ -399,8 +451,13 @@ def assemble(
         raise TableRelationError("too_few", "Combining needs at least two tables.")
     if len(tables) > MAX_TABLES:
         raise TableRelationError("too_many", f"Upload at most {MAX_TABLES} related files at once.", limit=MAX_TABLES)
+    snapshot = None
+    if cutoff is not None:
+        tables, snapshot = _history_before(tables, grain, cutoff)
     relations = find_relations(tables)
     if not relations:
+        if snapshot:
+            raise TableRelationError("no_history", "No related history before the decision date.")
         raise TableRelationError(
             "no_key",
             "The files share no key column. Give the linking column the same name in both files "
@@ -503,20 +560,21 @@ def assemble(
             mean_name = _free_name(mean if mean not in taken else f"average {relation.child} {measure}", taken)
             frame[mean_name] = base_keys.map(totals.mean()).to_numpy()
             columns.append({"name": mean_name, "meaning": f"average of “{measure}”"})
-        date = _date_column(child, skip)
+        date = _date_column(child, skip, typed_only=bool(snapshot))
         if date is not None:
             dates = pd.to_datetime(child[date], errors="coerce")
-            reference = dates.max()
+            reference = pd.Timestamp(cutoff, tz="UTC") if snapshot else dates.max()
             last = dates.groupby(child_keys.to_numpy(), dropna=True).max()
             recency_name = _free_name(f"days since last {_singular(relation.child)}", taken)
             frame[recency_name] = base_keys.map((reference - last).dt.days).to_numpy()
             columns.append({"name": recency_name, "meaning": f"days from the last “{date}” to {reference.date()}"})
-            warnings.append({
-                "code": "leak", "table": relation.child, "date": str(reference.date()),
-                "text": f"The summaries of “{relation.child}” use all its rows up to {reference.date()}. If the "
-                        "outcome you predict happened earlier, rows after it leak the answer: keep only rows "
-                        "before the decision date.",
-            })
+            if not snapshot:
+                warnings.append({
+                    "code": "leak", "table": relation.child, "date": str(reference.date()),
+                    "text": f"The summaries of “{relation.child}” use all its rows up to {reference.date()}. If the "
+                            "outcome you predict happened earlier, rows after it leak the answer: keep only rows "
+                            "before the decision date.",
+                })
         orphans = int((~child_keys.dropna().isin(set(base_keys.dropna()))).sum())
         summaries.append({
             "table": relation.child,
@@ -532,6 +590,8 @@ def assemble(
         used.add(relation.child)
 
     unconnected = [name for name in tables if name not in used]
+    if snapshot and len(used) == 1:
+        raise TableRelationError("no_history", "No related history before the decision date.")
     if unconnected:
         warnings.append({
             "code": "unconnected", "tables": unconnected,
@@ -549,4 +609,6 @@ def assemble(
         "unconnected": unconnected,
         "warnings": warnings,
     }
+    if snapshot:
+        report["snapshot"] = snapshot
     return Assembly(frame=frame.reset_index(drop=True), report=report)

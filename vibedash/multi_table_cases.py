@@ -28,8 +28,8 @@ class MultiCase:
     task: Optional[str] = None
     verdict: Optional[str] = None           # must be among the answers
     subject: Tuple[str, ...] = ()           # ... in an answer about these columns
-    forbidden_verdict: Optional[str] = None  # must not be the first answer's verdict
     seed: int = 28
+    cutoff: Optional[str] = None
 
 
 def _shop(rng: np.random.Generator, *, effect: bool = True) -> Files:
@@ -53,6 +53,12 @@ def _shop(rng: np.random.Generator, *, effect: bool = True) -> Files:
         "amount": (rng.gamma(2, 30, len(rows)) * np.where(region == 3, 1.6, 1.0)).round(2),
         "order_date": (pd.Timestamp("2024-01-01") + pd.to_timedelta(rng.integers(0, 365, len(rows)), "D")).strftime("%Y-%m-%d"),
     })
+    if not effect:
+        # Only customers who stayed placed these later orders. Including them
+        # would let the model infer a random outcome from the future.
+        later = orders[orders.customer_id.isin(customers.loc[customers.churned == "No", "customer_id"])]
+        later = later.assign(order_date="2025-02-01", order_id=later.order_id + len(orders))
+        orders = pd.concat([orders, later], ignore_index=True)
     regions = pd.DataFrame({"region_id": [1, 2, 3], "region": ["North", "South", "West"]})
     return {"customers": customers, "orders": orders, "regions": regions}
 
@@ -140,7 +146,7 @@ def _unrelated(rng: np.random.Generator) -> Files:
 CASES: List[MultiCase] = [
     MultiCase("shop_churn", _shop, "Which customers will churn?", "customers",
               ("orders.customer_id = customers.customer_id", "customers.region_id = regions.region_id"),
-              task="predict", verdict="better", subject=("churned",)),
+              task="predict", verdict="better", subject=("churned",), cutoff="2025-01-01"),
     MultiCase("shop_amount_region", _shop, "Does amount differ by region?", "orders",
               ("orders.customer_id = customers.customer_id", "customers.region_id = regions.region_id"),
               task="associations", verdict="association", subject=("amount", "region")),
@@ -158,7 +164,8 @@ CASES: List[MultiCase] = [
               task="associations", verdict="association", subject=("points", "payroll_musd")),
     MultiCase("unrelated_files", _unrelated, "Does salary depend on temperature?", None),
     MultiCase("shop_churn_no_signal", lambda rng: _shop(rng, effect=False), "Which customers will churn?", "customers",
-              ("orders.customer_id = customers.customer_id",), task="predict", forbidden_verdict="better"),
+              ("orders.customer_id = customers.customer_id",), task="predict", verdict="no_reliable_difference",
+              subject=("churned",), cutoff="2025-01-01"),
 ]
 
 
@@ -173,8 +180,6 @@ def score(case: MultiCase, result: Dict) -> str:
     if case.task and result.get("task") != case.task:
         return "honest_miss" if result.get("route_status") != "routed" else "wrong"
     verdicts = result.get("answer_verdicts") or []
-    if case.forbidden_verdict:
-        return "wrong" if verdicts[:1] == [case.forbidden_verdict] else "correct"
     subjects = [set(item) for item in result.get("answer_subjects") or []]
     for verdict, about in zip(verdicts, subjects):
         if verdict == case.verdict and set(case.subject) <= about:

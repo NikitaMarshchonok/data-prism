@@ -50,7 +50,8 @@ try:
     )
     from src.row_selection import select_rows
     from src.table_relations import TableRelationError
-    from .multi_table import combine_uploads, relation_error_message
+    from .multi_table import combine_uploads, relation_error_message, snapshot_review
+    from .task_router import route_task
     from .source_receipts import verified_sources
     from .question_gate import check_upload as check_question_upload, describe as describe_question_check
     from .i18n import language as page_language
@@ -673,10 +674,22 @@ if vibedash_bp:
         return list(zip(names, uploads)), None
 
 
-    def _combined_upload(uploads, *, question='', grain=None):
+    def _combined_upload(uploads, *, question='', grain=None, submitting=False):
         """Join related files into one CSV, each read (and its personal data replaced) first."""
-        return combine_uploads([(name, item.stream) for name, item in uploads], read=_read_vibedash_table,
-                               question=question, grain=grain or None)
+        cutoff = request.form.get('prediction_cutoff') or None
+        if submitting and not cutoff and route_task({}, question).get('task') == 'predict':
+            raise TableRelationError("cutoff_required", "Missing decision date.")
+        combined, report = combine_uploads(
+            [(name, item.stream) for name, item in uploads], read=_read_vibedash_table,
+            question=question, grain=grain or None, cutoff=cutoff,
+        )
+        if submitting and cutoff:
+            if request.form.get('snapshot_confirmed') != 'yes':
+                raise TableRelationError("cutoff_required", "Unconfirmed snapshot.")
+            if request.form.get('table_review') != report['review']:
+                raise TableRelationError("stale_review", "The reviewed snapshot changed.")
+            report['snapshot_confirmed'] = True
+        return combined, report
 
 
     def _comparison_label(value, field):
@@ -943,7 +956,15 @@ if vibedash_bp:
         if not isinstance(filename, str) or not filename:
             raise ValueError('The dataset name is invalid.')
 
-        table = _read_vibedash_table(upload_path)
+        assembly = payload.get('table_assembly')
+        if assembly and assembly.get('snapshot'):
+            reviewed_data = upload_path.read_bytes()
+            if (assembly.get('snapshot_confirmed') is not True
+                    or assembly.get('review') != snapshot_review(reviewed_data, assembly)):
+                raise SemanticContractError('The reviewed prediction snapshot changed.')
+            table = _read_vibedash_table(reviewed_data)
+        else:
+            table = _read_vibedash_table(upload_path)
         source_df = table.frame
         if source_df.empty:
             raise ValueError('The dataset does not contain any rows.')
@@ -996,6 +1017,7 @@ if vibedash_bp:
             df,
             viz_spec,
             prompt=prompt,
+            table_assembly=assembly,
             semantic_contract=semantic_contract,
             semantic_contract_prevalidated=True,
         )
@@ -1054,6 +1076,13 @@ if vibedash_bp:
         )
         if dashboard_data.get('forecast'):
             audit_manifest['forecast'] = forecast_audit_view(dashboard_data['forecast'])
+        if assembly and assembly.get('snapshot'):
+            snapshot = assembly['snapshot']
+            audit_manifest['prediction_snapshot'] = {
+                'before': snapshot['before'], 'timezone': snapshot['timezone'],
+                'excluded_rows': sum(item['excluded'] for item in snapshot['tables']),
+                'review_sha256': assembly['review'],
+            }
         if task_brief is not None:
             audit_manifest['task_brief'] = task_brief_audit_view(task_brief)
         privacy_view = _privacy_audit_view(table.report.get('privacy'))
@@ -2461,9 +2490,10 @@ if vibedash_bp:
             return None, (jsonify({'error': UNREADABLE_UPLOAD_MESSAGE}), 422)
         return table, None
 
-    def _question_check_view(frame, question):
+    def _question_check_view(table, question):
         """Whether the question fits the table, in the page language (``src.question_check``)."""
-        return describe_question_check(check_question_upload(frame, question), page_language())
+        check = check_question_upload(table.frame, question, table_assembly=table.report.get('assembly'))
+        return describe_question_check(check, page_language())
 
     @vibedash_bp.post('/question-check')
     def question_check():
@@ -2471,7 +2501,7 @@ if vibedash_bp:
         table, failure = _uploaded_table()
         if failure is not None:
             return failure
-        return jsonify({'question_check': _question_check_view(table.frame, request.form.get('prompt', ''))})
+        return jsonify({'question_check': _question_check_view(table, request.form.get('prompt', ''))})
 
     @vibedash_bp.post('/readiness')
     def dataset_readiness():
@@ -2519,7 +2549,7 @@ if vibedash_bp:
             'input': table.report,
         }
         if report['analysis_allowed'] and request.form.get('prompt', '').strip():
-            payload['question_check'] = _question_check_view(dataframe, request.form.get('prompt', ''))
+            payload['question_check'] = _question_check_view(table, request.form.get('prompt', ''))
         return jsonify(payload)
 
 
@@ -2598,7 +2628,7 @@ if vibedash_bp:
                 if len(uploads) > 1:
                     try:
                         combined, table_assembly = _combined_upload(uploads, question=prompt,
-                                                                    grain=request.form.get('table_grain'))
+                                                                    grain=request.form.get('table_grain'), submitting=True)
                     except TableRelationError as error:
                         flash(relation_error_message(error), 'error')
                         return redirect(url_for('vibedash.index'))
@@ -2771,7 +2801,7 @@ if vibedash_bp:
             try:
                 if len(uploads) > 1:
                     combined, table_assembly = _combined_upload(uploads, question=prompt,
-                                                                grain=request.form.get('table_grain'))
+                                                                grain=request.form.get('table_grain'), submitting=True)
                     upload_path.write_bytes(combined)
                 else:
                     uploads[0][1].save(upload_path)
