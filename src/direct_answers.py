@@ -7,16 +7,16 @@ import re
 
 import pandas as pd
 
-from src.column_semantics import column_terms
+from src.column_semantics import column_terms, is_count_name, is_rate_name
 
 
 _RANK = re.compile(
     r"(?:which|what) (?P<group>[\w -]+?) (?:has|had|have|generate[sd]?|brings?(?: in)?|brought(?: in)?|"
     r"earns?|makes?|scores?|ships?|shipped|sells?|sold) "
-    r"(?:the )?(?P<order>highest|largest|most|lowest|smallest|least|more|fewer|less) (?P<value>.+)", re.I)
+    r"(?:the )?(?P<order>highest|largest|most|lowest|smallest|least|more|fewer|fewest|less) (?P<value>.+)", re.I)
 _RANK_RU = re.compile(
     r"(?:какой|какое|какая|у какого|у какой|в каком|на каком) (?P<group>[\w -]+?) "
-    r"(?:(?:приносит|прин[её]с\w*|да[её]т|показал\w*|отгружа\w*|прода[её]т) )?"
+    r"(?:(?:приносит|прин[её]с\w*|да[её]т|показал\w*|отгруз\w*|отгружа\w*|отправ\w*|прода[её]т) )?"
     r"(?P<order>больше|меньше|выше|ниже|(?:самая )?(?:высокая|низкая|большая|маленькая)|"
     r"максимальн\w+|минимальн\w+|наибольш\w+|наименьш\w+)"
     r"(?: всего)? (?P<value>.+)", re.I)
@@ -28,7 +28,7 @@ _OPERATIONS = {
     "max": r"max(?:imum)?|highest|максимум|максимальн(?:ая|ый|ое|ую)",
     "min": r"min(?:imum)?|lowest|минимум|минимальн(?:ая|ый|ое|ую)",
 }
-_LOW = re.compile(r"lowest|smallest|least|bottom|less|fewer|меньше|ниже|(?:самая )?(?:низкая|маленькая)|"
+_LOW = re.compile(r"lowest|smallest|least|bottom|less|fewer|fewest|меньше|ниже|(?:самая )?(?:низкая|маленькая)|"
                   r"минимальн\w+|наименьш\w+", re.I)
 _PREFIX = re.compile(r"^(?:(?:what is|what's|what was|show(?: me)?|calculate|give me|какова?|какая|какой|"
                      r"покажи|посчитай|рассчитай) )?(?:the )?", re.I)
@@ -64,15 +64,27 @@ def parse_calculation(question: str) -> dict | None:
     return {"measure": text, "group": group, "operation": operation, "ascending": ascending, "limit": limit}
 
 
-def default_operation(column: str) -> str:
-    """Totals for additive business metrics, per-row averages for prices, scores and rates."""
+def default_operation(column: str, unit: str | None = None) -> str | None:
+    """A default is allowed only when the measure supports that interpretation."""
     terms = column_terms(column)
-    if terms & {"rate", "ratio", "share", "pct", "percent", "per", "average", "avg", "price", "доля", "цена"}:
+    # A pooled rate needs denominators. Stocks and unique populations may overlap.
+    if unit in {"ratio", "percent"} or is_rate_name(column) or terms & {
+        "per", "average", "avg", "mean", "median", "balance", "inventory", "stock", "active",
+        "unique", "distinct", "cumulative", "growth", "margin", "остаток", "доля", "рост",
+        "snapshot", "remaining", "outstanding", "running", "ytd", "mtd",
+    }:
+        return None
+    if terms & {"price", "score", "rating", "temperature", "age", "speed", "duration",
+                "hours", "minutes", "seconds", "цена", "оценка", "возраст", "температура"}:
         return "mean"
-    if terms & {"revenue", "sales", "profit", "orders", "spend", "quantity", "amount", "units", "goals",
-                "выручка", "продажи", "прибыль", "заказы", "расходы", "сумма"}:
+    if terms == {"basket", "value"}:
+        return "mean"
+    if is_count_name(column) or terms & {
+        "revenue", "sales", "profit", "spend", "quantity", "amount", "income", "expense", "expenses", "produced",
+        "выручка", "продажи", "прибыль", "расходы", "сумма", "доход",
+    }:
         return "sum"
-    return "mean"
+    return None
 
 
 def calculate(frame: pd.DataFrame, plan: dict) -> dict | None:

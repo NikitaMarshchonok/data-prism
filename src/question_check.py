@@ -30,12 +30,14 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 
 import pandas as pd
 
+from src.column_semantics import is_count_name, is_rate_name
 from src.direct_answers import default_operation
 
 CONTRACT = "question-check-v1"
 ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_tasks", "unclear_task",
-             "missing_change_date", "missing_target", "missing_measure", "group_column", "calculation_scope")
-STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure")
+             "missing_change_date", "missing_target", "missing_measure", "group_column", "calculation_scope",
+             "ambiguous_operation", "rate_operation")
+STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate")
 MAX_OPTIONS = 6
 
 _RU = re.compile(r"[а-яё]", re.IGNORECASE)
@@ -75,7 +77,8 @@ _RU_WORDS: Dict[str, Tuple[str, ...]] = {
     "реклам": ("ad", "ads", "advertising", "marketing"), "бюджет": ("budget", "spend"),
     "удовлетвор": ("satisfaction",), "возврат": ("returns", "refunds"), "количеств": ("quantity", "count"),
     "вес": ("weight",), "расстояни": ("distance",), "топлив": ("fuel",), "водител": ("driver",),
-    "склад": ("warehouse",), "магазин": ("store", "shop"), "регион": ("region",), "канал": ("channel",),
+    "склад": ("warehouse", "depot"), "магазин": ("store", "shop"), "регион": ("region",), "канал": ("channel",),
+    "посыл": ("parcels", "packages"), "дефект": ("defects",), "линии": ("line",), "линия": ("line",),
     "товар": ("product", "item"), "открыт": ("opens", "opened"), "покупк": ("purchases", "purchased"),
     "гол": ("goals",), "очк": ("points",), "температур": ("temperature",), "время": ("time", "duration"),
     "госпитализ": ("admissions",), "поступлен": ("admissions",), "смен": ("shift",), "возраст": ("age",),
@@ -444,10 +447,12 @@ def _calculation_columns(phrase: str, columns: List[str]) -> List[str]:
     # A broad field synonym can describe a different quantity. "Sales units" cannot
     # answer a question about revenue, nor can "profit margin" stand in for profit.
     qualifiers = {"per", "rate", "ratio", "pct", "percent", "share", "growth", "margin",
-                  "доля", "рост", "процент", "маржа"}
+                  "доля", "рост", "процент", "маржа", "percentage", "avg", "average", "mean", "median"}
     requested = set(words)
     if "revenue" in requested or any(word.startswith("выручк") for word in words):
         qualifiers.add("units")
+    if is_count_name(phrase):
+        qualifiers.update({"price", "cost", "value", "amount", "revenue", "flag", "status"})
     candidates = []
     for column in columns:
         tokens = _tokens(column)
@@ -459,8 +464,20 @@ def _calculation_columns(phrase: str, columns: List[str]) -> List[str]:
     return candidates
 
 
+def _operation_question(question: str, request: Mapping[str, Any], measure: str,
+                        rate: bool, russian: bool) -> Dict[str, Any]:
+    """Insert an explicit operation without dropping the ranking, direction or group."""
+    choices = ["среднее", "медиана"] if russian else ["average", "median"]
+    if not rate:
+        choices.insert(0, "сумма" if russian else "total")
+    phrase = request["measure"]
+    before, _, after = question.rpartition(phrase) if request["limit"] else question.partition(phrase)
+    options = [{"label": label, "question": f"{before}{label} {measure}{after}"} for label in choices]
+    return _item("rate_operation" if rate else "ambiguous_operation", {"column": measure}, options)
+
+
 def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mapping[str, str],
-                         result: Dict[str, Any]) -> List[Dict[str, Any]]:
+                         result: Dict[str, Any], units: Mapping[str, str]) -> List[Dict[str, Any]]:
     plan = dict(request)
     question = " ".join(question.split())
     if plan["limit"] is not None and not 1 <= plan["limit"] <= 10:
@@ -487,7 +504,15 @@ def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mappi
         if key == "group":
             code = "group_column"
         return [_item(code, {"phrase": phrase, "columns": matches}, options)]
-    plan["operation"] = plan["operation"] or default_operation(plan["measure"])
+    measure = plan["measure"]
+    unit = units.get(measure)
+    rate = unit in {"ratio", "percent"} or is_rate_name(measure)
+    if rate and plan["operation"] == "sum":
+        return [_item("sum_rate")]
+    plan["operation_source"] = "explicit" if plan["operation"] else "inferred"
+    plan["operation"] = plan["operation"] or default_operation(measure, unit)
+    if plan["operation"] is None:
+        return [_operation_question(question, request, measure, rate, result["language"] == "ru")]
     result["calculation"] = plan
     return []
 
@@ -503,7 +528,7 @@ def check_question(question: str, frame: pd.DataFrame, profile: Mapping[str, Any
     roles = {str(column): str(role) for column, role in (profile.get("roles") or {}).items()}
     items = _period_items(question, profile)
     if (route or {}).get("calculation"):
-        items = items or _resolve_calculation(question, route["calculation"], roles, result)
+        items = items or _resolve_calculation(question, route["calculation"], roles, result, profile.get("units") or {})
         return _checked(result, items)
     values = _category_values(frame, roles)
     measure_items = _measure_items(question, frame, roles, values)

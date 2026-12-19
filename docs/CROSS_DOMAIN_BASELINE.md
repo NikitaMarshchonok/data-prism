@@ -61,6 +61,45 @@ was unchanged. This is a wrong numerical answer. These five replays overlap the 
 40 and are excluded from the automatic score. Recheck with unequal group sizes when
 changing aggregation defaults.
 
+## Follow-up · metric meaning and aggregation
+
+The same v1 inputs and references now give **16/32** numerical answers and **8/8**
+controls. The four new answers are the overall parcel count, totals by depot,
+the leading depot and the overall defect count. Both automatic and reviewed
+roles now give Port with **602 parcels**. The separate reviewed-count run solves
+four of five cases. The remaining question needs a shift and month filter.
+
+| Domain | First run | After aggregation changes |
+|---|---:|---:|
+| Support | 4/8 | 4/8 |
+| Logistics | 1/8 | 4/8 |
+| Manufacturing | 3/8 | 4/8 |
+| Subscriptions | 4/8 | 4/8 |
+
+All sixteen single aggregates, group summaries and rankings now pass. The
+remaining sixteen tasks cover filters (6), threshold counts (3), shares (3),
+distinct values (2) and percentiles (2). This is progress on known cases.
+Keep new wording and new tables separate for an independent assessment.
+
+### Choosing an operation
+
+Recognized event counts such as shipments, defects and tickets can have a
+small number of possible values. Their names help distinguish them from codes.
+An integer count can be summed across disjoint events. A name alone cannot
+establish that observations are disjoint. Review row meaning and column roles.
+Identifiers, codes and text values still do not become counts by name alone.
+
+Direct questions give an explicit total, average, median, minimum or maximum
+priority over the default. Rankings preserve the distinction between the direction
+of the comparison and the operation within each group. In the unequal-size test,
+Port ships 4, 5, 5 and 6 parcels and East ships 8 and 10. Port wins by total
+(20 vs 18), East by average (9 vs 5). The operation source is recorded in the
+calculation plan. Automatic grouped charts reuse the aggregation rules.
+
+An unclear operation prompts a choice. Rates require a denominator to pool.
+The service blocks sums of rates and offers an explicit row average or median
+for an ambiguous rate comparison. Neither estimates a pooled rate in general.
+
 ## Reproduce
 
 Run from the repository root with the project dependencies installed.
@@ -72,8 +111,8 @@ python -m unittest discover -s tests -p 'test_cross_domain.py' -v
 ```
 
 Both commands write all references, proposed roles, routes, first visible headlines and
-outcomes. The diagnostic command currently exits 1 because it detects the average/total
-error. The default CLI exits 1 for a wrong assertion or execution error. Add `--strict`
+outcomes. The diagnostic command now exits 0 with one withheld calculation.
+The default CLI exits 1 for a wrong assertion or execution error. Add `--strict`
 to fail on unanswered cases and different gate reasons too. The regression test also
 protects the original solved cases individually. A new success cannot cancel a lost one.
 Keep new cases or changed references in a new version and retain the v1 comparisons.

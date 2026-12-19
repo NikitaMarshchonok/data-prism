@@ -17,7 +17,10 @@ from src.analysis_context import (
     prompt_excluded_columns as _prompt_excluded_columns,
 )
 
+from src.direct_answers import default_operation, parse_calculation
 from src.column_semantics import (
+    is_count_name,
+    is_rate_name,
     column_role as _shared_column_role,
     column_terms as _shared_column_terms,
     is_identifier_name as _shared_is_identifier_name,
@@ -41,21 +44,7 @@ _CURRENCY_TERMS = {
     "sales",
     "spend",
 }
-_PERCENT_TERMS = {"percentage", "percent", "pct", "rate", "ratio", "share"}
-_ADDITIVE_TERMS = {
-    "amount",
-    "cnt",
-    "count",
-    "expense",
-    "income",
-    "quantity",
-    "revenue",
-    "sales",
-    "spend",
-    "total",
-    "units",
-    "volume",
-}
+_AGGREGATION_LABELS = {"sum": "Total", "mean": "Average", "median": "Median", "min": "Minimum", "max": "Maximum"}
 _ABBREVIATIONS = {"api": "API", "arpu": "ARPU", "id": "ID", "kpi": "KPI", "mrr": "MRR", "nps": "NPS", "roi": "ROI"}
 _COLUMN_LABEL_OVERRIDES = {
     "atemp": "Apparent Temperature",
@@ -315,10 +304,10 @@ def _metric_format_for_column(
     if unit in {"number", "count"}:
         return "number"
     terms = _column_terms(column)
-    if terms & _CURRENCY_TERMS:
-        return "currency"
-    if terms & _PERCENT_TERMS:
+    if is_rate_name(column):
         return "percent"
+    if terms & _CURRENCY_TERMS and not is_count_name(column):
+        return "currency"
     return "number"
 
 
@@ -521,6 +510,17 @@ def _parse_heuristics(
             categorical_cols.append(col)
 
     mentioned_measures = [col for col in mentioned_columns if col in numeric_cols]
+    request = parse_calculation(prompt)
+
+    def aggregation_for(column):
+        unit = profiles.get(column, {}).get("unit")
+        if (request and request["operation"] and mentioned_measures == [column]
+                and request["measure"].lower() in _column_aliases(column)):
+            if request["operation"] == "sum" and _metric_format_for_column(column, profiles) == "percent":
+                return None
+            return request["operation"]
+        return default_operation(column, unit)
+
     mentioned_categories = [
         col for col in mentioned_columns if col in categorical_cols
     ]
@@ -537,18 +537,28 @@ def _parse_heuristics(
     # Базовые метрики: небольшой набор без дубликатов и с явными единицами.
     if numeric_cols:
         metric_columns = mentioned_measures or numeric_cols
+        if request and request["operation"] and len(mentioned_measures) == 1:
+            column = mentioned_measures[0]
+            operation = aggregation_for(column)
+            if operation == request["operation"]:
+                metrics.append(Metric(
+                    title=f"{_AGGREGATION_LABELS[operation]} {_humanize_column(column)}",
+                    expr=f"{operation}({_column_reference(column)})",
+                    fmt=_metric_format_for_column(column, profiles),
+                ))
         revenue_cols = [
             col for col in metric_columns
-            if _column_terms(col) & _CURRENCY_TERMS
+            if _metric_format_for_column(col, profiles) == "currency"
         ]
         if revenue_cols:
             revenue = revenue_cols[0]
             revenue_label = _humanize_column(revenue)
-            metrics.append(Metric(
-                title=f"Total {revenue_label}",
-                expr=f"sum({_column_reference(revenue)})",
-                fmt="currency",
-            ))
+            if aggregation_for(revenue) == "sum":
+                metrics.append(Metric(
+                    title=f"Total {revenue_label}",
+                    expr=f"sum({_column_reference(revenue)})",
+                    fmt="currency",
+                ))
             metrics.append(Metric(
                 title=f"Average {revenue_label}",
                 expr=f"mean({_column_reference(revenue)})",
@@ -557,8 +567,7 @@ def _parse_heuristics(
         
         additive_cols = [
             col for col in mentioned_measures
-            if _column_terms(col) & _ADDITIVE_TERMS
-            and col not in revenue_cols
+            if aggregation_for(col) == "sum" and col not in revenue_cols
         ]
         for column in additive_cols[:2]:
             metrics.append(Metric(
@@ -654,18 +663,18 @@ def _parse_heuristics(
             value_column = (
                 mentioned_measures[0] if mentioned_measures else revenue_cols[0]
             )
-            aggregation = (
-                "sum"
-                if _column_terms(value_column) & _ADDITIVE_TERMS
-                else "mean"
-            )
+            aggregation = aggregation_for(value_column)
+            if not aggregation:
+                if request:
+                    continue
+                aggregation = "mean"
             charts.append(Chart(
                 type="bar",
                 y=value_column,
                 agg=aggregation,
                 group=category,
                 title=(
-                    f"{'Total' if aggregation == 'sum' else 'Average'} "
+                    f"{_AGGREGATION_LABELS[aggregation]} "
                     f"{_humanize_column(value_column)} by {_humanize_column(category)}"
                 ),
             ))
@@ -721,7 +730,7 @@ def _is_numeric_column(col_name: str) -> bool:
         return False
     
     numeric_keywords = ["count", "number", "amount", "price", "cost", "revenue", "sales", "age", "year", "month", "day", "value", "score", "rate", "percent", "ratio", "total", "sum", "avg", "mean", "max", "min"]
-    return any(keyword in col_name.lower() for keyword in numeric_keywords) or col_name.isdigit()
+    return is_count_name(col_name) or any(keyword in col_name.lower() for keyword in numeric_keywords) or col_name.isdigit()
 
 
 def _improve_with_ollama(prompt: str, spec: VizSpec, df_columns: List[str]) -> Optional[VizSpec]:

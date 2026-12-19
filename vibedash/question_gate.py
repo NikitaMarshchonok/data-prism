@@ -21,6 +21,12 @@ from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "ambiguous_operation": ("How should we compare “{column}” across groups? Choose a total, average or median.",
+                            "Как сравнить «{column}» по группам? Выберите сумму, среднее или медиану."),
+    "rate_operation": ("An overall rate needs the underlying counts. For “{column}”, you can also compare "
+                       "the average or median of the individual rows.",
+                       "Для общей доли нужны исходные количества. По «{column}» можно также сравнить "
+                       "среднее или медиану отдельных строк."),
     "scenario_scope": ("Specify a change such as “What if traffic increases by 15%?” or “What if conversion reaches 10%?” Use the segment selector in the results.",
                        "Укажите изменение, например «Что если трафик вырастет на 15%?» или «Что если конверсия вырастет до 10%?» Сегмент можно выбрать в отчёте."),
     "scenario_missing": ("This scenario needs positive revenue and complete counts. Use Orders for average order value, Visits and Orders for conversion, and UnitsSold for revenue per unit.",
@@ -199,6 +205,8 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
         comparison = revenue_change(frame, question, profile, domain, profiles)
         if comparison is not None:
             return comparison
+    if route.get("calculation") and profiles:
+        profile = dict(profile, units={str(k): v.get("unit") for k, v in profiles.items()})
     check = safe_check_question(question, frame, profile, route)
     if table_assembly is not None and route.get("task") == "predict" and not table_assembly.get("snapshot"):
         return dict(check, status="ask", codes=["cutoff_required"],

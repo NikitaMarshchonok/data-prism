@@ -68,8 +68,10 @@ clarification and substantive definition checks remain follow-up work.
 The [cross-domain answer baseline](CROSS_DOMAIN_BASELINE.md) tracks 40 open
 questions across support, logistics, manufacturing and subscriptions. The first
 run returned correct figures for 12 of 32 answerable requests and handled all
-eight clarification and refusal cases. Next, verify count roles and aggregation
-before ranking, then carry filters and denominators through to the final answer.
+eight clarification and refusal cases. Count recognition and aggregation now
+bring the numerical result to 16 of 32 with all eight controls preserved.
+Next, carry category, date and threshold filters through to the final answer
+and verify the selected population before expanding to derived metrics.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks

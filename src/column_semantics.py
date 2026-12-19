@@ -22,7 +22,7 @@ _CURRENCY_TERMS = {
     "amount", "cost", "expense", "income", "margin", "price", "profit",
     "revenue", "sales", "spend",
 }
-_PERCENT_TERMS = {"percentage", "percent", "pct", "rate", "ratio", "share"}
+_PERCENT_TERMS = {"percentage", "percent", "pct", "rate", "ratio", "share", "доля", "процент"}
 _ADDITIVE_TERMS = {
     "amount", "cnt", "count", "expense", "income", "quantity", "revenue",
     "sales", "spend", "total", "units", "volume",
@@ -30,7 +30,7 @@ _ADDITIVE_TERMS = {
 _MEASURE_TERMS = _CURRENCY_TERMS | _PERCENT_TERMS | _ADDITIVE_TERMS | {
     "age", "atemp", "distance", "duration", "hum", "humidity", "score",
     "feature", "measurement", "metric", "speed", "temp", "temperature",
-    "value", "weight", "windspeed", "x", "y",
+    "value", "weight", "windspeed", "hours", "minutes", "seconds", "rating", "x", "y",
 }
 _TEMPORAL_TERMS = {
     "date", "datetime", "day", "month", "quarter", "time", "timestamp",
@@ -68,11 +68,48 @@ _COMMERCE_COUNTS = {
 }
 
 
+def _normalized_name(column: Any) -> str:
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(column))
+    return re.sub(r"[\s_-]+", "_", spaced.strip().lower())
+
+
 def commerce_count_kind(column: Any) -> Optional[str]:
     """Whole names only. For example, orders per visit is not an order count."""
-    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(column))
-    name = re.sub(r"[\s_-]+", "_", spaced.strip().lower())
+    name = _normalized_name(column)
     return next((kind for kind, names in _COMMERCE_COUNTS.items() if name in names), None)
+
+
+# Event counts can be nearly uniform, even when they take very few distinct values.
+# Keep this separate from commerce_count_kind: shipments need not be orders.
+_EVENT_COUNTS = {
+    "parcels", "packages", "shipments", "deliveries", "tickets", "requests", "calls",
+    "defects", "failures", "incidents", "errors", "repairs", "complaints", "returns",
+    "clicks", "impressions", "signups", "registrations", "admissions", "goals", "cnt", "count",
+    "посылки", "посылок", "отправления", "доставки", "заявки", "заявок", "обращения",
+    "дефекты", "дефектов", "поломки", "ошибки", "инциденты", "клики", "показы",
+}
+
+
+def is_rate_name(column: Any) -> bool:
+    return bool(column_terms(column) & _PERCENT_TERMS) or "%" in str(column)
+
+
+def is_count_name(column: Any) -> bool:
+    """Recognize event totals and explicit count names without matching a related field."""
+    name = _normalized_name(column)
+    event = name.removeprefix("total_")
+    if commerce_count_kind(column) or event in _EVENT_COUNTS:
+        return True
+    noun, _, action = event.partition("_")
+    if noun in _EVENT_COUNTS and action in {
+        "shipped", "received", "delivered", "processed", "resolved", "opened", "closed", "detected",
+    }:
+        return True
+    if not (name.endswith(("_count", "_cnt", "_qty")) or name.startswith(("number_of_", "количество_"))):
+        return False
+    return not (is_rate_name(column) or column_terms(column) & {
+        "per", "mean", "average", "avg", "median", "flag", "code", "id", "index", "rank",
+    })
 
 
 def is_temporal_name(column: Any) -> bool:
@@ -245,7 +282,7 @@ def profile_dataframe_columns(
             role = "identifier"
         elif is_numeric and is_code_name(column):
             role = "identifier" if unique_count > 50 else "category"
-        elif is_numeric and (terms & _MEASURE_TERMS or commerce_count_kind(column)):
+        elif is_numeric and (terms & _MEASURE_TERMS or is_count_name(column) or is_rate_name(column)):
             role = "measure"
         elif terms & _CATEGORY_TERMS:
             role = "category"
@@ -304,7 +341,7 @@ def _mark_category_codes(dataframe: pd.DataFrame, profiles: ColumnProfiles) -> N
     for column, profile in profiles.items():
         if profile["role"] != "measure" or not profile["is_integer_like"] or profile["unique_count"] < 3:
             continue
-        if column_terms(column) & _MEASURE_TERMS or commerce_count_kind(column):
+        if column_terms(column) & _MEASURE_TERMS or is_count_name(column) or is_rate_name(column):
             continue
         for text in texts:
             if profiles[text]["unique_count"] != profile["unique_count"]:
