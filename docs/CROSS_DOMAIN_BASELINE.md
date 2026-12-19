@@ -1,0 +1,121 @@
+# Cross-domain answer baseline v1
+
+How often does the first answer contain the right numbers for the requested rows?
+This open development set targets tabular calculations and when to ask or stop.
+It does not measure general professional competence, forecasting quality or causal inference.
+Keep the future independent exam separate.
+
+## First local run
+
+Product revision `c39ecc4`, 19 December 2026. The 40 questions, expected actions, independent
+calculations and four synthetic CSV files were fixed before the first run. Eight questions
+reuse the earlier support probe. The suite includes 37 English and three Russian questions.
+The default report language is English. The first headlines and scores agreed on local
+Python 3.11.9 and 3.12.10 with pandas 2.3.1 and NumPy 2.2.6. The pinned CI environment can differ.
+
+| Input and observation unit | Rows | Correct figures | Asked instead | Correct checks |
+|---|---:|---:|---:|---:|
+| Support, one ticket with response time in minutes | 236 | 4/8 | 4 | 2/2 |
+| Logistics, one shipment containing one or more parcels | 177 | 1/8 | 7 | 2/2 |
+| Manufacturing, one batch with defective units and downtime in minutes | 118 | 3/8 | 5 | 2/2 |
+| Subscriptions, one monthly invoice in USD per billed account | 155 | 4/8 | 4 | 2/2 |
+| **All** | **686** | **12/32** | **20** | **8/8** |
+
+The router sent 22 of 32 numerical questions to a routed descriptive task. Only 12
+produced the requested figures. All four expected clarifications and four expected
+stops matched. No wrong assertion or application error appeared in the automatic run.
+Counting the eight checks separately prevents refusals from inflating answer coverage.
+
+| Numerical skill | Solved | Example reference |
+|---|---:|---|
+| Single aggregate | 6/8 | Median response time was 31 minutes |
+| Grouped aggregate | 4/5 | The three production lines made 8,469, 8,031 and 8,175 units |
+| Ranking | 2/3 | Pro billed 3,602 USD |
+| Filters | 0/6 | The median was 19 minutes for the 56 urgent February tickets |
+| Threshold count | 0/3 | 120 tickets took more than 30 minutes |
+| Share or ratio | 0/3 | 998 defective units out of 24,675 produced, or 4.04% |
+| Distinct count | 0/2 | 155 invoices came from 60 accounts |
+| Percentile | 0/2 | The 95th percentile of delivery time was 54.2 hours |
+
+## What to fix first
+
+1. **Confirm what the metric measures and how to aggregate it.** Five misses returned
+   `unknown_measure` for columns present in the CSV. The role proposal classified
+   `Parcels` and `Defects` as categories. Both have few distinct integer values and
+   little skew. Distinguish counts from codes and ask when unsure. Check the intended
+   operation before ranking. A correct group name alone cannot validate a winner.
+2. **Bind the population to the question.** Five misses returned `calculation_scope`.
+   Keep date, category and numeric constraints in one plan. Another filtered question
+   was blocked earlier by the role issue.
+3. **Extend the operations.** Ten misses returned `unclear_task` for threshold counts,
+   distinct counts, percentiles and shares. Keep explicit denominators and boundaries.
+
+### Separate diagnostic with reviewed roles
+
+Replaying the five role misses with only the relevant column confirmed as a count
+recovered three answers (1,764 parcels overall, totals per depot and 998 defects).
+The filtered night-shift question still requested a narrower scope. For “Which Depot
+shipped the most Parcels?” the report selected Port but displayed its **average of 10.20**
+instead of its **total of 602**. Each depot happened to have 59 shipments, so the winner
+was unchanged. This is a wrong numerical answer. These five replays overlap the original
+40 and are excluded from the automatic score. Recheck with unequal group sizes when
+changing aggregation defaults.
+
+## Reproduce
+
+Run from the repository root with the project dependencies installed.
+
+```bash
+python evaluate_cross_domain.py --json cross-domain.json
+python evaluate_cross_domain.py --review-counts --json reviewed-counts.json
+python -m unittest discover -s tests -p 'test_cross_domain.py' -v
+```
+
+Both commands write all references, proposed roles, routes, first visible headlines and
+outcomes. The diagnostic command currently exits 1 because it detects the average/total
+error. The default CLI exits 1 for a wrong assertion or execution error. Add `--strict`
+to fail on unanswered cases and different gate reasons too. The regression test also
+protects the original solved cases individually. A new success cannot cancel a lost one.
+Keep new cases or changed references in a new version and retain the v1 comparisons.
+
+To export the CSV inputs for manual inspection, run the following in a local checkout.
+
+```bash
+python - <<'PY'
+from pathlib import Path
+from vibedash.cross_domain_cases import tables, csv_bytes
+folder = Path("outputs/cross-domain-v1")
+folder.mkdir(parents=True, exist_ok=True)
+for name, rows in tables().items():
+    (folder / f"{name}.csv").write_bytes(csv_bytes(rows))
+PY
+```
+
+## Scoring
+
+[Cases and references](../vibedash/cross_domain_cases.py) use ordinary Python aggregates
+on source records, inclusive linear quantiles and ratios of totals. Each numerical
+case specifies the expected number of input rows after filtering and before grouping.
+For counts this is the qualifying population. For a share it is the population used
+to build the denominator. Empty labels denote scalars. The tests pin CSV and reference
+fingerprints.
+
+[The runner](../evaluate_cross_domain.py) uploads a CSV to the local Flask readiness
+endpoint, confirms the proposed roles and requests the preview even if an earlier check
+asked for clarification. It intercepts the report save and checks the first rendered
+answer in the HTML. It exercises the Flask handlers without a live deployment or
+browser interaction.
+
+- `correct` requires the complete group or winner set, row count, raw values within
+  1e-8 absolute tolerance, percentage or currency scale where applicable, and the
+  displayed figures paired with the right labels at the current two-decimal precision.
+  Checks requiring a clarification or stop must match both the expected action and
+  the reason before and after confirmation, without an answer.
+- `miss` records a withheld calculation or an unassisted question blocked before preview.
+  `safe` records a withheld answer with a different reason or action on a control case.
+- `wrong` includes an incorrect or unverifiable answer and any answer to a control that
+  requires withholding. `error` records handler, rendering or evaluator failures.
+
+The scorer checks output and population size. It cannot prove row identity when two
+different selections yield the same size and figures. The visible-number check follows
+the current English headline format. Inspect the saved headline if that format changes.
