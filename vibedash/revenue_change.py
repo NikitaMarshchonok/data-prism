@@ -8,8 +8,8 @@ from decimal import Decimal, DecimalException
 import pandas as pd
 
 from src.change_effect import as_times
-from src.column_semantics import column_terms
-from src.question_check import CONTRACT, MAX_OPTIONS, column_words, language_of, same_stem, word_variants
+from src.column_semantics import column_terms, named_columns
+from src.question_check import CONTRACT, MAX_OPTIONS, calculation_columns, language_of, same_stem, word_variants
 from src.revenue_factors import attach_factors, count_totals, scenario_bases
 from src.revenue_scenarios import parse_scenario, simulate
 
@@ -55,7 +55,8 @@ _GLUE = re.compile(
 
 
 def _issue(code, *, options=(), **values):
-    status = "ask" if code in {"revenue_scope", "group_column", "ambiguous_measure", "scenario_scope", "scenario_overlap"} else "stop"
+    clarify = {"revenue_scope", "group_column", "ambiguous_measure", "confirm_column", "scenario_scope", "scenario_overlap"}
+    status = "ask" if code in clarify else "stop"
     item = {"code": code, "kind": status, "values": values, "options": list(options)[:MAX_OPTIONS]}
     return {"contract": CONTRACT, "status": status, "codes": [code], "items": [item]}
 
@@ -193,28 +194,28 @@ def revenue_change(frame, question, profile, domain, profiles=None):
 
 
 def revenue_measure(frame, question, metric_match, roles, profiles, domain):
-    candidates = [name for name, role in roles.items() if role == "measure"
+    phrase = metric_match.group() if metric_match else "Revenue"
+    # "Monthly" and "total" can describe the breakdown itself. Respect a literal field first.
+    if phrase.casefold() in {"monthly revenue", "total revenue"} and not named_columns(phrase, roles):
+        phrase = "Revenue"
+    matches, usable = calculation_columns(phrase, list(roles))
+    candidates = [name for name in matches if roles[name] == "measure"
                   and any(t == "revenue" or t.startswith("выручк") for t in column_terms(name))
                   and not column_terms(name) & {"rate", "per", "avg", "average", "share", "pct", "ratio",
                                                 "growth", "percent", "margin", "доля", "рост", "средняя"}]
-    requested = set(column_words(metric_match.group())) - {"total"} if metric_match else {"revenue"}
-    exact = [name for name in candidates if set(column_words(name)) == requested]
-    if exact:
-        candidates = exact
-    elif requested == {"monthly", "revenue"}:
-        candidates = [name for name in candidates if column_terms(name) == {"revenue"}]
-    elif len(requested) > 1:
-        candidates = [name for name in candidates if requested <= column_terms(name)]
-    elif not any(word == "revenue" or word.startswith("выручк") for word in requested):
-        return _issue("revenue_metric")
     if not candidates:
         return _issue("revenue_metric")
-    if len(candidates) != 1:
+    if len(matches) != 1:
         if not metric_match:
             return _issue("ambiguous_measure", phrase="revenue", columns=candidates)
         return _issue("ambiguous_measure", phrase=metric_match.group(), columns=candidates,
                       options=_choices(question, metric_match, candidates))
     metric = candidates[0]
+    if not usable:
+        if not metric_match:
+            return _issue("revenue_metric")
+        return _issue("confirm_column", phrase=phrase, column=metric,
+                      options=_choices(question, metric_match, candidates))
     if ((profiles or {}).get(metric) or {}).get("unit") in {"ratio", "percent"}:
         return _issue("sum_rate")
     if any(c["id"] == "mixed_currency" and c["status"] == "failed" for c in domain.get("checks", [])):

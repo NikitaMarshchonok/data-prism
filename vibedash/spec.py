@@ -11,13 +11,13 @@ import re
 import pandas as pd
 from pandas.api.types import is_numeric_dtype
 from src.analysis_context import (
-    column_aliases as _column_aliases,
     prompt_contains_alias as _prompt_contains_alias,
     prompt_mentioned_columns as _prompt_mentioned_columns,
     prompt_excluded_columns as _prompt_excluded_columns,
 )
 
 from src.direct_answers import default_operation, parse_calculation
+from src.question_check import calculation_columns
 from src.question_metrics import METRICS
 from src.column_semantics import (
     is_count_name,
@@ -190,8 +190,8 @@ def parse_prompt_to_viz_spec(
     )
     # Row conditions are bound against the full table by the question gate.
     # A second, generated filter would change the population before validation.
-    request = parse_calculation(prompt) or {}
-    if request.get("scope") or request.get("operation") in METRICS:
+    request = parse_calculation(prompt, columns=df_columns)
+    if request:
         return _sanitize_generated_spec(spec, df_columns, column_profiles, excluded_columns=excluded_columns)
     
     # Пробуем улучшить через Ollama
@@ -516,12 +516,18 @@ def _parse_heuristics(
             categorical_cols.append(col)
 
     mentioned_measures = [col for col in mentioned_columns if col in numeric_cols]
-    request = parse_calculation(prompt)
+    request = parse_calculation(prompt, columns=df_columns)
+    bound_measure = None
+    if request and request["operation"] not in METRICS:
+        matches, usable = calculation_columns(request["measure"], df_columns)
+        if usable and len(matches) == 1 and matches[0] in numeric_cols:
+            # A component of the name or a threshold field is not another requested measure.
+            mentioned_measures = matches
+            bound_measure = matches[0]
 
     def aggregation_for(column):
         unit = profiles.get(column, {}).get("unit")
-        if (request and request["operation"] and request["operation"] not in METRICS and mentioned_measures == [column]
-                and request["measure"].lower() in _column_aliases(column)):
+        if column == bound_measure and request["operation"]:
             if request["operation"] == "sum" and _metric_format_for_column(column, profiles) == "percent":
                 return None
             return request["operation"]

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 
 import pandas as pd
 
 from src.answer_filters import filter_rows, split_scope
-from src.column_semantics import column_terms, is_count_name, is_rate_name
+from src.column_semantics import column_terms, is_count_name, is_rate_name, named_columns
 from src.question_metrics import METRICS, calculate_metric, parse_metric
 
 
@@ -32,11 +33,12 @@ _OPERATIONS = {
 }
 _LOW = re.compile(r"lowest|smallest|least|bottom|less|fewer|fewest|меньше|ниже|(?:самая )?(?:низкая|маленькая)|"
                   r"минимальн\w+|наименьш\w+", re.I)
-_PREFIX = re.compile(r"^(?:(?:what is|what's|what was|show(?: me)?|calculate|give me|какова?|какая|какой|"
+_PREFIX = re.compile(r"^(?:please )?(?:(?:what is|what's|what was|show(?: me)?|calculate|give me|"
+                     r"(?:can|could) you tell me|какова?|какая|какой|"
                      r"покажи|посчитай|рассчитай) )?(?:the )?", re.I)
 
 
-def parse_calculation(question: str) -> dict | None:
+def parse_calculation(question: str, *, columns: Iterable[str] = ()) -> dict | None:
     """Recognize a whole request, never an aggregate mentioned inside a different task."""
     text = " ".join(question.strip().rstrip("?.!").split())
     core = _PREFIX.sub("", text, count=1)
@@ -55,7 +57,7 @@ def parse_calculation(question: str) -> dict | None:
         ascending = bool(_LOW.fullmatch(rank["order"]))
         limit = int(rank.groupdict().get("count") or 1)
     else:
-        parts = re.split(r" (?:by|per|по(?! \d{4}\b)) ", text, maxsplit=1, flags=re.I)
+        parts = re.split(r" (?:by|по(?! \d{4}\b)) ", text, maxsplit=1, flags=re.I)
         if len(parts) == 2:
             text, group = parts
     text, scope = split_scope(text)
@@ -69,6 +71,9 @@ def parse_calculation(question: str) -> dict | None:
             operation = name
             text = text[prefix.end():]
             break
+    # "Sales per hour" may be a single measured rate. Split only if no such field exists.
+    if group is None and re.search(r" per ", text, re.I) and not named_columns(text, columns):
+        text, group = re.split(r" per ", text, maxsplit=1, flags=re.I)
     if not operation and not rank and not (group and re.fullmatch(r"[\w-]+", text)):
         return None
     request = {"measure": text, "group": group, "operation": operation, "ascending": ascending, "limit": limit}

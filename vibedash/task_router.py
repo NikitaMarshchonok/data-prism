@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from src.column_semantics import column_terms
+from src.column_semantics import column_terms, named_columns
 from src.core.catalog import AVAILABILITY, TASKS, passports_for
 from src.core.domain_pack import target_for_question
 from src.answer_checks import asks_for_cause
@@ -306,7 +306,16 @@ def route_task(profile: Mapping[str, Any], question: str = "", *, task: Optional
         chosen, result["source"] = "describe", "question"
         result["revenue_scenario"] = True
     else:
-        intents = _intents(question, profile)
+        calculation = parse_calculation(question, columns=profile.get("roles") or {})
+        cue_text = question
+        if calculation:
+            # "Count distinct DriverID" and "Median Forecast by Variant" name fields.
+            # Keep separate requests and future horizons outside those fields visible.
+            for key in ("measure", "group", "denominator_column"):
+                field = calculation.get(key)
+                if field and named_columns(field, profile.get("roles") or {}):
+                    cue_text = re.sub(rf"(?<!\w){re.escape(field)}(?!\w)", "FIELD", cue_text, count=1, flags=re.I)
+        intents = _intents(cue_text, profile)
         result["cues"] = intents
         headline = [name for name in HEADLINE if name in intents]
         if len(headline) > 1:
@@ -315,11 +324,9 @@ def route_task(profile: Mapping[str, Any], question: str = "", *, task: Optional
                              "questions": ["Which should come first?"],
                              "alternatives": [_INTENT_TASK.get(name, name) for name in headline]}
         named = headline or [name for name in SECONDARY if name in intents]
-        if not headline:
-            calculation = parse_calculation(question)
-            if calculation:
-                result["calculation"] = calculation
-                named = ["describe"]
+        if not headline and calculation:
+            result["calculation"] = calculation
+            named = ["describe"]
         if not named:
             result.update(task="describe", source="question", status="needs_clarification",
                           reasons=["The question does not name a task the router knows; showing an overview."],

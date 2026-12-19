@@ -7,7 +7,7 @@ import pandas as pd
 
 from src.answer_filters import FilterIssue, filter_mask, resolve_filters, split_scope
 from src.change_effect import as_times
-from src.column_semantics import column_terms, is_rate_name
+from src.column_semantics import column_terms, is_rate_name, named_columns
 from src.semantic_contract import infer_column_unit
 
 
@@ -25,13 +25,26 @@ _ENTITIES = {
     "invoice": ("invoices", "счетов"), "transaction": ("transactions", "транзакций"),
     "order": ("orders", "заказов"), "batch": ("batches", "партий"), "delivery": ("deliveries", "доставок"),
     "customer": ("customers", "клиентов"), "account": ("accounts", "аккаунтов"),
+    "shopper": ("shoppers", "покупателей"), "buyer": ("buyers",), "client": ("clients",),
     "user": ("users", "пользователей"),
 }
 _ENTITY = {word: name for name, words in _ENTITIES.items() for word in (name, *words)}
+_BUYERS = {"shopper", "buyer", "customer", "client"}
 _ROWS = r"rows?|records?|строк|записей|" + "|".join(_ENTITY)
 _RATIO = re.compile(r"(?:(?:overall )?[\w -]+ (?:percentage|percent|share): )?"
                     r"(?:total|sum of|сумма) (.+?) (?:divided by|/|делить на) (?:total|sum of|сумма) (.+)", re.I)
-_DISTINCT = re.compile(r"(?:distinct|unique|уникальных|различных) (?:values of |значений )?(.+)", re.I)
+_DISTINCT = re.compile(r"(?:distinct|unique|different|уникальных|различных|разных) "
+                       r"(?P<literal>values of |значений )?(?P<target>.+)", re.I)
+_ACTION = re.compile(
+    r"(?P<entity>[\w-]+) (?:who )?(?:(?P<sale>(?:bought|purchased)(?: something)?|made a purchase|"
+    r"купили(?: что-то)?|совершили покупку)|(?P<return>returned something|made a return|сделали возврат))"
+    r"(?P<scope> (?:at|in|during|on|from|where|в|за|где) .+)?", re.I)
+_EVENTS = {
+    "sale": {"sale", "purchase", "sold", "продажа", "покупка"},
+    "return": {"return", "returned", "возврат"},
+}
+_EVENT_FIELDS = {"kind", "type", "event", "eventtype", "operation", "transactiontype", "transactionkind",
+                 "action", "тип", "операция", "типоперации", "событие"}
 _DURATION = re.compile(r"(?:took |lasted )?(longer than|shorter than|over|under|at least|at most|"
                        r"больше|меньше|дольше) (\d+(?:\.\d+)?) (minutes?|hours?|seconds?|минут\w*|час\w*|секунд\w*)", re.I)
 _TIME_UNITS = {"minutes": {"minutes", "minute", "mins", "min", "минут", "мин"},
@@ -73,13 +86,26 @@ def parse_metric(text):
         return None
     body, group, trailing = _group((count or share)[1])
     if count and (distinct := _DISTINCT.fullmatch(body)):
-        body = re.sub(rf" had at least one (?:{_ROWS}) with ", " where ", distinct[1], flags=re.I)
+        if not distinct["literal"] and (action := _ACTION.fullmatch(distinct["target"])):
+            scope = (action["scope"] or "").strip()
+            at_location = bool(re.match(r"at ", scope, re.I))
+            if at_location:
+                scope = "for " + scope[3:]
+            return plan("distinct", action["entity"], scope, event="sale" if action["sale"] else "return",
+                        at_location=at_location)
+        body = re.sub(rf" had at least one (?:{_ROWS}) with ", " where ", distinct["target"], flags=re.I)
         name, scope = split_scope(body)
-        name = re.sub(r"(?: values)?(?: are there)?$", "", name, flags=re.I)
-        return plan("distinct", name, scope)
+        name = re.sub(r" (?:are|were) there$", "", name, flags=re.I)
+        literal = bool(distinct["literal"] or re.search(r" values$", name, re.I))
+        name = re.sub(r" values$", "", name, flags=re.I)
+        return plan("distinct", name, scope, literal=literal)
     rows = re.fullmatch(rf"({_ROWS})(?: (.+))?", body, re.I)
     if rows:
         rest = rows[2] or ""
+        event = re.fullmatch(r"(?:(.+) )?(?:were|are) (sales|purchases|returns)", rest, re.I)
+        if event:
+            return plan("row_share" if share else "count", "rows", event[1] or "", entity=rows[1],
+                        event="return" if event[2].lower() == "returns" else "sale")
         if share and group and not rest and not re.match(r"(?:where|with|где|с) ", trailing, re.I):
             return plan("row_distribution", "rows", entity=rows[1])
         parts = re.split(r"(?:^| )(?:had|have|with|where|где|с) ", rest, maxsplit=1, flags=re.I)
@@ -108,7 +134,8 @@ def parse_metric(text):
             measure, scope = split_scope(body)
             return plan("group_share", measure, scope)
         return plan("value_share", body, invalid=True)
-    return None
+    # An unknown object in a count is not permission to report an association.
+    return plan("count", "rows", invalid_count=True)
 
 
 def _key(name):
@@ -116,7 +143,7 @@ def _key(name):
 
 
 def _field(name, roles, *, kind=None):
-    matches = [c for c in roles if _key(c) == _key(name)]
+    matches = named_columns(name, roles)
     if not matches and name.casefold() in {"выручки", "выручка"}:
         matches = [c for c in roles if _key(c) in {"выручка", "revenue"}]
     if len(matches) != 1 or (kind and roles[matches[0]] != kind):
@@ -163,7 +190,27 @@ def _duration_terms(word):
 
 
 def _entity_id(entity, roles):
-    return [c for c in roles if _key(c) in {entity + "id", entity + "key", entity + "number"}]
+    def keys(names):
+        return [c for c in roles if any(_key(c) in {n + "id", n + "key", n + "number"} for n in names)]
+
+    exact = keys([entity])
+    if exact or entity not in _BUYERS:
+        return exact
+    return keys(_BUYERS)
+
+
+def _event_filter(event, frame, roles):
+    """Bind an action only to a unique event label. Never infer purchases from positive amounts."""
+    matches = []
+    for column, role in roles.items():
+        if role != "category" or _key(column) not in _EVENT_FIELDS:
+            continue
+        for label in frame[column].dropna().astype(str).str.strip().unique():
+            if label.casefold() in _EVENTS[event]:
+                matches.append(dict(column=column, op="in", values=[label]))
+    if len(matches) != 1:
+        raise FilterIssue("event_column")
+    return matches[0]
 
 
 def _check_grain(entity, frame, roles):
@@ -175,30 +222,43 @@ def _check_grain(entity, frame, roles):
             raise FilterIssue("metric_grain")
         return
     counts = {entity + "count", *_ENTITIES[entity]}
-    if (ids or entity in {"user", "customer", "account"}
+    if (ids or entity in _BUYERS or entity in {"user", "account"}
             or any(_key(c) in counts and roles[c] == "measure" for c in roles)):
         raise FilterIssue("metric_grain")
 
 
 def bind_metric(plan, frame, roles, units):
     op, measure = plan["operation"], plan["measure"]
+    if plan.pop("invalid_count", False):
+        raise FilterIssue("count_scope")
     if plan.pop("invalid", False) or plan.get("percentile", 0) > 100:
         raise FilterIssue("metric_scope")
     if plan["group"]:
         plan["group"] = _field(plan["group"], roles, kind="category")
     if op == "distinct":
-        if measure.casefold() in {"dates", "days", "дат", "дней"}:
-            dates = [c for c, role in roles.items() if role == "temporal"]
-            if len(dates) != 1:
-                raise FilterIssue("filter_date")
-            plan.update(measure=dates[0], calendar_days=True)
-        elif entity := _ENTITY.get(measure.casefold()):
+        literal = plan.pop("literal", False)
+        entity = None if literal else _ENTITY.get(measure.casefold())
+        if plan.get("event") and entity not in _BUYERS | {"user", "account"}:
+            raise FilterIssue("count_scope")
+        if entity:
             ids = _entity_id(entity, roles)
             if len(ids) != 1:
                 raise FilterIssue("metric_column")
             plan["measure"] = ids[0]
+        elif not literal and measure.casefold() in {"dates", "days", "дат", "дней"} and not named_columns(measure, roles):
+            dates = [c for c, role in roles.items() if role == "temporal"]
+            if len(dates) != 1:
+                raise FilterIssue("filter_date")
+            plan.update(measure=dates[0], calendar_days=True)
+        elif not literal and measure.casefold().endswith("s") and not named_columns(measure, roles):
+            plan["measure"] = _field(measure[:-1], roles, kind="category")
         else:
             plan["measure"] = _field(measure, roles)
+        if plan.pop("at_location", False):
+            location = plan["filters"][0]
+            if location["op"] != "in" or not column_terms(location["column"]) & {
+                    "store", "shop", "branch", "location", "site", "outlet", "магазин", "филиал"}:
+                raise FilterIssue()
     elif op in ROW_METRICS:
         entity = _ENTITY.get(plan["entity"].casefold())
         if entity:
@@ -218,7 +278,14 @@ def bind_metric(plan, frame, roles, units):
         if plan.get("denominator_column") == plan["measure"]:
             raise FilterIssue("metric_scope")
     condition = plan.pop("condition", "")
-    if condition:
+    event = plan.pop("event", None)
+    if event:
+        selection = _event_filter(event, frame, roles)
+        if op == "distinct":
+            plan.setdefault("filters", []).append(selection)
+        else:
+            plan["predicate"] = [selection]
+    elif condition:
         plan["predicate"] = _predicate(condition, frame, roles, units)
         if op in SHARES and any(item["op"] == "dates" for item in plan["predicate"]):
             raise FilterIssue("metric_scope")

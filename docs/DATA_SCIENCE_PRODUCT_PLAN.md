@@ -79,10 +79,17 @@ The first [business exam](BUSINESS_EXAM.md) on six new synthetic tables
 returned 31 of 48 correct numerical answers and 12 of 12 correct controls.
 Fifteen calculations were withheld. One answer substituted a different
 measure and another returned an unrelated association. All twelve derived
-and multi-step tasks were withheld. Prioritize exact column selection and
-preserving the requested operation, then add explicit steps for grouping,
-deduplication and per-row comparisons. Retain the first observations
-separately from regression runs.
+and multi-step tasks were withheld.
+
+Stage 6 resolves column names across the full schema before checking the
+reviewed role. It asks for confirmation of qualified alternatives and keeps
+distinct counts separate from comparisons. On the same questions the local
+replay produced **34 of 48** correct calculations and **12 of 12** correct
+controls, with 14 calculations withheld and no wrong or unverified answers.
+These are regression results on known examples. The next priority is to
+plan explicit steps for grouping before filtering, deduplication with a
+conflict rule and per-row comparisons before aggregation. Keep the original
+exam frozen and reserve fresh inputs for the next assessment.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks

@@ -35,7 +35,48 @@ the percentages to a population of real users.
 | Derived calculations | 0/6 | Includes net receipts, deduplication, differences and weighted rates |
 | Multi-step questions | 0/6 | Includes totals per entity before a threshold and ranking by a derived value |
 
-## What to address first
+## Stage 6 regression check
+
+Replaying the frozen inputs on Python 3.11.9 and 3.12.10 produced identical
+case results. Three outcomes improved. All 43 previously passing cases
+still passed. This is a regression result on known questions. Use fresh
+data and questions to measure generalization again.
+
+| Outcome | First run | Stage 6 |
+|---|---:|---:|
+| Correct calculations | 31/48 (64.6%) | 34/48 (70.8%) |
+| Correct clarifications and refusals | 12/12 | 12/12 |
+| Wrong numerical answers | 1 | 0 |
+| Unverified answers | 1 | 0 |
+| Withheld calculations | 15 | 14 |
+| Overall | 43/60 | 46/60 |
+
+| Case | First response | Verified result |
+|---|---|---|
+| `saas_02` | Median ActiveSeats of 5 | Median Seats of 10 across 54 April EMEA rows |
+| `retail_04` | Amount compared by Kind | 11 distinct ShopperID values across 28 March sale lines at Hill |
+| `retail_06` | Withheld | 11 returns across all 120 March rows, or 9.17% |
+
+For a direct calculation, resolve the whole column name across all roles
+before checking whether the operation can use it. A literal spelling takes
+priority over normalized spellings. A conflicting reviewed role or an
+ambiguous match requires clarification. A lone qualified alternative such
+as NetRevenue needs confirmation. Revenue can still refer to a single
+cadence-qualified revenue column. A capacity such as Seats can be a count
+even if it repeats frequently. Summing snapshots requires an explicit request.
+
+Distinct buyers need an identifiable key. A purchase or return must map
+to one recognized label in one event column. An amount's sign does not
+establish the event. A buyer count filters events before counting IDs.
+A share of returns keeps all eligible rows in the denominator.
+The [regression tests](../tests/test_question_intent.py) also cover
+ambiguous labels, unrelated field names, changed column order, revised
+roles, and preserving conditions when a user confirms a field.
+
+The remaining 14 misses include all 12 derived and multi-step calculations,
+a P95 question in prose and a share requiring a comparison of two columns.
+
+## Original findings
 
 1. **Keep the requested column.** In `saas_02` the correct 54 April EMEA rows
    were selected. The proposal classified Seats as a category. The resolver
@@ -91,6 +132,7 @@ No production endpoint or interactive browser session is involved.
 python evaluate_business_exam.py --prepare outputs/exam-v1
 python evaluate_business_exam.py --strict --json outputs/exam-v1/replay.json
 python -m unittest discover -s tests -p 'test_business_exam.py' -v
+python -m unittest discover -s tests -p 'test_question_intent.py' -v
 ```
 
 Use a new folder and a fresh result filename. Preparation exports the six

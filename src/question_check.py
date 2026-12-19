@@ -31,7 +31,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 import pandas as pd
 
 from src.answer_filters import FilterIssue, resolve_filters
-from src.column_semantics import is_count_name, is_rate_name
+from src.column_semantics import is_rate_name, named_columns
 from src.direct_answers import default_operation
 from src.question_metrics import METRICS, bind_metric
 
@@ -39,7 +39,8 @@ CONTRACT = "question-check-v1"
 ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_tasks", "unclear_task",
              "missing_change_date", "missing_target", "missing_measure", "group_column", "calculation_scope",
              "ambiguous_operation", "rate_operation", "filter_unclear", "filter_ambiguous", "filter_date", "filter_unit",
-             "metric_column", "metric_scope", "metric_grain")
+             "metric_column", "metric_scope", "metric_grain", "column_role", "confirm_column",
+             "event_column", "count_scope")
 STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate", "filter_empty",
               "share_invalid", "metric_incomplete")
 MAX_OPTIONS = 6
@@ -49,7 +50,7 @@ _WORD = r"[\w'’-]+"
 
 # Words that end the phrase naming a measure ("revenue for the next 30 days", "прибыль в марте").
 _END_EN = {"for", "in", "on", "over", "by", "across", "between", "at", "during", "last", "this", "next", "from",
-           "to", "and", "or", "per", "after", "before", "since", "than", "when", "with", "among", "within",
+           "to", "and", "or", "after", "before", "since", "than", "when", "with", "among", "within",
            "compared", "versus", "vs", "if", "is", "are", "was", "were", "will", "would", "be", "so", "much",
            "fall", "fell", "drop", "dropped", "rise", "rose", "grow", "grew", "increase", "decrease", "decline",
            "change", "go", "went", "jump", "jumped", "spike", "dip", "dipped", "shrink", "shrank", "stay",
@@ -263,7 +264,7 @@ def match_columns(words: Sequence[str], columns: Sequence[str]) -> Dict[str, int
     exact = [column for column in columns if column.lower() in {joined, " ".join(content)} or
              "_".join(_column_tokens(column)) == joined]
     if exact:
-        return {exact[0]: len(content) + 1}
+        return {column: len(content) + 1 for column in exact}
     scores: Dict[str, int] = {}
     for column in columns:
         names = _column_tokens(column)
@@ -328,6 +329,12 @@ def _measure_items(question: str, frame: pd.DataFrame, roles: Mapping[str, str],
         top = [column for column, score in usable.items() if score == best]
         if len(top) > 1:
             items.append(_item("ambiguous_measure", {"phrase": written, "columns": top}, map(rewrite, top)))
+        elif roles.get(top[0]) == "measure":
+            # Exploratory questions can use synonyms, but a component needs approval
+            # here too (e.g. "What drives profit?" with only ProfitMargin).
+            candidates, resolved = calculation_columns(written, columns)
+            if not resolved and top[0] in candidates:
+                items.append(_item("confirm_column", {"phrase": written, "column": top[0]}, [rewrite(top[0])]))
     return items
 
 
@@ -441,31 +448,62 @@ def _route_items(route: Mapping[str, Any], profile: Mapping[str, Any], frame: pd
     return []
 
 
-def _calculation_columns(phrase: str, columns: List[str]) -> List[str]:
-    """Resolve a complete name first. Partial matches must account for every requested word."""
+_CALCULATION_WORDS = {
+    **_RU_WORDS,
+    "выручк": ("revenue",), "прибыл": ("profit",), "продаж": ("sales",), "доход": ("income",),
+    "бюджет": ("budget",), "трафик": ("traffic",), "стоимост": ("cost",), "возврат": ("returns",),
+}
+_FINANCIAL_NOUNS = {
+    "доход": ("", "а", "у", "ом", "е", "ы", "ов", "ам", "ами", "ах"),
+    "прибыл": ("ь", "и", "ью", "ей", "ям", "ями", "ях"),
+    "выручк": ("а", "и", "у", "ой", "е"),
+    "продаж": ("", "а", "и", "е", "у", "ей", "ам", "ами", "ах"),
+    "цен": ("а", "ы", "е", "у", "ой", "", "ам", "ами", "ах"),
+}
+
+
+def _calculation_terms(word: str) -> Set[str]:
+    """Keep broad discovery synonyms out of arithmetic (profit and margin can differ)."""
+    if not _RU.search(word):
+        return {word, word.removesuffix("s")} if len(word) > 3 else {word}
+    for stem, aliases in _CALCULATION_WORDS.items():
+        if word.startswith(stem):
+            # A derivative such as доходность (yield) is not a form of доход (income).
+            if stem in _FINANCIAL_NOUNS and word[len(stem):] not in _FINANCIAL_NOUNS[stem]:
+                return {word}
+            return {word, *aliases}
+    return {word}
+
+
+def calculation_columns(phrase: str, columns: Sequence[str]) -> Tuple[List[str], bool]:
+    """Return candidates and whether a single match can be used without confirmation."""
+    exact = named_columns(phrase, columns)
+    if exact:
+        return exact, True
     words = _tokens(phrase)
-    exact = [column for column in columns if _tokens(column) == words]
-    if exact or not words:
-        return exact
-    variants = [_variants(word) for word in words]
-    # A broad field synonym can describe a different quantity. "Sales units" cannot
-    # answer a question about revenue, nor can "profit margin" stand in for profit.
-    qualifiers = {"per", "rate", "ratio", "pct", "percent", "share", "growth", "margin",
-                  "доля", "рост", "процент", "маржа", "percentage", "avg", "average", "mean", "median"}
-    requested = set(words)
-    if "revenue" in requested or any(word.startswith("выручк") for word in words):
-        qualifiers.add("units")
-    if is_count_name(phrase):
-        qualifiers.update({"price", "cost", "value", "amount", "revenue", "flag", "status"})
-    candidates = []
+    if not words or re.search(r"[^\w\s-]", phrase):
+        return [], False
+    variants = [_calculation_terms(word) for word in words]
+    whole, partial = [], []
     for column in columns:
-        tokens = _tokens(column)
-        if (qualifiers & set(tokens)) - requested:
+        if re.search(r"[^\w\s-]", column):
             continue
-        if all(any(variant == token or (len(variant) >= 3 and _same_stem(variant, token))
-                   for variant in options for token in tokens) for options in variants):
-            candidates.append(column)
-    return candidates
+        tokens = [_calculation_terms(token) for token in _tokens(column)]
+        if len(tokens) == len(words) and all(a & b for a, b in zip(variants, tokens)):
+            whole.append(column)
+        elif all(any(options & token for token in tokens) for options in variants):
+            partial.append(column)
+    if whole:
+        return whole, True
+    # Allow a single reporting cadence for revenue. Gross, net and other qualifiers need confirmation.
+    periodic = (len(partial) == 1 and len(words) == 1 and "revenue" in variants[0]
+                and re.fullmatch(r"(monthly|annual|daily|weekly) revenue", " ".join(_tokens(partial[0]))) is not None)
+    return partial, periodic
+
+
+def _replace_field(question: str, phrase: str, replacement: str) -> str:
+    """Do not replace Sales inside SalesTeam or a repeated mention in a later condition."""
+    return re.sub(rf"(?<!\w){re.escape(phrase)}(?!\w)", lambda _: replacement, question, count=1)
 
 
 def _operation_question(question: str, request: Mapping[str, Any], measure: str,
@@ -475,8 +513,8 @@ def _operation_question(question: str, request: Mapping[str, Any], measure: str,
     if not rate:
         choices.insert(0, "сумма" if russian else "total")
     phrase = request["measure"]
-    before, _, after = question.partition(phrase)
-    options = [{"label": label, "question": f"{before}{label} {measure}{after}"} for label in choices]
+    options = [{"label": label, "question": _replace_field(question, phrase, f"{label} {measure}")}
+               for label in choices]
     return _item("rate_operation" if rate else "ambiguous_operation", {"column": measure}, options)
 
 
@@ -502,19 +540,23 @@ def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mappi
         if not phrase or re.search(r"[<>=!≥≤]", phrase):
             return [_item("calculation_scope")]
         columns = [name for name, kind in roles.items() if kind == role]
-        if key == "measure" and any(kind == "identifier" and _tokens(name) == _tokens(phrase)
-                                    for name, kind in roles.items()):
-            return [_item("identifier_measure", {"column": phrase})]
-        matches = _calculation_columns(phrase, columns)
-        if len(matches) == 1:
-            plan[key] = matches[0]
+        matches, usable = calculation_columns(phrase, list(roles))
+        if len(matches) == 1 and usable:
+            column = matches[0]
+            if key == "measure" and roles[column] == "identifier":
+                return [_item("identifier_measure", {"column": column})]
+            if roles[column] != role:
+                return [_item("column_role", {"column": column, "role": role})]
+            plan[key] = column
             continue
         if not matches and re.search(r"\b(?:in|for|during|since|after|before|last|where|and|or|за|в|после|до|и|или|\d+)\b",
                                      phrase, re.I):
             return [_item("calculation_scope")]
-        before, _, after = question.partition(phrase)
-        options = [{"label": name, "question": before + name + after}
-                   for name in (matches or columns)[:MAX_OPTIONS]]
+        choices = [name for name in matches if roles[name] == role] if matches else columns
+        options = [{"label": name, "question": _replace_field(question, phrase, name)}
+                   for name in choices[:MAX_OPTIONS]]
+        if not usable and matches and len(choices) == 1:
+            return [_item("confirm_column", {"phrase": phrase, "column": choices[0]}, options)]
         code = "ambiguous_measure" if matches else "unknown_measure"
         if key == "group":
             code = "group_column"
