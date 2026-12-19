@@ -75,10 +75,14 @@ and shares now bring the local result to **32 of 32** with **8 of 8** controls
 preserved. The report shows the selected population, the number of rows used
 and, for shares, each numerator and denominator.
 
-Next, measure generalization on new tables and independently written questions.
-Check repeated entities, missing data, competing denominators and ambiguous
-units before expanding coverage. Keep the first outcomes and report any
-subsequent reruns separately.
+The first [business exam](BUSINESS_EXAM.md) on six new synthetic tables
+returned 31 of 48 correct numerical answers and 12 of 12 correct controls.
+Fifteen calculations were withheld. One answer substituted a different
+measure and another returned an unrelated association. All twelve derived
+and multi-step tasks were withheld. Prioritize exact column selection and
+preserving the requested operation, then add explicit steps for grouping,
+deduplication and per-row comparisons. Retain the first observations
+separately from regression runs.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks
