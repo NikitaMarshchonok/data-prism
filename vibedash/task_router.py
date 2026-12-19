@@ -187,6 +187,10 @@ def _intents(question: str, profile: Mapping[str, Any]) -> Dict[str, List[str]]:
     # verb it uses ("drop", "rise", "change"), unless it asks for a forecast, a prediction or a test readout.
     change = profile.get("change") or {}
     after = _AFTER_DATE.search(question)
+    # “с ... по ...” bounds the rows of a total, not an intervention date.
+    if after and re.search(r"\bс \d{4}(?:-\d{2}){0,2} (?:по|до) \d{4}\b", question, re.I):
+        if (parse_calculation(question) or {}).get("scope"):
+            after = None
     if change.get("source") == "question" and after and not any(name in found for name in ("forecast", "predict", "experiment")):
         found.setdefault("change_effect", []).append(f"{after.group(0).strip()} {change.get('date')}")
     horizon = [match.group(0).strip() for match in _HORIZON.finditer(question)]

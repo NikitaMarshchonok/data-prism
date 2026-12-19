@@ -30,14 +30,15 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 
 import pandas as pd
 
+from src.answer_filters import FilterIssue, resolve_filters
 from src.column_semantics import is_count_name, is_rate_name
 from src.direct_answers import default_operation
 
 CONTRACT = "question-check-v1"
 ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_tasks", "unclear_task",
              "missing_change_date", "missing_target", "missing_measure", "group_column", "calculation_scope",
-             "ambiguous_operation", "rate_operation")
-STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate")
+             "ambiguous_operation", "rate_operation", "filter_unclear", "filter_ambiguous", "filter_date", "filter_unit")
+STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate", "filter_empty")
 MAX_OPTIONS = 6
 
 _RU = re.compile(r"[а-яё]", re.IGNORECASE)
@@ -471,21 +472,28 @@ def _operation_question(question: str, request: Mapping[str, Any], measure: str,
     if not rate:
         choices.insert(0, "сумма" if russian else "total")
     phrase = request["measure"]
-    before, _, after = question.rpartition(phrase) if request["limit"] else question.partition(phrase)
+    before, _, after = question.partition(phrase)
     options = [{"label": label, "question": f"{before}{label} {measure}{after}"} for label in choices]
     return _item("rate_operation" if rate else "ambiguous_operation", {"column": measure}, options)
 
 
-def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mapping[str, str],
+def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mapping[str, str], frame: pd.DataFrame,
                          result: Dict[str, Any], units: Mapping[str, str]) -> List[Dict[str, Any]]:
     plan = dict(request)
     question = " ".join(question.split())
     if plan["limit"] is not None and not 1 <= plan["limit"] <= 10:
         return [_item("calculation_scope")]
+    if scope := plan.pop("scope", ""):
+        try:
+            plan["filters"] = resolve_filters(scope, frame, roles, units)
+        except FilterIssue as issue:
+            return [_item(issue.code, issue.values)]
     for key, role in (("measure", "measure"), ("group", "category")):
         phrase = plan[key]
-        if not phrase:
+        if phrase is None:
             continue
+        if not phrase or re.search(r"[<>=!≥≤]", phrase):
+            return [_item("calculation_scope")]
         columns = [name for name, kind in roles.items() if kind == role]
         if key == "measure" and any(kind == "identifier" and _tokens(name) == _tokens(phrase)
                                     for name, kind in roles.items()):
@@ -497,7 +505,7 @@ def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mappi
         if not matches and re.search(r"\b(?:in|for|during|since|after|before|last|where|and|or|за|в|после|до|и|или|\d+)\b",
                                      phrase, re.I):
             return [_item("calculation_scope")]
-        before, _, after = question.rpartition(phrase) if key == "measure" else question.partition(phrase)
+        before, _, after = question.partition(phrase)
         options = [{"label": name, "question": before + name + after}
                    for name in (matches or columns)[:MAX_OPTIONS]]
         code = "ambiguous_measure" if matches else "unknown_measure"
@@ -526,10 +534,11 @@ def check_question(question: str, frame: pd.DataFrame, profile: Mapping[str, Any
     if not question or frame is None or frame.empty:
         return result
     roles = {str(column): str(role) for column, role in (profile.get("roles") or {}).items()}
-    items = _period_items(question, profile)
     if (route or {}).get("calculation"):
-        items = items or _resolve_calculation(question, route["calculation"], roles, result, profile.get("units") or {})
+        # A four-digit threshold is not a year. Calendar filters check the chosen date column.
+        items = _resolve_calculation(question, route["calculation"], roles, frame, result, profile.get("units") or {})
         return _checked(result, items)
+    items = _period_items(question, profile)
     values = _category_values(frame, roles)
     measure_items = _measure_items(question, frame, roles, values)
     items += measure_items
@@ -563,5 +572,7 @@ def safe_check_question(question: str, frame: pd.DataFrame, profile: Mapping[str
     try:
         return check_question(question, frame, profile, route)
     except Exception as error:  # noqa: BLE001 - the dashboard must still render
+        if (route or {}).get("calculation"):
+            return _checked({"contract": CONTRACT, "language": language_of(question)}, [_item("calculation_scope")])
         return {"contract": CONTRACT, "status": "answer", "language": language_of(question), "codes": [], "items": [],
                 "error": f"{type(error).__name__}: {error}"}

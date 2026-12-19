@@ -212,6 +212,32 @@ def _scenario_wording(answer, russian):
     return head, " ".join(notes)
 
 
+def filter_note(answer, language):
+    """Display the resolved predicates and population beside the first number."""
+    if not answer or not answer.get("filters"):
+        return ""
+    ru = language == "ru"
+    parts = []
+    for condition in answer["filters"]:
+        column, op = condition["column"], condition["op"]
+        if op == "dates":
+            start, end = condition["start"], condition["end"]
+            interval = start if start == end else (f"с {start} по {end}" if ru else f"{start} through {end}")
+            parts.append(f"{column} {interval}")
+        elif op in {"in", "!="}:
+            values = (" или " if ru else " or ").join(f"“{v}”" for v in condition["values"])
+            parts.append(f"{column} {'=' if op == 'in' else '≠'} {values}")
+        else:
+            parts.append(f"{column} {op} {condition['label']}")
+    conditions = " · ".join(parts)
+    matched, total = answer["matched"], answer["total"]
+    if ru:
+        return (f"{conditions}. Под условия подходят {matched} из {total} строк. "
+                "Фильтры относятся только к этому ответу.")
+    return (f"{conditions}. {matched} of {total} rows matched. "
+            "These filters apply only to this answer.")
+
+
 def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     russian = language == "ru"
     if answer["operation"] == "revenue_scenario":
@@ -223,7 +249,7 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     label = _LABELS[answer["operation"]][int(russian)]
     rows = answer["rows"]
     numbers = [_number(row["value"], russian, answer["unit"]) for row in rows]
-    used, total = answer["used"], answer["total"]
+    used, total = answer["used"], answer.get("matched", answer["total"])
     coverage = f"Учтено строк {used} из {total}." if russian else f"Based on {used} of {total} rows."
     if used < total:
         coverage += (" Строки без группы или числового значения пропущены." if russian else
@@ -275,8 +301,12 @@ def direct_finding(answer: dict) -> Finding:
             limitations=("Segment changes locate the difference. They do not establish its cause.",),
         )
     columns = (answer["measure"], answer["group"]) if answer["group"] else (answer["measure"],)
+    status = "warning" if answer["used"] < answer.get("matched", answer["total"]) else "passed"
+    checks = [Check("Rows used", status, details)]
+    if answer.get("filters"):
+        checks.insert(0, Check("Filters", "passed", filter_note(answer, "en")))
     return Finding(
         engine="insights", task="describe", kind="direct_answer", verdict="observed", evidence="exact",
         status="answered", subject=columns, headline=headline, source="question_check.direct_answer",
-        checks=(Check("Rows used", "warning" if answer["used"] < answer["total"] else "passed", details),),
+        checks=tuple(checks),
     )

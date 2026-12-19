@@ -171,12 +171,29 @@ class DirectAnswerTests(unittest.TestCase):
 
     def test_no_unrequested_substitution_or_ignored_filter(self):
         for question in ["Which plan has the highest profit?", "Which city has the highest revenue?",
-                         "What is the total revenue in 2025?", "Which plan has the highest revenue in Europe?",
+                         "What is the total revenue in 2023?", "Which plan has the highest revenue in Atlantis?",
                          "What is the average revenue and churn?", "Top 20 plans by revenue"]:
             with self.subTest(question=question):
                 gate = check_upload(self.demo, question)
                 self.assertIn(gate["status"], {"ask", "stop"})
                 self.assertNotIn("calculation", gate)
+
+    def test_calendar_and_region_filters_on_the_demo(self):
+        for question, selected in [
+            ("What is the total revenue in 2025?", self.demo),
+            ("Which plan has the highest revenue in Europe?", self.demo[self.demo.Region == "Europe"]),
+        ]:
+            with self.subTest(question=question):
+                plan = check_upload(self.demo, question)["calculation"]
+                answer = calculate(self.demo, plan)
+                self.assertEqual(answer["used"], len(selected))
+                if plan["group"]:
+                    totals = selected.groupby("Plan").MonthlyRevenue.sum()
+                    self.assertEqual(answer["rows"][0]["label"], totals.idxmax())
+                    expected = totals.max()
+                else:
+                    expected = selected.MonthlyRevenue.sum()
+                self.assertAlmostEqual(answer["rows"][0]["value"], expected)
 
     def test_a_related_metric_cannot_replace_the_requested_quantity(self):
         for column, requested in [("sales_units", "revenue"), ("profit_margin", "profit"),

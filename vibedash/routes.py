@@ -1023,7 +1023,11 @@ if vibedash_bp:
         )
         dashboard_data['readiness'] = readiness
         check = dashboard_data.get('question_check') or {}
-        if truncated and check.pop('direct_answer', None):
+        request_plan = (dashboard_data.get('task_route') or {}).get('calculation') or {}
+        if truncated and (check.get('direct_answer') or request_plan.get('scope')):
+            # A missing category or period can be present beyond the preview boundary.
+            check.pop('direct_answer', None)
+            check.pop('calculation', None)
             check.update(status='stop', codes=['partial_table'], items=[{
                 'code': 'partial_table', 'kind': 'stop', 'values': {'used': len(df), 'total': source_row_count},
             }])

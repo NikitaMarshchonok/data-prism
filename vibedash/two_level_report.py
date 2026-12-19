@@ -37,7 +37,7 @@ from src.core.domain_pack import directions as _directions
 
 from . import two_level_report_ru as _ru
 from .question_gate import describe as describe_gate
-from .direct_answers import change_table, scenario_view, wording
+from .direct_answers import change_table, filter_note, scenario_view, wording
 
 REPORT_CONTRACT = "two-level-report-v1"
 LANGUAGES = ("en", "ru")
@@ -836,6 +836,8 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     title = titles.get(task, (None,))[0] if task else None
     if monthly:
         title = "Изменение выручки" if russian else "Monthly revenue change"
+    if direct and answer and direct.get("filters"):
+        title = "Ответ с фильтрами" if russian else "Filtered answer"
     if direct and answer and direct["operation"] == "revenue_scenario":
         title = "Сценарий выручки" if russian else "Revenue scenario"
     shown = [views[i] for i in data_checks + answer + highlights + blocked + ([data] if data is not None else [])]
@@ -853,6 +855,7 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         "question_task": task,
         "question_task_title": title,
         "question_columns": asked,
+        "filter_note": filter_note(direct, language) if answer else "",
         "revenue_change": change_table(direct, language) if monthly else None,
         "scenario": scenario_view(direct, language) if direct and answer else None,
         "headline": headline,

@@ -90,6 +90,8 @@ class CrossDomainTests(unittest.TestCase):
 
     def test_web_baseline(self):
         solved = {
+            "support_urgent", "support_subset", "logistics_air", "factory_night",
+            "subscriptions_march", "subscriptions_seats",
             "support_mean", "support_median", "support_fastest", "support_max",
             "logistics_median", "logistics_parcels", "logistics_depots", "logistics_largest",
             "factory_total", "factory_shift", "factory_lines", "factory_min",
