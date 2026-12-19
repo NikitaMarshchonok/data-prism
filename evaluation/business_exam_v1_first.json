@@ -1,0 +1,2897 @@
+{
+  "version": "business-exam-v1",
+  "lock": "75dab33381934f4787ea3f035ba743bbcdd01c5c989d33530130c45af53fe21d",
+  "revision": "3549ef2dcc7c857a7461aa6cb67ec286899bfd3f",
+  "python": "3.11.9",
+  "started_utc": "2026-12-19T21:55:39.841935+00:00",
+  "files": {
+    "evaluate_business_exam.py": "882716db01ff9abdcba39c0282e23614267a3ef03a4847defb8563e56b98c1da",
+    "evaluation/business_exam_v1.py": "94d77e180e91279e2306b54570d0517a12e0d8e4b85a785d6f57516e5a3b6f0d",
+    "evaluate_cross_domain.py": "0290f8a3cf871b1546228acd13a17551c1d240c437e29bb31695ff7cbf0f8cae"
+  },
+  "summary": {
+    "overall": {
+      "correct": 43,
+      "unverified": 1,
+      "miss": 15,
+      "wrong": 1
+    },
+    "numerical": {
+      "correct": 31,
+      "unverified": 1,
+      "miss": 15,
+      "wrong": 1
+    },
+    "controls": {
+      "correct": 12
+    },
+    "domains": {
+      "retail": {
+        "correct": 6,
+        "unverified": 1,
+        "miss": 3
+      },
+      "finance": {
+        "correct": 8,
+        "miss": 2
+      },
+      "marketing": {
+        "correct": 8,
+        "miss": 2
+      },
+      "manufacturing": {
+        "correct": 8,
+        "miss": 2
+      },
+      "logistics": {
+        "correct": 7,
+        "miss": 3
+      },
+      "saas": {
+        "correct": 6,
+        "wrong": 1,
+        "miss": 3
+      }
+    },
+    "skills": {
+      "aggregate": {
+        "correct": 6
+      },
+      "filtered": {
+        "correct": 5,
+        "wrong": 1
+      },
+      "count": {
+        "correct": 6
+      },
+      "distinct": {
+        "unverified": 1,
+        "correct": 5
+      },
+      "percentile": {
+        "correct": 5,
+        "miss": 1
+      },
+      "share": {
+        "miss": 2,
+        "correct": 4
+      },
+      "derived": {
+        "miss": 6
+      },
+      "multi_step": {
+        "miss": 6
+      },
+      "ask": {
+        "correct": 6
+      },
+      "stop": {
+        "correct": 6
+      }
+    }
+  },
+  "results": [
+    {
+      "name": "retail_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “Amount” by “Store”, highest first — “Bay” (7,448), “Lake” (3,876), “Hill” (3,437).",
+        "answered": true,
+        "direct": {
+          "measure": "Amount",
+          "group": "Store",
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Bay",
+              "value": 7448.0,
+              "count": 113
+            },
+            {
+              "label": "Lake",
+              "value": 3876.0,
+              "count": 53
+            },
+            {
+              "label": "Hill",
+              "value": 3437.0,
+              "count": 57
+            }
+          ],
+          "used": 223,
+          "total": 223,
+          "matched": 223,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "retail_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “Amount” — 4,225.",
+        "answered": true,
+        "direct": {
+          "measure": "Amount",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Store",
+              "op": "in",
+              "values": [
+                "Bay"
+              ]
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2024-04-01",
+              "end": "2024-04-30"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 4225.0,
+              "count": 58
+            }
+          ],
+          "used": 58,
+          "total": 223,
+          "matched": 58,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "retail_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Matching rows (Kind = “Return” · Units >= 3) — 17.",
+        "answered": true,
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "rows",
+          "predicate": [
+            {
+              "column": "Kind",
+              "op": "in",
+              "values": [
+                "Return"
+              ]
+            },
+            {
+              "column": "Units",
+              "op": ">=",
+              "value": 3.0,
+              "label": "3"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 223,
+          "matched": 223,
+          "used": 17,
+          "rows": [
+            {
+              "label": "",
+              "count": 17,
+              "value": 17.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "retail_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "associations",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "“Amount” differs by “Kind”.",
+        "answered": true,
+        "direct": null
+      },
+      "outcome": "unverified",
+      "note": "no verifiable direct answer"
+    },
+    {
+      "name": "retail_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "P75 “Amount” by “Store”, highest first — “Lake” (124.50), “Bay” (118), “Hill” (116.25).",
+        "answered": true,
+        "direct": {
+          "operation": "percentile",
+          "measure": "Amount",
+          "group": "Store",
+          "limit": null,
+          "ascending": false,
+          "percentile": 75.0,
+          "filters": [
+            {
+              "column": "Kind",
+              "op": "in",
+              "values": [
+                "Sale"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 223,
+          "matched": 203,
+          "used": 203,
+          "rows": [
+            {
+              "label": "Lake",
+              "count": 50,
+              "value": 124.5
+            },
+            {
+              "label": "Bay",
+              "count": 101,
+              "value": 118.0
+            },
+            {
+              "label": "Hill",
+              "count": 52,
+              "value": 116.25
+            }
+          ],
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "retail_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "retail_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "retail_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "retail_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “значение Profit”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "retail_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ReceiptID": "identifier",
+          "ShopperID": "identifier",
+          "Store": "category",
+          "Kind": "category",
+          "Amount": "measure",
+          "Units": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "period_outside"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "period_outside"
+        ],
+        "headline": "The data covers 2024-03-01 to 2024-04-27; it has nothing for 2023-11-01 – 2023-11-30.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "finance_01",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Median “SettlementHours” by “Rail”, highest first — “ACH” (40), “Card” (36.50), “Wire” (35.50).",
+        "answered": true,
+        "direct": {
+          "measure": "SettlementHours",
+          "group": "Rail",
+          "operation": "median",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "ACH",
+              "value": 40.0,
+              "count": 41
+            },
+            {
+              "label": "Card",
+              "value": 36.5,
+              "count": 86
+            },
+            {
+              "label": "Wire",
+              "value": 35.5,
+              "count": 38
+            }
+          ],
+          "used": 165,
+          "total": 165,
+          "matched": 165,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "finance_02",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “Amount” — 15,720.",
+        "answered": true,
+        "direct": {
+          "measure": "Amount",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Rail",
+              "op": "in",
+              "values": [
+                "Wire"
+              ]
+            },
+            {
+              "column": "Status",
+              "op": "in",
+              "values": [
+                "Posted"
+              ]
+            },
+            {
+              "column": "BookedDate",
+              "op": "dates",
+              "start": "2024-03-09",
+              "end": "2024-03-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 15720.0,
+              "count": 14
+            }
+          ],
+          "used": 14,
+          "total": 165,
+          "matched": 14,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "finance_03",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Matching rows (Amount > 1500 · Status = “Pending”) — 18.",
+        "answered": true,
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "строк",
+          "predicate": [
+            {
+              "column": "Amount",
+              "op": ">",
+              "value": 1500.0,
+              "label": "1500"
+            },
+            {
+              "column": "Status",
+              "op": "in",
+              "values": [
+                "Pending"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 165,
+          "matched": 165,
+          "used": 18,
+          "rows": [
+            {
+              "label": "",
+              "count": 18,
+              "value": 18.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "finance_04",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct values of “TransferID” — 104.",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "TransferID",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "Status",
+              "op": "in",
+              "values": [
+                "Posted"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 165,
+          "matched": 110,
+          "used": 110,
+          "rows": [
+            {
+              "label": "",
+              "count": 110,
+              "value": 104.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "finance_05",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "P80 “SettlementHours” — 62.",
+        "answered": true,
+        "direct": {
+          "operation": "percentile",
+          "measure": "SettlementHours",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "percentile": 80.0,
+          "filters": [
+            {
+              "column": "Rail",
+              "op": "in",
+              "values": [
+                "ACH"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 165,
+          "matched": 41,
+          "used": 41,
+          "rows": [
+            {
+              "label": "",
+              "count": 41,
+              "value": 62.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "finance_06",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Share of total “Amount” (Rail = “Wire”) — 22.61%.",
+        "answered": true,
+        "direct": {
+          "operation": "value_share",
+          "measure": "Amount",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "BookedDate",
+              "op": "dates",
+              "start": "2024-04-01",
+              "end": "2024-04-30"
+            }
+          ],
+          "predicate": [
+            {
+              "column": "Rail",
+              "op": "in",
+              "values": [
+                "Wire"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 165,
+          "matched": 64,
+          "used": 64,
+          "rows": [
+            {
+              "label": "",
+              "count": 64,
+              "value": 22.607617218755,
+              "numerator": 16953.0,
+              "denominator": 74988.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "percent"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "finance_07",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "finance_08",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "finance_09",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "group_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "group_column"
+        ],
+        "headline": "Which column should be used to group the rows for “Branch”?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "finance_10",
+      "observed": {
+        "proposed_roles": {
+          "BookedDate": "temporal",
+          "TransferID": "identifier",
+          "ClientID": "identifier",
+          "Rail": "category",
+          "Status": "category",
+          "Amount": "measure",
+          "Fee": "measure",
+          "SettlementHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "identifier_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "identifier_measure"
+        ],
+        "headline": "“TransferID” is an identifier, a label for each row, not a measure: its average or change means nothing. Which measure did you mean?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "marketing_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "“Search” had the highest total “Spend” at 9,392.",
+        "answered": true,
+        "direct": {
+          "measure": "Spend",
+          "group": "Channel",
+          "operation": "sum",
+          "ascending": false,
+          "limit": 1,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Search",
+              "value": 9392.0,
+              "count": 108
+            }
+          ],
+          "used": 216,
+          "total": 216,
+          "matched": 216,
+          "group_count": 3,
+          "selected_count": 1,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "marketing_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Average “Clicks” by “Campaign”, highest first — “B” (102.50), “D” (48.70), “C” (38), “A” (24.93).",
+        "answered": true,
+        "direct": {
+          "measure": "Clicks",
+          "group": "Campaign",
+          "operation": "mean",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Spend",
+              "op": ">=",
+              "value": 80.0,
+              "label": "80"
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2024-03-01",
+              "end": "2024-03-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "B",
+              "value": 102.5,
+              "count": 16
+            },
+            {
+              "label": "D",
+              "value": 48.7,
+              "count": 20
+            },
+            {
+              "label": "C",
+              "value": 38.0,
+              "count": 14
+            },
+            {
+              "label": "A",
+              "value": 24.928571428571427,
+              "count": 14
+            }
+          ],
+          "used": 64,
+          "total": 216,
+          "matched": 64,
+          "group_count": 4,
+          "selected_count": 4,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "marketing_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Matching rows (ClickRate >= 10% · Signups > 2) — 75.",
+        "answered": true,
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "rows",
+          "predicate": [
+            {
+              "column": "ClickRate",
+              "op": ">=",
+              "value": 0.1,
+              "label": "10%"
+            },
+            {
+              "column": "Signups",
+              "op": ">",
+              "value": 2.0,
+              "label": "2"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 216,
+          "matched": 216,
+          "used": 75,
+          "rows": [
+            {
+              "label": "",
+              "count": 75,
+              "value": 75.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "marketing_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct days in “Date” — 30.",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "Date",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "Signups",
+              "op": ">",
+              "value": 25.0,
+              "label": "25"
+            }
+          ],
+          "calendar_days": true,
+          "operation_source": "explicit",
+          "total": 216,
+          "matched": 34,
+          "used": 34,
+          "rows": [
+            {
+              "label": "",
+              "count": 34,
+              "value": 30.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "marketing_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "P90 “Spend” by “Channel”, highest first — “Search” (151.90), “Social” (147), “Email” (138.50).",
+        "answered": true,
+        "direct": {
+          "operation": "percentile",
+          "measure": "Spend",
+          "group": "Channel",
+          "limit": null,
+          "ascending": false,
+          "percentile": 90.0,
+          "operation_source": "explicit",
+          "total": 216,
+          "matched": 216,
+          "used": 216,
+          "rows": [
+            {
+              "label": "Search",
+              "count": 108,
+              "value": 151.89999999999998
+            },
+            {
+              "label": "Social",
+              "count": 54,
+              "value": 147.0
+            },
+            {
+              "label": "Email",
+              "count": 54,
+              "value": 138.5
+            }
+          ],
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "marketing_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Share of total “Clicks” by “Channel”, highest first — “Search” (57.26%), “Social” (32.06%), “Email” (10.68%).",
+        "answered": true,
+        "direct": {
+          "operation": "group_share",
+          "measure": "Clicks",
+          "group": "Channel",
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2024-04-01",
+              "end": "2024-04-30"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 216,
+          "matched": 92,
+          "used": 92,
+          "rows": [
+            {
+              "label": "Search",
+              "count": 46,
+              "value": 57.26411369917095,
+              "numerator": 2901.0,
+              "denominator": 5066.0
+            },
+            {
+              "label": "Social",
+              "count": 23,
+              "value": 32.056849585471774,
+              "numerator": 1624.0,
+              "denominator": 5066.0
+            },
+            {
+              "label": "Email",
+              "count": 23,
+              "value": 10.679036715357283,
+              "numerator": 541.0,
+              "denominator": 5066.0
+            }
+          ],
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "percent"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "marketing_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "marketing_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "marketing_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “AcquisitionCost”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "marketing_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Campaign": "category",
+          "Channel": "category",
+          "Impressions": "measure",
+          "Clicks": "measure",
+          "Spend": "measure",
+          "Signups": "measure",
+          "ClickRate": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "sum_rate"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "sum_rate"
+        ],
+        "headline": "Adding percentages can be misleading. Ask for the average per row or provide the underlying counts.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "manufacturing_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Median “CycleMinutes” by “Plant”, highest first — “Pine” (52), “Elm” (43).",
+        "answered": true,
+        "direct": {
+          "measure": "CycleMinutes",
+          "group": "Plant",
+          "operation": "median",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Pine",
+              "value": 52.0,
+              "count": 83
+            },
+            {
+              "label": "Elm",
+              "value": 43.0,
+              "count": 82
+            }
+          ],
+          "used": 165,
+          "total": 182,
+          "matched": 182,
+          "group_count": 2,
+          "selected_count": 2,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "manufacturing_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “Rejected” by “Plant”, highest first — “Pine” (487), “Elm” (308).",
+        "answered": true,
+        "direct": {
+          "measure": "Rejected",
+          "group": "Plant",
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Shift",
+              "op": "in",
+              "values": [
+                "Late"
+              ]
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2024-03-01",
+              "end": "2024-03-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Pine",
+              "value": 487.0,
+              "count": 29
+            },
+            {
+              "label": "Elm",
+              "value": 308.0,
+              "count": 26
+            }
+          ],
+          "used": 55,
+          "total": 182,
+          "matched": 55,
+          "group_count": 2,
+          "selected_count": 2,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "manufacturing_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Matching rows (Rejected <= 5) — 63.",
+        "answered": true,
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "rows",
+          "predicate": [
+            {
+              "column": "Rejected",
+              "op": "<=",
+              "value": 5.0,
+              "label": "5"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 182,
+          "matched": 182,
+          "used": 63,
+          "rows": [
+            {
+              "label": "",
+              "count": 63,
+              "value": 63.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "manufacturing_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct days in “Date” — 27.",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "Date",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "SetupMinutes",
+              "op": ">",
+              "value": 40.0,
+              "label": "40"
+            }
+          ],
+          "calendar_days": true,
+          "operation_source": "explicit",
+          "total": 182,
+          "matched": 40,
+          "used": 40,
+          "rows": [
+            {
+              "label": "",
+              "count": 40,
+              "value": 27.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "manufacturing_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "P85 “CycleMinutes” — 73.70.",
+        "answered": true,
+        "direct": {
+          "operation": "percentile",
+          "measure": "CycleMinutes",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "percentile": 85.0,
+          "filters": [
+            {
+              "column": "Plant",
+              "op": "in",
+              "values": [
+                "Elm"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 182,
+          "matched": 89,
+          "used": 82,
+          "rows": [
+            {
+              "label": "",
+              "count": 82,
+              "value": 73.69999999999999
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "manufacturing_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Ratio of totals “Rejected” / “Inspected” by “Shift”, highest first — “Late” (5.59%), “Early” (4.52%).",
+        "answered": true,
+        "direct": {
+          "operation": "ratio_of_totals",
+          "measure": "Rejected",
+          "group": "Shift",
+          "limit": null,
+          "ascending": false,
+          "denominator_column": "Inspected",
+          "operation_source": "explicit",
+          "total": 182,
+          "matched": 182,
+          "used": 182,
+          "rows": [
+            {
+              "label": "Late",
+              "count": 84,
+              "value": 5.588194476569367,
+              "numerator": 1208.0,
+              "denominator": 21617.0
+            },
+            {
+              "label": "Early",
+              "count": 98,
+              "value": 4.51743916776515,
+              "numerator": 1268.0,
+              "denominator": 28069.0
+            }
+          ],
+          "group_count": 2,
+          "selected_count": 2,
+          "unit": "percent"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "manufacturing_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "manufacturing_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “total run time”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "manufacturing_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_column"
+        ],
+        "headline": "Name a single matching column for each calculation. Use an ID for distinct entities.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "manufacturing_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "RunID": "identifier",
+          "Plant": "category",
+          "Shift": "category",
+          "Inspected": "measure",
+          "Rejected": "measure",
+          "CycleMinutes": "measure",
+          "SetupMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "period_outside"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "period_outside"
+        ],
+        "headline": "The data covers 2024-03-01 to 2024-04-15; it has nothing for 2024-12-01 – 2024-12-31.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "logistics_01",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Average “TransitHours” by “Zone”, highest first — “Metro” (74.19), “Remote” (70.66).",
+        "answered": true,
+        "direct": {
+          "measure": "TransitHours",
+          "group": "Zone",
+          "operation": "mean",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Metro",
+              "value": 74.18888888888888,
+              "count": 90
+            },
+            {
+              "label": "Remote",
+              "value": 70.66292134831461,
+              "count": 89
+            }
+          ],
+          "used": 179,
+          "total": 179,
+          "matched": 179,
+          "group_count": 2,
+          "selected_count": 2,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "logistics_02",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “Cost” by “Carrier”, highest first — “Swift” (1,574), “Go” (755), “Link” (650).",
+        "answered": true,
+        "direct": {
+          "measure": "Cost",
+          "group": "Carrier",
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "ArrivalDate",
+              "op": "dates",
+              "start": "2024-04-01",
+              "end": "2024-04-30"
+            },
+            {
+              "column": "Zone",
+              "op": "in",
+              "values": [
+                "Remote"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Swift",
+              "value": 1574.0,
+              "count": 22
+            },
+            {
+              "label": "Go",
+              "value": 755.0,
+              "count": 14
+            },
+            {
+              "label": "Link",
+              "value": 650.0,
+              "count": 10
+            }
+          ],
+          "used": 46,
+          "total": 179,
+          "matched": 46,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "logistics_03",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Matching rows (TransitHours > 200) — 0.",
+        "answered": true,
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "shipments",
+          "predicate": [
+            {
+              "column": "TransitHours",
+              "op": ">",
+              "value": 200.0,
+              "label": "200"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 179,
+          "matched": 179,
+          "used": 0,
+          "rows": [
+            {
+              "label": "",
+              "count": 0,
+              "value": 0.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "logistics_04",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct values of “ShipmentID” — 47.",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "ShipmentID",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "ShipDate",
+              "op": "dates",
+              "start": "2024-03-01",
+              "end": "2024-03-31"
+            },
+            {
+              "column": "TransitHours",
+              "op": ">=",
+              "value": 72.0,
+              "label": "72"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 179,
+          "matched": 47,
+          "used": 47,
+          "rows": [
+            {
+              "label": "",
+              "count": 47,
+              "value": 47.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "logistics_05",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "P90 “TransitHours” by “Carrier”, highest first — “Link” (122.20), “Swift” (116), “Go” (109.60).",
+        "answered": true,
+        "direct": {
+          "operation": "percentile",
+          "measure": "TransitHours",
+          "group": "Carrier",
+          "limit": null,
+          "ascending": false,
+          "percentile": 90.0,
+          "operation_source": "explicit",
+          "total": 179,
+          "matched": 179,
+          "used": 179,
+          "rows": [
+            {
+              "label": "Link",
+              "count": 39,
+              "value": 122.2
+            },
+            {
+              "label": "Swift",
+              "count": 87,
+              "value": 116.0
+            },
+            {
+              "label": "Go",
+              "count": 53,
+              "value": 109.60000000000001
+            }
+          ],
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "logistics_06",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "logistics_07",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "associations",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “опоздали только просроченные отправления”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "logistics_08",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "logistics_09",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_date"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_date"
+        ],
+        "headline": "Choose one date column with valid dates, for example “where OrderDate = 2025-02”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "logistics_10",
+      "observed": {
+        "proposed_roles": {
+          "ShipDate": "temporal",
+          "ArrivalDate": "temporal",
+          "ShipmentID": "identifier",
+          "Carrier": "category",
+          "Zone": "category",
+          "TransitHours": "measure",
+          "PromisedHours": "measure",
+          "Cost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "identifier_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "identifier_measure"
+        ],
+        "headline": "“ShipmentID” is an identifier, a label for each row, not a measure: its average or change means nothing. Which measure did you mean?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "saas_01",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “Revenue” by “Tier”, highest first — “Max” (14,308), “Plus” (9,198), “Core” (4,168).",
+        "answered": true,
+        "direct": {
+          "measure": "Revenue",
+          "group": "Tier",
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Max",
+              "value": 14308.0,
+              "count": 103
+            },
+            {
+              "label": "Plus",
+              "value": 9198.0,
+              "count": 105
+            },
+            {
+              "label": "Core",
+              "value": 4168.0,
+              "count": 106
+            }
+          ],
+          "used": 314,
+          "total": 314,
+          "matched": 314,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "saas_02",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Median “ActiveSeats” — 5.",
+        "answered": true,
+        "direct": {
+          "measure": "ActiveSeats",
+          "group": null,
+          "operation": "median",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Region",
+              "op": "in",
+              "values": [
+                "EMEA"
+              ]
+            },
+            {
+              "column": "WeekDate",
+              "op": "dates",
+              "start": "2024-04-01",
+              "end": "2024-04-30"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 5.0,
+              "count": 54
+            }
+          ],
+          "used": 54,
+          "total": 314,
+          "matched": 54,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "number"
+        }
+      },
+      "outcome": "wrong",
+      "note": "wrong value"
+    },
+    {
+      "name": "saas_03",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Matching rows (Tier = “Plus” or “Max” · ActiveSeats >= 5 · ActiveSeats <= 10) — 77.",
+        "answered": true,
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "rows",
+          "predicate": [
+            {
+              "column": "Tier",
+              "op": "in",
+              "values": [
+                "Plus",
+                "Max"
+              ]
+            },
+            {
+              "column": "ActiveSeats",
+              "op": ">=",
+              "value": 5.0,
+              "label": "5"
+            },
+            {
+              "column": "ActiveSeats",
+              "op": "<=",
+              "value": 10.0,
+              "label": "10"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 314,
+          "matched": 314,
+          "used": 77,
+          "rows": [
+            {
+              "label": "",
+              "count": 77,
+              "value": 77.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "saas_04",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct values of “AccountID” by “Tier”, highest first — “Core” (24), “Plus” (24), “Max” (23).",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "AccountID",
+          "group": "Tier",
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "WeekDate",
+              "op": "dates",
+              "start": "2024-04-01",
+              "end": "2024-04-30"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 314,
+          "matched": 135,
+          "used": 135,
+          "rows": [
+            {
+              "label": "Core",
+              "count": 45,
+              "value": 24.0
+            },
+            {
+              "label": "Plus",
+              "count": 46,
+              "value": 24.0
+            },
+            {
+              "label": "Max",
+              "count": 44,
+              "value": 23.0
+            }
+          ],
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "saas_05",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "saas_06",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Share of matching rows (ActiveSeats = 0) by “Region”, highest first — “EMEA” (18.52%), “APAC” (9.88%).",
+        "answered": true,
+        "direct": {
+          "operation": "row_share",
+          "measure": "rows",
+          "group": "Region",
+          "limit": null,
+          "ascending": false,
+          "entity": "rows",
+          "filters": [
+            {
+              "column": "WeekDate",
+              "op": "dates",
+              "start": "2024-04-01",
+              "end": "2024-04-30"
+            }
+          ],
+          "predicate": [
+            {
+              "column": "ActiveSeats",
+              "op": "=",
+              "value": 0.0,
+              "label": "0"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 314,
+          "matched": 135,
+          "used": 135,
+          "rows": [
+            {
+              "label": "EMEA",
+              "count": 54,
+              "value": 18.51851851851852,
+              "numerator": 10.0,
+              "denominator": 54.0
+            },
+            {
+              "label": "APAC",
+              "count": 81,
+              "value": 9.876543209876543,
+              "numerator": 8.0,
+              "denominator": 81.0
+            }
+          ],
+          "group_count": 2,
+          "selected_count": 2,
+          "unit": "percent"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "saas_07",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_column"
+        ],
+        "headline": "Name a single matching column for each calculation. Use an ID for distinct entities.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "saas_08",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_grain"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_grain"
+        ],
+        "headline": "One entity may have several rows. Ask for distinct IDs or explicitly count rows.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "saas_09",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_grain"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_grain"
+        ],
+        "headline": "One entity may have several rows. Ask for distinct IDs or explicitly count rows.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "saas_10",
+      "observed": {
+        "proposed_roles": {
+          "WeekDate": "temporal",
+          "AccountID": "identifier",
+          "Tier": "category",
+          "Region": "category",
+          "Seats": "category",
+          "ActiveSeats": "measure",
+          "Revenue": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "period_outside"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "period_outside"
+        ],
+        "headline": "The data covers 2024-03-01 to 2024-05-03; it has nothing for 2024-06-01 – 2024-06-30.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    }
+  ]
+}
