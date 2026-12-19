@@ -89,17 +89,8 @@ class CrossDomainTests(unittest.TestCase):
         self.assertEqual(score(self.questions["support_mean"], result)[0], "miss")
 
     def test_web_baseline(self):
-        solved = {
-            "support_urgent", "support_subset", "logistics_air", "factory_night",
-            "subscriptions_march", "subscriptions_seats",
-            "support_mean", "support_median", "support_fastest", "support_max",
-            "logistics_median", "logistics_parcels", "logistics_depots", "logistics_largest",
-            "factory_total", "factory_shift", "factory_lines", "factory_min",
-            "subscriptions_total", "subscriptions_plan", "subscriptions_winner", "subscriptions_median",
-        }
         for case in self.questions.values():
             with self.subTest(case=case.name):
                 result = ask(self.inputs[case.domain], case.question)
                 outcome, reason = score(case, result)
-                allowed = {"correct"} if case.name in solved or case.reason else {"correct", "miss"}
-                self.assertIn(outcome, allowed, (reason, result["headline"]))
+                self.assertEqual(outcome, "correct", (reason, result["headline"]))

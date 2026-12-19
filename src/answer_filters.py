@@ -199,7 +199,7 @@ def resolve_filters(scope, frame, roles, units):
     return conditions
 
 
-def filter_rows(frame, conditions):
+def filter_mask(frame, conditions):
     """Apply only bound predicates, never expressions supplied by the user."""
     mask = pd.Series(True, index=frame.index)
     for condition in conditions:
@@ -233,4 +233,8 @@ def filter_rows(frame, conditions):
         else:
             numbers = pd.to_numeric(series, errors="coerce")
             mask &= numbers.abs().lt(math.inf) & _OPS[op](numbers, condition["value"])
-    return frame.loc[mask.fillna(False)]
+    return mask.fillna(False)
+
+
+def filter_rows(frame, conditions):
+    return frame.loc[filter_mask(frame, conditions)]

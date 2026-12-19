@@ -1,0 +1,312 @@
+"""Counts, percentiles and shares with separate population and numerator conditions."""
+
+import math
+import re
+
+import pandas as pd
+
+from src.answer_filters import FilterIssue, filter_mask, resolve_filters, split_scope
+from src.change_effect import as_times
+from src.column_semantics import column_terms, is_rate_name
+from src.semantic_contract import infer_column_unit
+
+
+ROW_METRICS = {"count", "row_share", "row_distribution"}
+SHARES = {"row_share", "row_distribution", "value_share", "group_share", "ratio_of_totals"}
+METRICS = SHARES | {"percentile", "distinct", "count"}
+_PERCENTILE = re.compile(
+    r"(?:p|percentile |перцентиль )(\d{1,3}(?:\.\d+)?) (?:of )?(.+)"
+    r"|(\d{1,3}(?:\.\d+)?)(?:st|nd|rd|th|-й)? (?:percentile|перцентиль) (?:of )?(.+)", re.I)
+_COUNT = re.compile(r"(?:how many|count(?: of)?|number of|сколько|количество) (.+)", re.I)
+_SHARE = re.compile(r"(?:(?:what )?(?:share|percent|percentage|proportion) of |"
+                    r"(?:какая )?доля |(?:какой )?процент )(.+)", re.I)
+_ENTITIES = {
+    "ticket": ("tickets", "заявок"), "shipment": ("shipments", "отправлений"),
+    "invoice": ("invoices", "счетов"), "transaction": ("transactions", "транзакций"),
+    "order": ("orders", "заказов"), "batch": ("batches", "партий"), "delivery": ("deliveries", "доставок"),
+    "customer": ("customers", "клиентов"), "account": ("accounts", "аккаунтов"),
+    "user": ("users", "пользователей"),
+}
+_ENTITY = {word: name for name, words in _ENTITIES.items() for word in (name, *words)}
+_ROWS = r"rows?|records?|строк|записей|" + "|".join(_ENTITY)
+_RATIO = re.compile(r"(?:(?:overall )?[\w -]+ (?:percentage|percent|share): )?"
+                    r"(?:total|sum of|сумма) (.+?) (?:divided by|/|делить на) (?:total|sum of|сумма) (.+)", re.I)
+_DISTINCT = re.compile(r"(?:distinct|unique|уникальных|различных) (?:values of |значений )?(.+)", re.I)
+_DURATION = re.compile(r"(?:took |lasted )?(longer than|shorter than|over|under|at least|at most|"
+                       r"больше|меньше|дольше) (\d+(?:\.\d+)?) (minutes?|hours?|seconds?|минут\w*|час\w*|секунд\w*)", re.I)
+_TIME_UNITS = {"minutes": {"minutes", "minute", "mins", "min", "минут", "мин"},
+               "hours": {"hours", "hour", "hrs", "hr", "часов", "часы"},
+               "seconds": {"seconds", "second", "sec", "секунд"}}
+
+
+def _group(text):
+    parts = re.split(r" (?:by|по(?! \d{4}\b)) ", text, maxsplit=1, flags=re.I)
+    if len(parts) == 1:
+        return text, None, ""
+    group, scope = split_scope(parts[1])
+    return parts[0], group, scope
+
+
+def parse_metric(text):
+    """Read a complete descriptive request. Leave column binding to the reviewed schema."""
+    def plan(op, measure, scope="", **extra):
+        result = dict(operation=op, measure=measure, group=group, limit=None, ascending=False, **extra)
+        if scope or trailing:
+            result["scope"] = " ".join(x for x in (scope, trailing) if x)
+        return result
+
+    share = _SHARE.fullmatch(text)
+    count = _COUNT.fullmatch(re.sub(r"^distinct count of ", "count distinct ", text, flags=re.I))
+    percentile = _PERCENTILE.fullmatch(text)
+    ratio = _RATIO.fullmatch(share[1] if share else text)
+    if ratio:
+        tail, group, trailing = _group(ratio[2])
+        denominator, scope = split_scope(tail)
+        return plan("ratio_of_totals", ratio[1], scope, denominator_column=denominator,
+                    invalid=not share and ":" not in text)
+    if percentile:
+        level, rest = percentile.groups()[:2] if percentile[1] else percentile.groups()[2:]
+        rest, group, trailing = _group(rest)
+        measure, scope = split_scope(rest)
+        return plan("percentile", measure, scope, percentile=float(level))
+    if not (count or share):
+        return None
+    body, group, trailing = _group((count or share)[1])
+    if count and (distinct := _DISTINCT.fullmatch(body)):
+        body = re.sub(rf" had at least one (?:{_ROWS}) with ", " where ", distinct[1], flags=re.I)
+        name, scope = split_scope(body)
+        name = re.sub(r"(?: values)?(?: are there)?$", "", name, flags=re.I)
+        return plan("distinct", name, scope)
+    rows = re.fullmatch(rf"({_ROWS})(?: (.+))?", body, re.I)
+    if rows:
+        rest = rows[2] or ""
+        if share and group and not rest and not re.match(r"(?:where|with|где|с) ", trailing, re.I):
+            return plan("row_distribution", "rows", entity=rows[1])
+        parts = re.split(r"(?:^| )(?:had|have|with|where|где|с) ", rest, maxsplit=1, flags=re.I)
+        if len(parts) == 2:
+            scope, condition = parts
+        else:
+            scope, condition = "", rest
+        if not condition and re.match(r"(?:where|with|где|с) ", trailing, re.I):
+            condition, trailing = trailing, ""
+        # A trailing calendar period limits the denominator too. Never silently
+        # count out-of-period rows as failing the numerator test.
+        date = re.search(r" (?:in|during|on|за|в) (?:\d{4}(?:-\d{2}){0,2}|[a-zа-яё]+ \d{4})$", condition, re.I)
+        if date:
+            scope = (scope + date[0]).strip()
+            condition = condition[:date.start()]
+        return plan("row_share" if share else "count", "rows", scope, condition=condition, entity=rows[1])
+    if share:
+        body = re.sub(r"^(?:total|all|общей|всей) ", "", body, flags=re.I)
+        parts = re.split(r" (?:came from|comes from|from|for|where|приходится на|от|для|где) ",
+                         body, maxsplit=1, flags=re.I)
+        if len(parts) == 2:
+            measure, scope = split_scope(parts[0])
+            condition, period = split_scope(parts[1])
+            return plan("value_share", measure, " ".join(x for x in (scope, period) if x), condition=condition)
+        if group:
+            measure, scope = split_scope(body)
+            return plan("group_share", measure, scope)
+        return plan("value_share", body, invalid=True)
+    return None
+
+
+def _key(name):
+    return re.sub(r"[\s_-]+", "", name.casefold())
+
+
+def _field(name, roles, *, kind=None):
+    matches = [c for c in roles if _key(c) == _key(name)]
+    if not matches and name.casefold() in {"выручки", "выручка"}:
+        matches = [c for c in roles if _key(c) in {"выручка", "revenue"}]
+    if len(matches) != 1 or (kind and roles[matches[0]] != kind):
+        raise FilterIssue("metric_column")
+    return matches[0]
+
+
+def _predicate(text, frame, roles, units):
+    """Resolve an implied duration only if exactly one measure names that time unit."""
+    duration = _DURATION.fullmatch(text)
+    if duration:
+        op, number, suffix = duration.groups()
+        names = _duration_terms(suffix)
+        candidates = [c for c, role in roles.items() if role == "measure" and column_terms(c) & names]
+        if len(candidates) != 1:
+            raise FilterIssue("metric_column")
+        op = {"longer than": ">", "shorter than": "<", "дольше": ">"}.get(op.casefold(), op)
+        text = f"{candidates[0]} {op} {number}"
+    # Explicit duration columns may carry the unit in the question instead of the header.
+    suffix = re.fullmatch(r"([\w-]+) (.+ \d+(?:\.\d+)?) (minutes?|hours?|seconds?|минут\w*|час\w*|секунд\w*)",
+                          text, re.I)
+    if suffix:
+        name, test, unit = suffix.groups()
+        column = _field(name, roles, kind="measure")
+        terms = column_terms(column)
+        if not terms & (_duration_terms(unit) | {"duration", "downtime", "время", "простой"}):
+            raise FilterIssue("filter_unit")
+        if any(terms & labels and labels != _duration_terms(unit) for labels in _TIME_UNITS.values()):
+            raise FilterIssue("filter_unit")
+        text = f"{name} {test}"
+    conditions = resolve_filters(text, frame, roles, units)
+    if suffix:
+        conditions[0]["time_unit"] = next(k for k, v in _TIME_UNITS.items() if v == _duration_terms(unit))
+    return conditions
+
+
+def _duration_terms(word):
+    word = word.casefold()
+    if word.startswith(("min", "мин")):
+        return _TIME_UNITS["minutes"]
+    if word.startswith(("hour", "час")):
+        return _TIME_UNITS["hours"]
+    return _TIME_UNITS["seconds"]
+
+
+def _entity_id(entity, roles):
+    return [c for c in roles if _key(c) in {entity + "id", entity + "key", entity + "number"}]
+
+
+def _check_grain(entity, frame, roles):
+    """A repeated business key or an aggregated count contradicts one event per row."""
+    ids = _entity_id(entity, roles)
+    if len(ids) == 1:
+        keys = frame[ids[0]].astype("string").str.strip()
+        if keys.isna().any() or keys.eq("").any() or keys.duplicated().any():
+            raise FilterIssue("metric_grain")
+        return
+    counts = {entity + "count", *_ENTITIES[entity]}
+    if (ids or entity in {"user", "customer", "account"}
+            or any(_key(c) in counts and roles[c] == "measure" for c in roles)):
+        raise FilterIssue("metric_grain")
+
+
+def bind_metric(plan, frame, roles, units):
+    op, measure = plan["operation"], plan["measure"]
+    if plan.pop("invalid", False) or plan.get("percentile", 0) > 100:
+        raise FilterIssue("metric_scope")
+    if plan["group"]:
+        plan["group"] = _field(plan["group"], roles, kind="category")
+    if op == "distinct":
+        if measure.casefold() in {"dates", "days", "дат", "дней"}:
+            dates = [c for c, role in roles.items() if role == "temporal"]
+            if len(dates) != 1:
+                raise FilterIssue("filter_date")
+            plan.update(measure=dates[0], calendar_days=True)
+        elif entity := _ENTITY.get(measure.casefold()):
+            ids = _entity_id(entity, roles)
+            if len(ids) != 1:
+                raise FilterIssue("metric_column")
+            plan["measure"] = ids[0]
+        else:
+            plan["measure"] = _field(measure, roles)
+    elif op in ROW_METRICS:
+        entity = _ENTITY.get(plan["entity"].casefold())
+        if entity:
+            _check_grain(entity, frame, roles)
+    else:
+        source_units = []
+        for key in ("measure", "denominator_column"):
+            if key not in plan:
+                continue
+            column = plan[key] = _field(plan[key], roles, kind="measure")
+            unit = units.get(column) or infer_column_unit(frame, column, {"role": "measure", "is_numeric": True})
+            if op in SHARES and (unit in {"ratio", "percent"} or is_rate_name(column)):
+                raise FilterIssue("sum_rate")
+            source_units.append(unit)
+        if "currency" in source_units and len(set(source_units)) > 1:
+            raise FilterIssue("metric_scope")
+        if plan.get("denominator_column") == plan["measure"]:
+            raise FilterIssue("metric_scope")
+    condition = plan.pop("condition", "")
+    if condition:
+        plan["predicate"] = _predicate(condition, frame, roles, units)
+        if op in SHARES and any(item["op"] == "dates" for item in plan["predicate"]):
+            raise FilterIssue("metric_scope")
+    elif op in {"value_share", "row_share"}:
+        raise FilterIssue("metric_scope")
+    plan["operation_source"] = "explicit"
+
+
+def _complete_numbers(series):
+    values = pd.to_numeric(series, errors="coerce").astype(float)
+    if not values.abs().lt(math.inf).all():
+        raise FilterIssue("metric_incomplete")
+    return values
+
+
+def calculate_metric(frame, plan, total):
+    """Use identical eligible rows for each part of a fraction, including grouped results."""
+    operation, measure, group = plan["operation"], plan["measure"], plan["group"]
+    frame = frame.reset_index(drop=True)
+    if frame.empty:
+        raise FilterIssue("filter_empty")
+    if group and (frame[group].isna() | frame[group].astype(str).str.strip().eq("")).any():
+        raise FilterIssue("metric_incomplete")
+    if operation in ROW_METRICS or operation == "value_share":
+        for condition in plan.get("predicate", []):
+            series = frame[condition["column"]]
+            if (series.isna() | series.astype(str).str.strip().eq("")).any():
+                raise FilterIssue("metric_incomplete")
+            if condition["op"] not in {"in", "!=", "dates"}:
+                _complete_numbers(series)
+        selected = filter_mask(frame, plan.get("predicate", []))
+    if operation in ROW_METRICS:
+        values = selected.astype(int)
+    elif operation == "distinct":
+        values = frame[measure]
+        if plan.get("calendar_days"):
+            try:
+                values = as_times(values).dt.normalize()
+            except (TypeError, AttributeError, ValueError) as error:
+                raise FilterIssue("filter_date") from error
+            if (frame[measure].notna() & values.isna()).any():
+                raise FilterIssue("filter_date")
+        elif not pd.api.types.is_numeric_dtype(values):
+            values = values.astype("string").str.strip().replace("", pd.NA)
+    elif operation == "percentile":
+        values = pd.to_numeric(frame[measure], errors="coerce").astype(float)
+        values = values.where(values.abs().lt(math.inf))
+    else:
+        values = _complete_numbers(frame[measure])
+        if values.lt(0).any():
+            raise FilterIssue("share_invalid")
+    if operation == "ratio_of_totals":
+        base = _complete_numbers(frame[plan["denominator_column"]])
+        if (values > base).any():
+            raise FilterIssue("share_invalid")
+    elif operation == "value_share":
+        base, values = values, values.where(selected, 0)
+
+    # A scalar is one group. Compute over all groups before limiting the display.
+    labels = frame[group] if group else pd.Series("", index=frame.index)
+    groups = values.groupby(labels, sort=False, observed=True)
+    counts = groups.count()
+    if counts.eq(0).any():
+        raise FilterIssue("metric_incomplete")
+    if operation == "percentile":
+        scores = groups.quantile(plan["percentile"] / 100, interpolation="linear")
+    elif operation == "distinct":
+        scores = groups.nunique()
+    elif operation == "count":
+        scores = counts = groups.sum()
+    else:
+        numerators = groups.sum()
+        if operation == "row_share":
+            denominators = counts
+        elif operation in {"group_share", "row_distribution"}:
+            denominators = pd.Series(values.sum(), index=counts.index)
+        else:
+            denominators = base.groupby(labels, sort=False, observed=True).sum()
+        if not (denominators.gt(0) & denominators.lt(math.inf)).all():
+            raise FilterIssue("share_invalid")
+        scores = (numerators / denominators) * 100
+    if not scores.abs().lt(math.inf).all():
+        raise FilterIssue("metric_incomplete")
+    rows = []
+    for label, value in scores.sort_values(ascending=False, kind="stable").head(10).items():
+        row = dict(label=str(label), count=int(counts.loc[label]), value=float(value))
+        if operation in SHARES:
+            row.update(numerator=float(numerators.loc[label]), denominator=float(denominators.loc[label]))
+        rows.append(row)
+    return dict(plan, total=total, matched=len(frame), used=int(counts.sum()),
+                rows=rows, group_count=len(counts), selected_count=len(counts))

@@ -33,12 +33,15 @@ import pandas as pd
 from src.answer_filters import FilterIssue, resolve_filters
 from src.column_semantics import is_count_name, is_rate_name
 from src.direct_answers import default_operation
+from src.question_metrics import METRICS, bind_metric
 
 CONTRACT = "question-check-v1"
 ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_tasks", "unclear_task",
              "missing_change_date", "missing_target", "missing_measure", "group_column", "calculation_scope",
-             "ambiguous_operation", "rate_operation", "filter_unclear", "filter_ambiguous", "filter_date", "filter_unit")
-STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate", "filter_empty")
+             "ambiguous_operation", "rate_operation", "filter_unclear", "filter_ambiguous", "filter_date", "filter_unit",
+             "metric_column", "metric_scope", "metric_grain")
+STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate", "filter_empty",
+              "share_invalid", "metric_incomplete")
 MAX_OPTIONS = 6
 
 _RU = re.compile(r"[а-яё]", re.IGNORECASE)
@@ -483,11 +486,15 @@ def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mappi
     question = " ".join(question.split())
     if plan["limit"] is not None and not 1 <= plan["limit"] <= 10:
         return [_item("calculation_scope")]
-    if scope := plan.pop("scope", ""):
-        try:
+    try:
+        if scope := plan.pop("scope", ""):
             plan["filters"] = resolve_filters(scope, frame, roles, units)
-        except FilterIssue as issue:
-            return [_item(issue.code, issue.values)]
+        if plan["operation"] in METRICS:
+            bind_metric(plan, frame, roles, units)
+            result["calculation"] = plan
+            return []
+    except FilterIssue as issue:
+        return [_item(issue.code, issue.values)]
     for key, role in (("measure", "measure"), ("group", "category")):
         phrase = plan[key]
         if phrase is None:

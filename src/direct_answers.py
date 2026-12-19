@@ -9,6 +9,7 @@ import pandas as pd
 
 from src.answer_filters import filter_rows, split_scope
 from src.column_semantics import column_terms, is_count_name, is_rate_name
+from src.question_metrics import METRICS, calculate_metric, parse_metric
 
 
 _RANK = re.compile(
@@ -38,9 +39,13 @@ _PREFIX = re.compile(r"^(?:(?:what is|what's|what was|show(?: me)?|calculate|giv
 def parse_calculation(question: str) -> dict | None:
     """Recognize a whole request, never an aggregate mentioned inside a different task."""
     text = " ".join(question.strip().rstrip("?.!").split())
+    core = _PREFIX.sub("", text, count=1)
+    # "Какая доля ... больше 35" uses a threshold, not a request to rank groups.
+    if metric := parse_metric(core):
+        return metric
     rank = _RANK_RU.fullmatch(text)
     if not rank:
-        text = _PREFIX.sub("", text, count=1)
+        text = core
         rank = _RANK.fullmatch(text) or _TOP.fullmatch(text)
     group = None
     limit = None
@@ -97,11 +102,13 @@ def default_operation(column: str, unit: str | None = None) -> str | None:
 
 def calculate(frame: pd.DataFrame, plan: dict) -> dict | None:
     """Compute only from complete, finite rows. Keep ties at the requested boundary."""
-    if "scope" in plan:
+    if "scope" in plan or "condition" in plan:
         return None  # Only the resolved plan may run.
     total = len(frame)
     if plan.get("filters"):
         frame = filter_rows(frame, plan["filters"])
+    if plan["operation"] in METRICS:
+        return calculate_metric(frame, plan, total)
     measure, group = plan["measure"], plan["group"]
     values = pd.to_numeric(frame[measure], errors="coerce").astype(float)
     valid = values.notna() & values.abs().lt(float("inf"))

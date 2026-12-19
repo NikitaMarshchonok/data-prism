@@ -1,11 +1,20 @@
 """Display a descriptive answer in either language from the same stored numbers."""
 
 from src.core.contract import Check, Finding
+from src.answer_filters import FilterIssue
 from src.direct_answers import calculate
+from src.question_metrics import ROW_METRICS, SHARES
 from src.semantic_contract import infer_column_unit
 
 
 _LABELS = {
+    "count": ("Matching rows", "Подходящих строк"),
+    "distinct": ("Distinct values of", "Уникальных значений"),
+    "row_share": ("Share of matching rows", "Доля подходящих строк"),
+    "row_distribution": ("Share of all rows", "Доля всех строк"),
+    "group_share": ("Share of total", "Доля от суммы"),
+    "value_share": ("Share of total", "Доля от суммы"),
+    "ratio_of_totals": ("Ratio of totals", "Отношение сумм"),
     "sum": ("Total", "Сумма"),
     "mean": ("Average", "Среднее"),
     "median": ("Median", "Медиана"),
@@ -22,19 +31,30 @@ def add_calculation(gate, frame, profiles, domain):
     code = "calculation_unavailable"
     if plan:
         measure = plan["measure"]
-        profile = profiles[measure]
-        unit = profile.get("unit") or infer_column_unit(frame, measure, profile)
-        money = unit == "currency" or any(metric["column"] == measure and metric["kind"] == "money"
-                                         for metric in domain.get("metrics", []))
+        op = plan["operation"]
+        unit = "count"
+        measured = op not in ROW_METRICS and op != "distinct"
+        if measured:
+            profile = profiles[measure]
+            unit = profile.get("unit") or infer_column_unit(frame, measure, profile)
+        money = unit == "currency" or any(metric["column"] in {measure, plan.get("denominator_column")}
+                                         and metric["kind"] == "money" for metric in domain.get("metrics", []))
         mixed = any(check["id"] == "mixed_currency" and check["status"] == "failed"
                     for check in domain.get("checks", []))
-        if mixed and money:
+        if mixed and money and measured:
             code = "mixed_currency"
         elif unit in {"ratio", "percent"} and plan["operation"] == "sum":
             code = "sum_rate"
-        elif direct := calculate(frame, plan):
-            gate["direct_answer"] = dict(direct, unit=unit)
-            return
+        else:
+            try:
+                direct = calculate(frame, plan)
+            except FilterIssue as issue:
+                gate.update(status="stop", codes=[issue.code],
+                            items=[dict(code=issue.code, kind="stop", values=issue.values)])
+                return
+            if direct:
+                gate["direct_answer"] = dict(direct, unit="percent" if op in SHARES else unit)
+                return
     gate.update(status="stop", codes=[code], items=[{"code": code, "kind": "stop"}])
 
 
@@ -212,13 +232,9 @@ def _scenario_wording(answer, russian):
     return head, " ".join(notes)
 
 
-def filter_note(answer, language):
-    """Display the resolved predicates and population beside the first number."""
-    if not answer or not answer.get("filters"):
-        return ""
-    ru = language == "ru"
+def _conditions(filters, ru):
     parts = []
-    for condition in answer["filters"]:
+    for condition in filters:
         column, op = condition["column"], condition["op"]
         if op == "dates":
             start, end = condition["start"], condition["end"]
@@ -228,8 +244,19 @@ def filter_note(answer, language):
             values = (" или " if ru else " or ").join(f"“{v}”" for v in condition["values"])
             parts.append(f"{column} {'=' if op == 'in' else '≠'} {values}")
         else:
-            parts.append(f"{column} {op} {condition['label']}")
-    conditions = " · ".join(parts)
+            unit = condition.get("time_unit", "")
+            if ru:
+                unit = {"minutes": "мин", "seconds": "с", "hours": "ч"}.get(unit, "")
+            parts.append(f"{column} {op} {condition['label']} {unit}".rstrip())
+    return " · ".join(parts)
+
+
+def filter_note(answer, language):
+    """Display the resolved predicates and population beside the first number."""
+    if not answer or not answer.get("filters"):
+        return ""
+    ru = language == "ru"
+    conditions = _conditions(answer["filters"], ru)
     matched, total = answer["matched"], answer["total"]
     if ru:
         return (f"{conditions}. Под условия подходят {matched} из {total} строк. "
@@ -246,16 +273,45 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
         return _change_wording(answer, russian)
     start, end = ("«", "»") if russian else ("“", "”")
     metric = f"{start}{answer['measure']}{end}"
-    label = _LABELS[answer["operation"]][int(russian)]
+    op = answer["operation"]
+    if answer.get("calendar_days"):
+        label = "Уникальных дней в" if russian else "Distinct days in"
+    elif op == "percentile":
+        label = f"P{answer['percentile']:g}"
+    else:
+        label = _LABELS[op][int(russian)]
+    if op in ROW_METRICS:
+        metric = ""
+    if op == "ratio_of_totals":
+        metric += f" / {start}{answer['denominator_column']}{end}"
+    if answer.get("predicate"):
+        metric += " (" + _conditions(answer["predicate"], russian) + ")"
+    title = f"{label} {metric.strip()}".strip()
     rows = answer["rows"]
     numbers = [_number(row["value"], russian, answer["unit"]) for row in rows]
     used, total = answer["used"], answer.get("matched", answer["total"])
     coverage = f"Учтено строк {used} из {total}." if russian else f"Based on {used} of {total} rows."
-    if used < total:
-        coverage += (" Строки без группы или числового значения пропущены." if russian else
-                     " Rows without a group or a numeric value were excluded.")
+    if op == "count":
+        coverage = (f"Подходят {used} из {total} строк." if russian else
+                    f"{used} of {total} rows met all conditions.")
+    elif used < total:
+        coverage += (" Строки без подходящего значения пропущены." if russian else
+                     " Rows without a usable value were excluded.")
+    if op in ROW_METRICS:
+        coverage += (" Каждая строка считается одним наблюдением." if russian else
+                     " Each row counts as one observation.")
+    if op == "percentile":
+        coverage += (" Между соседними значениями применена линейная интерполяция." if russian else
+                     " Uses linear interpolation between adjacent sorted values.")
+    if op in SHARES:
+        fractions = []
+        for row in rows:
+            prefix = f"{start}{row['label']}{end} " if answer["group"] else ""
+            fractions.append(prefix + " / ".join(_number(row[k], russian, "number")
+                                                  for k in ("numerator", "denominator")))
+        coverage += (" Часть и итог — " if russian else " Part and total — ") + ", ".join(fractions) + "."
     if not answer["group"]:
-        return f"{label} {metric} — {numbers[0]}.", coverage
+        return f"{title} — {numbers[0]}.", coverage
 
     group = f"{start}{answer['group']}{end}"
     order = ("по возрастанию", "lowest first") if answer["ascending"] else ("по убыванию", "highest first")
@@ -268,8 +324,8 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
             headline = f"{names} had the {extreme[1]} {label.lower()} {metric} at {numbers[0]}."
     else:
         listing = [f"{start}{row['label']}{end} ({number})" for row, number in zip(rows, numbers)]
-        heading = (f"{label} {metric} по {group}, {order[0]}" if russian else
-                   f"{label} {metric} by {group}, {order[1]}")
+        heading = (f"{title} по {group}, {order[0]}" if russian else
+                   f"{title} by {group}, {order[1]}")
         headline = f"{heading} — {', '.join(listing)}."
     details = ", ".join(f"{start}{row['label']}{end} ({row['count']})" for row in rows)
     group_count = answer["group_count"]
@@ -301,7 +357,8 @@ def direct_finding(answer: dict) -> Finding:
             limitations=("Segment changes locate the difference. They do not establish its cause.",),
         )
     columns = (answer["measure"], answer["group"]) if answer["group"] else (answer["measure"],)
-    status = "warning" if answer["used"] < answer.get("matched", answer["total"]) else "passed"
+    omitted = answer["used"] < answer.get("matched", answer["total"])
+    status = "warning" if omitted and answer["operation"] != "count" else "passed"
     checks = [Check("Rows used", status, details)]
     if answer.get("filters"):
         checks.insert(0, Check("Filters", "passed", filter_note(answer, "en")))
