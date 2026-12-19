@@ -13,7 +13,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.column_semantics import column_terms, profile_dataframe_columns
+from src.column_semantics import column_terms, is_count_name, is_rate_name, profile_dataframe_columns
 
 
 SEMANTIC_CONTRACT_VERSION = "confirmed-semantic-contract-v1"
@@ -30,7 +30,6 @@ _CURRENCY_TERMS = {
     "amount", "cost", "expense", "income", "margin", "price", "profit",
     "revenue", "sales", "spend",
 }
-_PERCENT_TERMS = {"percentage", "percent", "pct", "rate", "ratio", "share"}
 _COUNT_TERMS = {"cnt", "count", "quantity", "records", "units", "volume"}
 
 
@@ -57,14 +56,17 @@ def _inferred_unit(
     if profile.get("role") != "measure" or not profile.get("is_numeric"):
         return "none"
     terms = column_terms(column)
-    if terms & _CURRENCY_TERMS:
-        return "currency"
-    if terms & _PERCENT_TERMS:
+    if is_rate_name(column):
         values = pd.to_numeric(dataframe[column], errors="coerce").dropna()
         if values.empty or float(values.abs().max()) <= 1.5:
             return "ratio"
         return "percent"
-    if terms & _COUNT_TERMS and profile.get("is_integer_like"):
+    if is_count_name(column) and profile.get("is_integer_like"):
+        return "count"
+    if terms & _CURRENCY_TERMS:
+        return "currency"
+    if (terms & _COUNT_TERMS and not terms & {"per", "price", "average", "avg", "median"}
+            and profile.get("is_integer_like")):
         return "count"
     return "number"
 

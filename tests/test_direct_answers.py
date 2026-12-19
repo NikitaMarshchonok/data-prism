@@ -10,9 +10,10 @@ import pandas as pd
 
 from src.demo_data import DEMO_DATASET_ID, DEMO_PROMPT, create_saas_growth_demo
 from src.direct_answers import calculate
+from src.semantic_contract import infer_semantic_contract
 from vibedash.generator_bridge import generate_dashboard_data
 from vibedash.question_gate import check_upload
-from vibedash.spec import VizSpec
+from vibedash.spec import VizSpec, parse_prompt_to_viz_spec
 from vibedash.two_level_report import report_in
 
 
@@ -60,6 +61,83 @@ class DirectAnswerTests(unittest.TestCase):
                 rows = calculate(frame, plan)["rows"]
                 self.assertEqual([row["label"] for row in rows], labels)
                 self.assertEqual([row["value"] for row in rows], values)
+
+    def test_unequal_group_sizes_reverse_the_winner(self):
+        frame = pd.DataFrame({"Depot": ["Port"] * 4 + ["East"] * 2, "Parcels": [4, 5, 5, 6, 8, 10]})
+        for question, operation, winner, value in [
+            ("Which Depot shipped the most Parcels?", "sum", "Port", 20),
+            ("Какой склад отправил больше всего посылок?", "sum", "Port", 20),
+            ("Which Depot shipped the fewest Parcels?", "sum", "East", 18),
+            ("Which Depot has the highest average Parcels?", "mean", "East", 9),
+            ("Which Depot has the lowest median Parcels?", "median", "Port", 5),
+            ("Which Depot has the highest maximum Parcels?", "max", "East", 10),
+            ("Which Depot has the lowest minimum Parcels?", "min", "Port", 4),
+        ]:
+            with self.subTest(question=question):
+                plan = check_upload(frame, question)["calculation"]
+                self.assertEqual(plan["operation"], operation)
+                self.assertEqual(plan["operation_source"], "inferred" if operation == "sum" else "explicit")
+                rows = calculate(frame, plan)["rows"]
+                self.assertEqual([(r["label"], r["value"]) for r in rows], [(winner, value)])
+
+    def test_counts_across_fields_do_not_turn_codes_prices_or_text_into_totals(self):
+        frame = pd.DataFrame({"Team": ["Red", "Blue"] * 12})
+        for column in ("Calls", "TicketsClosed", "FaultCount", "NumberOfFailures", "Дефекты", "Impressions"):
+            frame[column] = [1, 3, 2, 4] * 6
+        frame["DefectCode"] = frame["ParcelsID"] = frame["Дефекты"]
+        frame["Parcels"] = ["small", "medium", "large"] * 8
+        frame["DefectRate"] = frame["RevenueRate"] = [0.1, 0.2] * 12
+        frame["UnitPrice"] = [10, 11] * 12
+        columns = {c["name"]: c for c in infer_semantic_contract(frame)["columns"]}
+        for column in list(frame)[1:7]:
+            with self.subTest(column=column):
+                self.assertEqual((columns[column]["role"], columns[column]["unit"]), ("measure", "count"))
+                plan = check_upload(frame, f"{column} by Team")["calculation"]
+                self.assertEqual(plan["operation"], "sum")
+        self.assertEqual(columns["ParcelsID"]["role"], "identifier")
+        self.assertEqual(columns["DefectCode"]["role"], "category")
+        self.assertEqual(columns["Parcels"]["role"], "category")
+        self.assertEqual(columns["RevenueRate"]["unit"], "ratio")
+        self.assertEqual(check_upload(frame, "UnitPrice by Team")["calculation"]["operation"], "mean")
+        self.assertEqual(check_upload(frame, "Total RevenueRate")["codes"], ["sum_rate"])
+
+    def test_ambiguous_operations_ask_and_preserve_direction_and_group(self):
+        frame = pd.DataFrame({"Store": ["A", "B"] * 16, "Metric": [5.5, 6.2] * 16,
+                              "ReturnRate": [0.05, 0.3] * 16})
+        for column, code, choices in [("Metric", "ambiguous_operation", ["sum", "mean", "median"]),
+                                      ("ReturnRate", "rate_operation", ["mean", "median"])]:
+            question = f"Bottom 2 Stores by {column}"
+            gate = check_upload(frame, question)
+            self.assertEqual(gate["codes"], [code])
+            self.assertNotIn("calculation", gate)
+            plans = [check_upload(frame, o["question"])["calculation"] for o in gate["items"][0]["options"]]
+            self.assertEqual([p["operation"] for p in plans], choices)
+            for plan in plans:
+                self.assertEqual((plan["measure"], plan["group"], plan["limit"], plan["ascending"]),
+                                 (column, "Store", 2, True))
+
+    def test_reviewed_ratio_overrides_count_name_and_no_related_measure_is_substituted(self):
+        frame = pd.DataFrame({"Depot": ["A", "B"] * 15, "Parcels": [0.2, 0.5] * 15})
+        contract = infer_semantic_contract(frame, confirmed=True)
+        contract["columns"][1]["unit"] = "ratio"
+        dashboard = generate_dashboard_data(frame, VizSpec(title="Counts"), prompt="Parcels by Depot",
+                                            semantic_contract=contract)
+        self.assertEqual(dashboard["question_check"]["codes"], ["rate_operation"])
+        self.assertFalse(dashboard["two_level_report"]["answer"])
+        for column in ["ParcelPrice", "ParcelsPerShipment", "ParcelsRate", "AverageParcels"]:
+            gate = check_upload(frame.rename(columns={"Parcels": column}), "Total Parcels by Depot")
+            self.assertEqual(gate["status"], "ask", column)
+
+    @patch("vibedash.spec._improve_with_ollama", return_value=None)
+    def test_automatic_grouped_chart_matches_the_calculation(self, _improve):
+        frame = pd.DataFrame({"Depot": ["A", "B"] * 15, "Parcels": [3, 4, 6] * 10})
+        for operation in ("", "Average ", "Median ", "Minimum ", "Maximum "):
+            question = f"{operation}Parcels by Depot"
+            spec = parse_prompt_to_viz_spec(question, list(frame), dataframe=frame)
+            chart = next(c for c in spec.charts if c.group == "Depot")
+            plan = check_upload(frame, question)["calculation"]
+            self.assertEqual((chart.agg, chart.y), (plan["operation"], plan["measure"]))
+            self.assertEqual(spec.metrics[0].expr, f"{chart.agg}(Parcels)")
 
     def test_scalar_calculations_exclude_missing_values(self):
         frame = pd.DataFrame({"revenue": [-2.0, 0.0, 7.5, None, 10.0]})
