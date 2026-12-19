@@ -95,6 +95,46 @@ or more orders than visits disable the affected split. The original segment chan
 visible when a segment is absent in one month or net revenue is negative. The calculation
 attributes an observed change arithmetically. It cannot identify a causal intervention.
 
+### Revenue scenarios
+
+Choose **Revenue scenarios** on the upload page or use the calculator in a
+revenue breakdown. A scenario answers a conditional question with arithmetic.
+It does not predict demand, project costs or establish that a change is achievable.
+
+| Question | Interpretation |
+| --- | --- |
+| What if traffic increases by 15%? | Multiply visits by 1.15 at fixed conversion and order value. |
+| What if conversion reaches 10%? | Set orders per visit to 0.10. Increasing conversion **by** 10% instead multiplies its original value by 1.10. |
+| What if traffic increases by 15% and conversion reaches 10%? | Apply both assumptions to the same observed month. |
+| What average order value do we need to reach 50,000 in revenue? | Divide the target by observed orders, rounding the required average up to the next cent when necessary. |
+
+Direct questions use the latest complete month in the upload, or all uploaded rows
+when there is no time axis. A historical breakdown opens the calculator on the
+later month of that comparison. The calculation uses positive revenue and complete
+counts. A total uses pooled counts, never an average of segment conversion rates.
+Use the selector to explore one available segment at a time. Changing the scope
+resets the calculator. Apply other filters to the data before uploading.
+
+Each factor's individual scenario is observed revenue times its new value divided
+by its observed value. **Combine changes** multiplies the independent ratios before
+rounding to cents. Orders and average order value can change together. Orders
+cannot change alongside traffic or conversion, which already determine orders.
+The same rule applies to average order value and its components. Units sold can
+be combined with revenue per unit. Price here means realized revenue per unit.
+
+**Compare separately** allows alternatives that overlap and highlights the
+highest revenue among the edited rows, including ties. For 24,000 in revenue,
+22,500 visits and 2,050 orders, traffic up 15% gives 27,600. Conversion set
+to 10% gives 26,341.46. Combining them gives 30,292.68. The two standalone
+gains do not add up to the combined gain because the conversion change applies
+to the additional traffic too.
+
+Counts in a hypothetical scenario can be fractional. Calculations use exact
+ratios and round monetary outputs to the nearest cent, with even ties.
+Editing the calculator leaves the original answer and uploaded data unchanged.
+The standalone HTML opens with the original question's assumptions. Interactive
+edits stay in memory and disappear on reload.
+
 ## Matching questions to columns
 
 How a question is read: only shapes it recognises ("why did X fall", "what drives X", "which Y has

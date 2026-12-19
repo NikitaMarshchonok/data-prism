@@ -16,11 +16,19 @@ from src.core.domain_pack import safe_apply_domain
 from src.question_check import CONTRACT, safe_check_question
 
 from .data_profile import safe_profile_data
-from .revenue_change import revenue_change
+from .revenue_change import revenue_change, revenue_scenario
 from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "scenario_scope": ("Specify a change such as “What if traffic increases by 15%?” or “What if conversion reaches 10%?” Use the segment selector in the results.",
+                       "Укажите изменение, например «Что если трафик вырастет на 15%?» или «Что если конверсия вырастет до 10%?» Сегмент можно выбрать в отчёте."),
+    "scenario_missing": ("This scenario needs positive revenue and complete counts. Use Orders for average order value, Visits and Orders for conversion, and UnitsSold for revenue per unit.",
+                         "Для сценария нужна положительная выручка и полные данные. Для среднего чека добавьте Orders, для конверсии — Visits и Orders, для выручки за единицу — UnitsSold."),
+    "scenario_overlap": ("Change a total or its components separately. For example, change orders or change traffic and conversion.",
+                         "Меняйте показатель или его составляющие отдельно. Например, выберите заказы либо трафик и конверсию."),
+    "scenario_range": ("Use nonnegative values, conversion up to 100% and a positive revenue target. Check the amount and scale.",
+                       "Укажите неотрицательные значения, конверсию до 100% и положительную цель по выручке. Проверьте сумму и масштаб."),
     "revenue_scope": ("Ask for one breakdown and one or two calendar months, e.g. “Why did revenue fall by region in 2025-02 vs 2025-01?” Apply any row filters before upload.",
                       "Укажите одну группировку и один или два месяца. Например, «Почему упала выручка по регионам в 2025-02 по сравнению с 2025-01?» Отфильтруйте строки до загрузки."),
     "revenue_metric": ("Select a numeric revenue amount. A rate or a unit count cannot be added as revenue.",
@@ -185,6 +193,8 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
         domain = safe_apply_domain(frame, profile, question)
     if route is None:
         route = safe_route_task(profile, question, domain=domain)
+    if route.get("revenue_scenario"):
+        return revenue_scenario(frame, question, profile, domain, profiles)
     if route.get("task") == "change_drivers":
         comparison = revenue_change(frame, question, profile, domain, profiles)
         if comparison is not None:

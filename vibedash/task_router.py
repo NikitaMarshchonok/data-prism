@@ -30,6 +30,7 @@ from src.core.catalog import AVAILABILITY, TASKS, passports_for
 from src.core.domain_pack import target_for_question
 from src.answer_checks import asks_for_cause
 from src.direct_answers import parse_calculation
+from src.revenue_scenarios import is_scenario
 
 ROUTE_CONTRACT = "task-route-v1"
 STATUSES = ("routed", "needs_clarification", "not_supported_by_data", "unknown_task")
@@ -297,6 +298,9 @@ def route_task(profile: Mapping[str, Any], question: str = "", *, task: Optional
     elif not question:
         chosen, result["source"] = "describe", "default"
         result["reasons"].append("No question was asked: an overview of the data.")
+    elif is_scenario(question):
+        chosen, result["source"] = "describe", "question"
+        result["revenue_scenario"] = True
     else:
         intents = _intents(question, profile)
         result["cues"] = intents
