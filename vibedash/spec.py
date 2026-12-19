@@ -18,6 +18,7 @@ from src.analysis_context import (
 )
 
 from src.direct_answers import default_operation, parse_calculation
+from src.question_metrics import METRICS
 from src.column_semantics import (
     is_count_name,
     is_rate_name,
@@ -189,7 +190,8 @@ def parse_prompt_to_viz_spec(
     )
     # Row conditions are bound against the full table by the question gate.
     # A second, generated filter would change the population before validation.
-    if (parse_calculation(prompt) or {}).get("scope"):
+    request = parse_calculation(prompt) or {}
+    if request.get("scope") or request.get("operation") in METRICS:
         return _sanitize_generated_spec(spec, df_columns, column_profiles, excluded_columns=excluded_columns)
     
     # Пробуем улучшить через Ollama
@@ -518,7 +520,7 @@ def _parse_heuristics(
 
     def aggregation_for(column):
         unit = profiles.get(column, {}).get("unit")
-        if (request and request["operation"] and mentioned_measures == [column]
+        if (request and request["operation"] and request["operation"] not in METRICS and mentioned_measures == [column]
                 and request["measure"].lower() in _column_aliases(column)):
             if request["operation"] == "sum" and _metric_format_for_column(column, profiles) == "percent":
                 return None

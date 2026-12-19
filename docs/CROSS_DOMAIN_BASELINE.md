@@ -140,22 +140,67 @@ and unsupported conditions withhold the filtered result. This feature covers
 descriptive calculations, grouped summaries and rankings. It does not change
 forecasting, causal analysis or the monthly revenue breakdown.
 
+## Follow-up · counts, shares and percentiles
+
+The strict local run now passes **32 of 32** numerical requests and **8 of 8**
+controls. All ten previously withheld calculations now have a regression test
+through the readiness and preview endpoints. The inputs, reference values and
+scoring rules are unchanged. These questions guided development. The run
+cannot estimate success on unseen requests.
+
+| Domain | Newly answered requests | Result |
+|---|---|---|
+| Support | P90 and tickets taking longer than 30 minutes | 55 minutes and 120 of 236 tickets |
+| Logistics | P95, deliveries over 48 hours and shipments with at least 10 parcels | 54.20 hours, 28/177 (15.82%) and 93 shipments |
+| Manufacturing | Defect share, batches with downtime over 45 minutes and dates with a batch above 7 defects | 998/24,675 (4.04%), 42 batches and 57 dates from 66 batches |
+| Subscriptions | Distinct accounts and Pro share of total revenue | 60 accounts in 155 invoices and 3,602/7,007 (51.41%) |
+
+### Which population answers the question?
+
+- “How many rows where WaitMinutes > 30?” counts rows satisfying the predicate.
+  A valid threshold can yield zero. Repeated entity IDs can invalidate a
+  one-row-per-event assumption. Use “Count distinct CustomerID where Revenue > 500”
+  for IDs with a qualifying row. This checks individual rows, not cumulative spend.
+- “How many distinct dates in February 2025?” counts calendar days on a unique
+  time axis. “Count distinct EventTime” counts distinct stored values. Empty IDs
+  and blank labels are omitted. Text is trimmed and case is preserved.
+- “P95 DeliveryHours by Depot” uses the sorted observations within each depot.
+  For n finite values, interpolate linearly at zero-based index (n − 1) × 0.95.
+  P0 and P100 are the minimum and maximum. The original measurement scale stays
+  in use, including fractional rates displayed as percentages.
+- “Share of rows in February 2025 where DeliveryHours > 48 by Depot” uses each
+  depot's February row count as its denominator. “Share of rows by Depot” divides
+  each depot's count by the row count across all depots.
+- “What percentage of total Revenue came from Pro in March 2025?” divides
+  March revenue for Pro by March revenue for all plans. “Share of total Revenue
+  by Plan” uses a common denominator including groups outside the ten shown.
+- “Percentage of total Defects divided by total Produced” divides the two sums.
+  This assumes each row contains compatible part and total quantities. Each part
+  must be nonnegative and at most its corresponding total. Missing amounts,
+  invalid predicates, negative components and zero denominators block shares.
+
+The supported wording is bounded. Use named fields when multiple durations
+or date columns exist. No time-unit conversion takes place. When the duration
+column has no declared unit, the threshold assumes the units in the question.
+For event counts without an entity key, verify one event per row before use.
+
 ## Reproduce
 
 Run from the repository root with the project dependencies installed.
 
 ```bash
-python evaluate_cross_domain.py --json cross-domain.json
+python evaluate_cross_domain.py --strict --json cross-domain.json
 python evaluate_cross_domain.py --review-counts --json reviewed-counts.json
 python -m unittest discover -s tests -p 'test_cross_domain.py' -v
 python -m unittest discover -s tests -p 'test_answer_filters.py' -v
+python -m unittest discover -s tests -p 'test_question_metrics.py' -v
 ```
 
-Both commands write all references, proposed roles, routes, first visible headlines and
+Both evaluation commands write all references, proposed roles, routes, first visible headlines and
 outcomes. The diagnostic command now exits 0 with five correct calculations.
 The default CLI exits 1 for a wrong assertion or execution error. Add `--strict`
-to fail on unanswered cases and different gate reasons too. The regression test also
-protects the original solved cases individually. A new success cannot cancel a lost one.
+to fail on unanswered cases and different gate reasons too. The regression test
+requires a correct outcome for every question.
 Keep new cases or changed references in a new version and retain the v1 comparisons.
 
 To export the CSV inputs for manual inspection, run the following in a local checkout.

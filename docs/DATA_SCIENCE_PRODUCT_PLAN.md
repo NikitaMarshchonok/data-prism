@@ -70,13 +70,15 @@ questions across support, logistics, manufacturing and subscriptions. The first
 run returned correct figures for 12 of 32 answerable requests and handled all
 eight clarification and refusal cases. Count recognition and aggregation
 raised the numerical result to 16 of 32. Applying category, date and threshold
-filters to direct answers brings it to **22 of 32**, with all eight controls
-preserved. The report shows the actual conditions, the matching population
-and how many rows contributed to the calculation.
+filters brought it to 22 of 32. Conditional counts, distinct values, percentiles
+and shares now bring the local result to **32 of 32** with **8 of 8** controls
+preserved. The report shows the selected population, the number of rows used
+and, for shares, each numerator and denominator.
 
-Next, distinguish counting rows that meet a threshold from aggregating a
-filtered measure. Add distinct counts, shares with explicit denominators and
-percentiles. Verify each operation against independent references.
+Next, measure generalization on new tables and independently written questions.
+Check repeated entities, missing data, competing denominators and ambiguous
+units before expanding coverage. Keep the first outcomes and report any
+subsequent reruns separately.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks

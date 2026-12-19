@@ -83,7 +83,7 @@ def commerce_count_kind(column: Any) -> Optional[str]:
 # Keep this separate from commerce_count_kind: shipments need not be orders.
 _EVENT_COUNTS = {
     "parcels", "packages", "shipments", "deliveries", "tickets", "requests", "calls",
-    "defects", "failures", "incidents", "errors", "repairs", "complaints", "returns",
+    "produced", "defects", "failures", "incidents", "errors", "repairs", "complaints", "returns",
     "clicks", "impressions", "signups", "registrations", "admissions", "goals", "cnt", "count",
     "посылки", "посылок", "отправления", "доставки", "заявки", "заявок", "обращения",
     "дефекты", "дефектов", "поломки", "ошибки", "инциденты", "клики", "показы",

@@ -15,6 +15,7 @@ import pandas as pd
 from src.answer_filters import FilterIssue, filter_rows
 from src.core.domain_pack import safe_apply_domain
 from src.question_check import CONTRACT, safe_check_question
+from src.question_metrics import METRICS, ROW_METRICS
 
 from .data_profile import safe_profile_data
 from .revenue_change import revenue_change, revenue_scenario
@@ -22,6 +23,16 @@ from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "metric_grain": ("One entity may have several rows. Ask for distinct IDs or explicitly count rows.",
+                     "Одному объекту могут соответствовать несколько строк. Укажите подсчёт уникальных ID или строк."),
+    "metric_column": ("Name a single matching column for each calculation. Use an ID for distinct entities.",
+                      "Назовите точные столбцы для расчёта. Для подсчёта уникальных объектов укажите идентификатор."),
+    "metric_scope": ("Specify a percentile from 0 to 100, or name the part and the full population for a share.",
+                     "Укажите процентиль от 0 до 100 или задайте часть и общую выборку для расчёта доли."),
+    "metric_incomplete": ("A required column has missing or invalid values. Check the selected rows.",
+                          "В нужном столбце есть пропуски или некорректные значения. Проверьте выбранные строки."),
+    "share_invalid": ("A share needs a positive total and nonnegative parts that fit within it.",
+                      "Для доли нужен положительный итог и неотрицательные части в его пределах."),
     "ambiguous_operation": ("How should we compare “{column}” across groups? Choose a total, average or median.",
                             "Как сравнить «{column}» по группам? Выберите сумму, среднее или медиану."),
     "rate_operation": ("An overall rate needs the underlying counts. For “{column}”, you can also compare "
@@ -240,10 +251,12 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
         from .answer_gate import combine, named_columns
         from src.answer_checks import measure_items
         roles = {str(column): str(role) for column, role in (profile.get("roles") or {}).items()}
+        if plan and (plan["operation"] in ROW_METRICS or plan["operation"] == "distinct"):
+            return check
         columns = [plan["measure"]] if plan else named_columns(frame, question, roles)
         issues = measure_items(frame, columns)
-        if plan and not plan["group"]:
-            # A single repeated value still has a well-defined total and average.
+        if plan and (not plan["group"] or plan["operation"] in METRICS):
+            # Constant measures still define totals, percentiles and shares.
             issues = [item for item in issues if item["code"] != "measure_constant"]
         return combine(check, issues)
     except Exception:  # noqa: BLE001 - the question check stands on its own
