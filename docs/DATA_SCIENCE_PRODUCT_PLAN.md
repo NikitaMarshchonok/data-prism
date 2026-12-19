@@ -65,6 +65,12 @@ clarification and substantive definition checks remain follow-up work.
 
 ## Current implementation and next milestones
 
+The [cross-domain answer baseline](CROSS_DOMAIN_BASELINE.md) tracks 40 open
+questions across support, logistics, manufacturing and subscriptions. The first
+run returned correct figures for 12 of 32 answerable requests and handled all
+eight clarification and refusal cases. Next, verify count roles and aggregation
+before ranking, then carry filters and denominators through to the final answer.
+
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks
 that result against newly observed outcomes. Passing CI is necessary software
