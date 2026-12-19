@@ -100,6 +100,46 @@ An unclear operation prompts a choice. Rates require a denominator to pool.
 The service blocks sums of rates and offers an explicit row average or median
 for an ambiguous rate comparison. Neither estimates a pooled rate in general.
 
+## Follow-up · selecting the requested rows
+
+On the unchanged open v1 cases, all six filtered calculations now pass.
+The automatic run gives **22/32** numerical answers, **8/8** correct controls
+and ten withheld calculations. The five overlapping reviewed-count cases
+all pass. Threshold counts, shares, distinct counts and percentiles remain open.
+
+| Question scope | Matching rows | Result |
+|---|---:|---|
+| Urgent tickets in February 2025, average minutes by team | 56/236 | Billing 29.43, Support 9.54 |
+| Same tickets, median minutes | 56/236 | 19 |
+| January air shipments, average hours by depot | 47/177 | Port 37.62, East 35.33, West 28.56 |
+| February night shift, defects by line | 28/118 | Coral 89, Blue 78, Amber 76 |
+| March Pro invoices, total USD | 17/155 | 1,211 |
+| Invoices with at least 12 seats, average USD | 82/155 | 46.94 |
+
+### Asking a filtered question
+
+- Try “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.
+  Use exact column names for explicit conditions. A bare category such as
+  “for Pro” must match one unambiguous label. Use “where Plan != Basic”
+  to exclude a known category. Missing labels do not satisfy an exclusion.
+- Use “where (Plan = Pro or Plus) and Seats between 10 and 20” for alternatives
+  within one category and an inclusive numeric range. Separate conditions
+  must all hold. Mixed AND and OR without parentheses require clarification.
+  The parser accepts up to eight comparisons and ten category alternatives.
+- Use a year, a month with a year, an ISO date or “from 2025-01-01 to
+  2025-02-28”. Both endpoints are inclusive. Timestamps with a time zone
+  use UTC. With multiple dates, name the field as in “where PaidDate = 2025-02”.
+  The calculation covers recorded rows and cannot certify calendar completeness.
+- Use “where ReturnRate >= 5%” for a rate. The threshold follows the scale of
+  the column. “At least” includes equality and “more than” excludes it.
+
+The filter note belongs to the direct calculation. The overview and its charts
+retain their own scope. The matching row count precedes removal of missing group
+labels and unusable measure values. No matches, truncated input, unknown labels
+and unsupported conditions withhold the filtered result. This feature covers
+descriptive calculations, grouped summaries and rankings. It does not change
+forecasting, causal analysis or the monthly revenue breakdown.
+
 ## Reproduce
 
 Run from the repository root with the project dependencies installed.
@@ -108,10 +148,11 @@ Run from the repository root with the project dependencies installed.
 python evaluate_cross_domain.py --json cross-domain.json
 python evaluate_cross_domain.py --review-counts --json reviewed-counts.json
 python -m unittest discover -s tests -p 'test_cross_domain.py' -v
+python -m unittest discover -s tests -p 'test_answer_filters.py' -v
 ```
 
 Both commands write all references, proposed roles, routes, first visible headlines and
-outcomes. The diagnostic command now exits 0 with one withheld calculation.
+outcomes. The diagnostic command now exits 0 with five correct calculations.
 The default CLI exits 1 for a wrong assertion or execution error. Add `--strict`
 to fail on unanswered cases and different gate reasons too. The regression test also
 protects the original solved cases individually. A new success cannot cancel a lost one.

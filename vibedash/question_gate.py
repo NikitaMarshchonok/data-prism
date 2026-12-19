@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 import pandas as pd
 
+from src.answer_filters import FilterIssue, filter_rows
 from src.core.domain_pack import safe_apply_domain
 from src.question_check import CONTRACT, safe_check_question
 
@@ -53,10 +54,22 @@ MESSAGES = {
                         "Укажите дату решения для прогноза. Проверьте историю и подтвердите, что было известно к этой дате."),
     "group_column": ("Which column should be used to group the rows for “{phrase}”?",
                      "В каком столбце указаны группы для «{phrase}»?"),
-    "calculation_scope": ("Choose one measure and one optional grouping column. Apply filters before uploading. "
+    "filter_unclear": ("I could not match every condition. Use a single matching category and column names, "
+                       "for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+                       "Не удалось однозначно определить все условия. Укажите столбцы и точные значения, "
+                       "например «Сумма Revenue где Plan = Pro и Seats >= 12 за март 2025»."),
+    "filter_ambiguous": ("More than one label matches in {columns}. Specify the column and exact label.",
+                         "Найдено несколько совпадений в {columns}. Укажите столбец и точное значение."),
+    "filter_date": ("Choose one date column with valid dates, for example “where OrderDate = 2025-02”.",
+                    "Укажите один столбец с датами, например «где OrderDate = 2025-02»."),
+    "filter_unit": ("Use a percentage such as 5% for rates and a plain number for amounts and counts.",
+                    "Для долей укажите процент, например 5%, для сумм и количеств — число."),
+    "filter_empty": ("No rows match all conditions. Check the period, categories and thresholds.",
+                     "Нет строк, подходящих под все условия. Проверьте период, категории и пороги."),
+    "calculation_scope": ("Choose one measure and one optional grouping column. "
                           "For a ranking, choose between 1 and 10 groups.",
                           "Выберите один показатель и, при необходимости, один столбец группировки. "
-                          "Примените фильтры до загрузки. Для рейтинга выберите от 1 до 10 групп."),
+                          "Для рейтинга выберите от 1 до 10 групп."),
     "calculation_unavailable": ("Check the numeric values and grouping column. A comparison needs at least two "
                                 "groups with data and a grouping key that repeats.",
                                 "Проверьте числовые значения и столбец группировки. Для сравнения нужны хотя бы две "
@@ -142,7 +155,7 @@ def message(item: Mapping[str, Any], language: str = "en") -> str:
     code = str(item.get("code"))
     template = MESSAGES.get(code, ("Check the question.", "Проверьте вопрос."))[1 if russian else 0]
     values = dict(item.get("values") or {})
-    if code == "ambiguous_measure":
+    if code in {"ambiguous_measure", "filter_ambiguous"}:
         values["columns"] = _names([str(value) for value in values.get("columns") or []], language)
     if code == "unknown_group":
         values["groups"] = _names([str(value) for value in values.get("groups") or []], language)
@@ -208,6 +221,17 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
     if route.get("calculation") and profiles:
         profile = dict(profile, units={str(k): v.get("unit") for k, v in profiles.items()})
     check = safe_check_question(question, frame, profile, route)
+    plan = check.get("calculation")
+    if plan and plan.get("filters"):
+        try:
+            frame = filter_rows(frame, plan["filters"])
+            if frame.empty:
+                raise FilterIssue("filter_empty")
+        except FilterIssue as issue:
+            kind = "stop" if issue.code in {"period_outside", "filter_empty"} else "ask"
+            check.pop("calculation")
+            return dict(check, status=kind, codes=[issue.code],
+                        items=[dict(code=issue.code, kind=kind, values=issue.values, options=[])])
     if table_assembly is not None and route.get("task") == "predict" and not table_assembly.get("snapshot"):
         return dict(check, status="ask", codes=["cutoff_required"],
                     items=[{"code": "cutoff_required", "kind": "ask", "options": []}])
@@ -216,7 +240,6 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
         from .answer_gate import combine, named_columns
         from src.answer_checks import measure_items
         roles = {str(column): str(role) for column, role in (profile.get("roles") or {}).items()}
-        plan = check.get("calculation")
         columns = [plan["measure"]] if plan else named_columns(frame, question, roles)
         issues = measure_items(frame, columns)
         if plan and not plan["group"]:

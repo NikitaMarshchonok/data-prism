@@ -187,6 +187,10 @@ def parse_prompt_to_viz_spec(
         column_profiles,
         excluded_columns=excluded_columns,
     )
+    # Row conditions are bound against the full table by the question gate.
+    # A second, generated filter would change the population before validation.
+    if (parse_calculation(prompt) or {}).get("scope"):
+        return _sanitize_generated_spec(spec, df_columns, column_profiles, excluded_columns=excluded_columns)
     
     # Пробуем улучшить через Ollama
     try:

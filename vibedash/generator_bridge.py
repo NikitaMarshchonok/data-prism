@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from src.answer_filters import filter_rows
 from src.column_semantics import profile_dataframe_columns
 from src.analysis_context import build_analysis_context
 from src.structural_dependencies import detect_additive_dependencies
@@ -380,7 +381,9 @@ def generate_dashboard_data(
     if not route.get("revenue_scenario") and result["question_check"].get("status") in {"answer", "ask"}:
         # The question fits; now the data behind the answer: an empty measure, a leak, one row that makes it...
         # (when the wording is unclear, only an empty or constant measure is said instead).
-        items = safe_answer_items(filtered_df, prompt, result["data_profile"], route, report, leaks)
+        conditions = (result["question_check"].get("direct_answer") or {}).get("filters")
+        answer_df = filter_rows(filtered_df, conditions) if conditions else filtered_df
+        items = safe_answer_items(answer_df, prompt, result["data_profile"], route, report, leaks)
         if items:
             result["question_check"] = combine_gate(result["question_check"], items)
             report = safe_build_two_level_report(result["findings"], route, result["domain"],

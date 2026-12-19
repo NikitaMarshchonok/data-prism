@@ -7,6 +7,7 @@ import re
 
 import pandas as pd
 
+from src.answer_filters import filter_rows, split_scope
 from src.column_semantics import column_terms, is_count_name, is_rate_name
 
 
@@ -49,9 +50,13 @@ def parse_calculation(question: str) -> dict | None:
         ascending = bool(_LOW.fullmatch(rank["order"]))
         limit = int(rank.groupdict().get("count") or 1)
     else:
-        parts = re.split(r" (?:by|per|по) ", text, maxsplit=1, flags=re.I)
+        parts = re.split(r" (?:by|per|по(?! \d{4}\b)) ", text, maxsplit=1, flags=re.I)
         if len(parts) == 2:
             text, group = parts
+    text, scope = split_scope(text)
+    if group and not rank:
+        group, tail = split_scope(group)
+        scope = " ".join(part for part in (scope, tail) if part)
     operation = None
     for name, pattern in _OPERATIONS.items():
         prefix = re.match(rf"(?:{pattern}) (?:of (?:the )?)?", text, re.I)
@@ -61,7 +66,10 @@ def parse_calculation(question: str) -> dict | None:
             break
     if not operation and not rank and not (group and re.fullmatch(r"[\w-]+", text)):
         return None
-    return {"measure": text, "group": group, "operation": operation, "ascending": ascending, "limit": limit}
+    request = {"measure": text, "group": group, "operation": operation, "ascending": ascending, "limit": limit}
+    if scope:
+        request["scope"] = scope
+    return request
 
 
 def default_operation(column: str, unit: str | None = None) -> str | None:
@@ -89,6 +97,11 @@ def default_operation(column: str, unit: str | None = None) -> str | None:
 
 def calculate(frame: pd.DataFrame, plan: dict) -> dict | None:
     """Compute only from complete, finite rows. Keep ties at the requested boundary."""
+    if "scope" in plan:
+        return None  # Only the resolved plan may run.
+    total = len(frame)
+    if plan.get("filters"):
+        frame = filter_rows(frame, plan["filters"])
     measure, group = plan["measure"], plan["group"]
     values = pd.to_numeric(frame[measure], errors="coerce").astype(float)
     valid = values.notna() & values.abs().lt(float("inf"))
@@ -120,5 +133,5 @@ def calculate(frame: pd.DataFrame, plan: dict) -> dict | None:
         selected_count = group_count = 1
     if not all(math.isfinite(row["value"]) for row in rows):
         return None
-    return {**plan, "rows": rows, "used": len(values), "total": len(frame),
+    return {**plan, "rows": rows, "used": len(values), "total": total, "matched": len(frame),
             "group_count": group_count, "selected_count": selected_count}
