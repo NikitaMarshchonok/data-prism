@@ -23,6 +23,14 @@ from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "column_role": ("“{column}” is present. Review its role before using it as a {role}.",
+                    "Столбец «{column}» найден. Проверьте его роль для расчёта ({role})."),
+    "confirm_column": ("“{column}” may differ from “{phrase}”. Confirm the exact column.",
+                       "«{column}» и «{phrase}» могут иметь разный смысл. Подтвердите точный столбец."),
+    "count_scope": ("Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+                    "Укажите, что считать и по каким условиям. Например, «Сколько уникальных CustomerID где Status = Paid?»"),
+    "event_column": ("Name the event field and value explicitly, for example “where Event = Purchase”.",
+                     "Укажите столбец события и значение, например «где Event = Purchase»."),
     "metric_grain": ("One entity may have several rows. Ask for distinct IDs or explicitly count rows.",
                      "Одному объекту могут соответствовать несколько строк. Укажите подсчёт уникальных ID или строк."),
     "metric_column": ("Name a single matching column for each calculation. Use an ID for distinct entities.",
@@ -166,6 +174,8 @@ def message(item: Mapping[str, Any], language: str = "en") -> str:
     code = str(item.get("code"))
     template = MESSAGES.get(code, ("Check the question.", "Проверьте вопрос."))[1 if russian else 0]
     values = dict(item.get("values") or {})
+    if code == "column_role" and russian:
+        values["role"] = "показатель" if values.get("role") == "measure" else "категория"
     if code in {"ambiguous_measure", "filter_ambiguous"}:
         values["columns"] = _names([str(value) for value in values.get("columns") or []], language)
     if code == "unknown_group":
@@ -232,6 +242,8 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
     if route.get("calculation") and profiles:
         profile = dict(profile, units={str(k): v.get("unit") for k, v in profiles.items()})
     check = safe_check_question(question, frame, profile, route)
+    if route.get("calculation") and check["status"] != "answer":
+        return check  # A loosely mentioned column cannot replace the original clarification.
     plan = check.get("calculation")
     if plan and plan.get("filters"):
         try:

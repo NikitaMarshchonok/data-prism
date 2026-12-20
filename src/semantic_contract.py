@@ -13,7 +13,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.column_semantics import column_terms, is_count_name, is_rate_name, profile_dataframe_columns
+from src.column_semantics import column_terms, is_capacity_name, is_count_name, is_rate_name, profile_dataframe_columns
 
 
 SEMANTIC_CONTRACT_VERSION = "confirmed-semantic-contract-v1"
@@ -61,7 +61,7 @@ def _inferred_unit(
         if values.empty or float(values.abs().max()) <= 1.5:
             return "ratio"
         return "percent"
-    if is_count_name(column) and profile.get("is_integer_like"):
+    if (is_count_name(column) or is_capacity_name(column)) and profile.get("is_integer_like"):
         return "count"
     if terms & _CURRENCY_TERMS:
         return "currency"

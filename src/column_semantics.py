@@ -73,6 +73,24 @@ def _normalized_name(column: Any) -> str:
     return re.sub(r"[\s_-]+", "_", spaced.strip().lower())
 
 
+def named_columns(phrase: str, columns: Iterable[str]) -> list[str]:
+    """Resolve the spelling across the entire schema before considering a column's role."""
+    names = list(columns)
+    literal = [c for c in names if c.strip().casefold() == phrase.strip().casefold()]
+    if literal:
+        return literal
+    key = _normalized_name(phrase).replace("_", "")
+    return [c for c in names if key and _normalized_name(c).replace("_", "") == key]
+
+
+def is_capacity_name(column: Any) -> bool:
+    """Capacities are measurable counts, but may repeat across snapshots."""
+    return _normalized_name(column) in {
+        "seats", "paid_seats", "licensed_seats", "active_seats", "available_seats", "total_seats",
+        "beds", "available_beds", "occupied_beds", "rooms", "available_rooms", "occupied_rooms",
+    }
+
+
 def commerce_count_kind(column: Any) -> Optional[str]:
     """Whole names only. For example, orders per visit is not an order count."""
     name = _normalized_name(column)
@@ -282,7 +300,8 @@ def profile_dataframe_columns(
             role = "identifier"
         elif is_numeric and is_code_name(column):
             role = "identifier" if unique_count > 50 else "category"
-        elif is_numeric and (terms & _MEASURE_TERMS or is_count_name(column) or is_rate_name(column)):
+        elif is_numeric and (terms & _MEASURE_TERMS or is_count_name(column) or is_rate_name(column)
+                             or (is_integer_like and is_capacity_name(column))):
             role = "measure"
         elif terms & _CATEGORY_TERMS:
             role = "category"
@@ -341,7 +360,8 @@ def _mark_category_codes(dataframe: pd.DataFrame, profiles: ColumnProfiles) -> N
     for column, profile in profiles.items():
         if profile["role"] != "measure" or not profile["is_integer_like"] or profile["unique_count"] < 3:
             continue
-        if column_terms(column) & _MEASURE_TERMS or is_count_name(column) or is_rate_name(column):
+        if (column_terms(column) & _MEASURE_TERMS or is_count_name(column)
+                or is_capacity_name(column) or is_rate_name(column)):
             continue
         for text in texts:
             if profiles[text]["unique_count"] != profile["unique_count"]:

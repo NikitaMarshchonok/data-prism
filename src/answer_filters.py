@@ -11,6 +11,7 @@ from datetime import date
 import pandas as pd
 
 from src.change_effect import as_times
+from src.column_semantics import named_columns
 from src.semantic_contract import infer_column_unit
 
 
@@ -77,9 +78,8 @@ def _period(text):
 
 
 def _column(roles, role, name=None):
-    matches = [key for key, kind in roles.items() if kind == role
-               and (name is None or key.casefold() == name.casefold())]
-    if len(matches) != 1:
+    matches = named_columns(name, roles) if name is not None else [c for c in roles if roles[c] == role]
+    if len(matches) != 1 or roles[matches[0]] != role:
         raise FilterIssue("filter_date" if role == "temporal" else "filter_unclear")
     return matches[0]
 
