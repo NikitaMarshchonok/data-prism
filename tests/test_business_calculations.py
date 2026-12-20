@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from html import escape
 
 import pandas as pd
 
@@ -11,6 +12,7 @@ from src.direct_answers import calculate
 from src.semantic_contract import infer_semantic_contract
 from vibedash.direct_answers import wording
 from vibedash.generator_bridge import generate_dashboard_data
+from vibedash.i18n import catalog
 from vibedash.question_gate import check_upload, message
 from vibedash.spec import VizSpec
 from vibedash.two_level_report import report_in
@@ -187,7 +189,9 @@ class BusinessCalculationTests(unittest.TestCase):
 
         with web_app.app.test_client() as client:
             html = client.get("/vibedash/").get_data(as_text=True)
+            russian = client.get("/vibedash/?lang=ru").get_data(as_text=True)
         self.assertIn("Multi-step calculations", html)
+        self.assertIn("Расчёты в несколько шагов", russian)
         for frame, question in [
             (self.orders, "Count CustomerID with total Revenue > 500 by Region"),
             (self.orders.assign(Status="Posted").rename(columns={"CustomerID": "TransferID"}).drop_duplicates("TransferID"),
@@ -198,8 +202,12 @@ class BusinessCalculationTests(unittest.TestCase):
              "Share of rows where TransitHours > PromisedHours"),
         ]:
             with self.subTest(question=question):
-                self.assertIn('data-prompt="' + question.replace(">", "&gt;") + '"', html)
+                translated = catalog("ru")[question]
+                for page, prompt in ((html, question), (russian, translated)):
+                    text = escape(prompt)
+                    self.assertIn(f'data-prompt="{text}">{text}</button>', page)
                 answer = self.answer(frame, question)
+                self.assertEqual(self.answer(frame, translated), answer)
                 self.assertTrue(wording(answer)[1])
 
     def test_business_exam_replay_of_previously_withheld_cases(self):

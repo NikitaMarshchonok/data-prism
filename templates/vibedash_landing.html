@@ -250,11 +250,11 @@
                         <p>{{ _('Choose a question, then replace the column names and values with yours.') }}</p>
                         <div class="prompt-presets">
                             {% for example in [
-                                'Count CustomerID with total Revenue > 500 by Region',
-                                'Total Amount where Status = Posted after deduplication by TransferID',
-                                'Rate of Clicks / Impressions by Channel',
-                                'Median SetupMinutes + CycleMinutes by Plant',
-                                'Share of rows where TransitHours > PromisedHours'
+                                _('Count CustomerID with total Revenue > 500 by Region'),
+                                _('Total Amount where Status = Posted after deduplication by TransferID'),
+                                _('Rate of Clicks / Impressions by Channel'),
+                                _('Median SetupMinutes + CycleMinutes by Plant'),
+                                _('Share of rows where TransitHours > PromisedHours')
                             ] %}
                                 <button type="button" data-prompt="{{ example }}">{{ example }}</button>
                             {% endfor %}
