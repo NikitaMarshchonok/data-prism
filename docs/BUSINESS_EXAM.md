@@ -73,8 +73,29 @@ The [regression tests](../tests/test_question_intent.py) also cover
 ambiguous labels, unrelated field names, changed column order, revised
 roles, and preserving conditions when a user confirms a field.
 
-The remaining 14 misses include all 12 derived and multi-step calculations,
+The 14 misses at stage 6 included all 12 derived and multi-step calculations,
 a P95 question in prose and a share requiring a comparison of two columns.
+
+## Stage 7 regression check
+
+The [business calculations](BUSINESS_CALCULATIONS.md) replay produced
+**48/48 numerical answers and 12/12 controls** on the same six tables.
+The original questions informed the implementation. The 60/60 score
+measures coverage of this known set. It provides no estimate of accuracy
+on unseen questions or company data. Keep the first run and SQL unchanged.
+
+| Domain | Example of a newly supported result | Verification |
+|---|---|---|
+| Retail | Average net receipt value of 128.36 | Signed sum over 223 lines divided by 115 receipts |
+| Finance | Posted amount of 115,599 | Sum after retaining 104 distinct transfer IDs |
+| Marketing | Overall click-through rate of 8.39% | 11,043 clicks divided by 131,577 impressions |
+| Manufacturing | Elm had the lowest median duration at 71 minutes | Add both durations per run before the median, skipping 17 incomplete runs |
+| Logistics | 51.96% of shipments were late | Compare both times on each shipment, then divide 93 by 179 |
+| SaaS | 11 accounts earned more than 400 in April | Select 135 rows, total by account and apply a strict threshold |
+
+The [additional tests](../tests/test_business_calculations.py) vary the
+schema, ordering, thresholds and group membership. They also check conflicts,
+zero denominators, ambiguous dates, mixed currencies and reviewed units.
 
 ## Original findings
 
@@ -133,6 +154,7 @@ python evaluate_business_exam.py --prepare outputs/exam-v1
 python evaluate_business_exam.py --strict --json outputs/exam-v1/replay.json
 python -m unittest discover -s tests -p 'test_business_exam.py' -v
 python -m unittest discover -s tests -p 'test_question_intent.py' -v
+python -m unittest discover -s tests -p 'test_business_calculations.py' -v
 ```
 
 Use a new folder and a fresh result filename. Preparation exports the six

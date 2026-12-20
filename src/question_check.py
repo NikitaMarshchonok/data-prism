@@ -31,6 +31,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 import pandas as pd
 
 from src.answer_filters import FilterIssue, resolve_filters
+from src.business_calculations import bind_business
 from src.column_semantics import is_rate_name, named_columns
 from src.direct_answers import default_operation
 from src.question_metrics import METRICS, bind_metric
@@ -42,7 +43,8 @@ ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_t
              "metric_column", "metric_scope", "metric_grain", "column_role", "confirm_column",
              "event_column", "count_scope")
 STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate", "filter_empty",
-              "share_invalid", "metric_incomplete")
+              "share_invalid", "metric_incomplete", "business_units", "duplicate_conflict",
+              "net_sign", "business_denominator")
 MAX_OPTIONS = 6
 
 _RU = re.compile(r"[а-яё]", re.IGNORECASE)
@@ -525,6 +527,10 @@ def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mappi
     if plan["limit"] is not None and not 1 <= plan["limit"] <= 10:
         return [_item("calculation_scope")]
     try:
+        if plan["operation"] == "business":
+            bind_business(plan, frame, roles, units)
+            result["calculation"] = plan
+            return []
         if scope := plan.pop("scope", ""):
             plan["filters"] = resolve_filters(scope, frame, roles, units)
         if plan["operation"] in METRICS:

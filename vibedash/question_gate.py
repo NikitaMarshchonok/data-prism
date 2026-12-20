@@ -18,11 +18,20 @@ from src.question_check import CONTRACT, safe_check_question
 from src.question_metrics import METRICS, ROW_METRICS
 
 from .data_profile import safe_profile_data
+from .direct_answers import add_calculation
 from .revenue_change import revenue_change, revenue_scenario
 from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "business_units": ("Check the units of both inputs. Use compatible quantities and original amounts or counts.",
+                       "Проверьте единицы измерения. Нужны совместимые величины и исходные суммы или количества."),
+    "duplicate_conflict": ("Rows with the same “{column}” disagree on the value or group. Resolve these conflicts first.",
+                           "Строки с одинаковым «{column}» различаются по сумме или группе. Уточните верные данные."),
+    "net_sign": ("Net amounts need signed entries. Record sales as positive and returns as negative amounts.",
+                 "Для расчёта итоговой суммы укажите продажи со знаком плюс, а возвраты со знаком минус."),
+    "business_denominator": ("Each group needs a positive denominator. Check the totals before comparing groups.",
+                             "В каждой группе нужен положительный знаменатель. Проверьте суммы до сравнения групп."),
     "column_role": ("“{column}” is present. Review its role before using it as a {role}.",
                     "Столбец «{column}» найден. Проверьте его роль для расчёта ({role})."),
     "confirm_column": ("“{column}” may differ from “{phrase}”. Confirm the exact column.",
@@ -245,6 +254,11 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
     if route.get("calculation") and check["status"] != "answer":
         return check  # A loosely mentioned column cannot replace the original clarification.
     plan = check.get("calculation")
+    if plan and plan["operation"] == "business":
+        add_calculation(check, frame, profiles, domain)
+        if check["status"] != "answer":
+            check.pop("calculation", None)
+        return check
     if plan and plan.get("filters"):
         try:
             frame = filter_rows(frame, plan["filters"])

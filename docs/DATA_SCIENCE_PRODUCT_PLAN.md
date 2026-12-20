@@ -86,10 +86,14 @@ reviewed role. It asks for confirmation of qualified alternatives and keeps
 distinct counts separate from comparisons. On the same questions the local
 replay produced **34 of 48** correct calculations and **12 of 12** correct
 controls, with 14 calculations withheld and no wrong or unverified answers.
-These are regression results on known examples. The next priority is to
-plan explicit steps for grouping before filtering, deduplication with a
-conflict rule and per-row comparisons before aggregation. Keep the original
-exam frozen and reserve fresh inputs for the next assessment.
+
+Stage 7 adds [ordered business calculations](BUSINESS_CALCULATIONS.md).
+The web report explains when rows are filtered, how values are combined,
+which IDs are counted, and which totals form a rate. The local regression
+replay now covers **48 of 48** calculations and **12 of 12** controls.
+The product still recognizes a bounded set of expressions and phrasings.
+Keep the original exam frozen. Next, evaluate unfamiliar tables, paraphrases
+and conflicts in metric definitions before expanding the supported grammar.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks

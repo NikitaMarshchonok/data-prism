@@ -25,7 +25,7 @@ _LABELS = {
 
 def add_calculation(gate, frame, profiles, domain):
     """Attach only a validated result. An unresolved request must never fall back to an unrelated finding."""
-    if gate["status"] != "answer":
+    if gate["status"] != "answer" or gate.get("direct_answer"):
         return
     plan = gate.get("calculation")
     code = "calculation_unavailable"
@@ -34,7 +34,9 @@ def add_calculation(gate, frame, profiles, domain):
         op = plan["operation"]
         unit = "count"
         measured = op not in ROW_METRICS and op != "distinct"
-        if measured:
+        if op == "business":
+            unit = plan["input_unit"]
+        elif measured:
             profile = profiles[measure]
             unit = profile.get("unit") or infer_column_unit(frame, measure, profile)
         money = unit == "currency" or any(metric["column"] in {measure, plan.get("denominator_column")}
@@ -53,7 +55,7 @@ def add_calculation(gate, frame, profiles, domain):
                             items=[dict(code=issue.code, kind="stop", values=issue.values)])
                 return
             if direct:
-                gate["direct_answer"] = dict(direct, unit="percent" if op in SHARES else unit)
+                gate["direct_answer"] = direct if op == "business" else dict(direct, unit="percent" if op in SHARES else unit)
                 return
     gate.update(status="stop", codes=[code], items=[{"code": code, "kind": "stop"}])
 
@@ -265,6 +267,62 @@ def filter_note(answer, language):
             "These filters apply only to this answer.")
 
 
+def _business_wording(answer, ru):
+    """Explain the order of operations from the same aggregates as the answer."""
+    kind = answer["kind"]
+    def quote(field):
+        return f"«{answer[field]}»" if ru else f"“{answer[field]}”"
+
+    metric = quote("measure")
+    key = quote("key") if answer.get("key") else ""
+    other = quote("other") if answer.get("other") else ""
+    used, matched = answer["used"], answer["matched"]
+    note = f"Учтено строк {used} из {matched}." if ru else f"Used {used} of {matched} rows in scope."
+    if kind in {"entity_mean", "entity_count"}:
+        note += (f" Сначала сложены значения {metric} по каждому {key}." if ru else
+                 f" Summed {metric} separately for each {key}.")
+        for row in answer["rows"]:
+            n = row["entities"]
+            amount = _number(row["amount"], ru, answer["input_unit"])
+            if row["label"]:
+                note += f" “{row['label']}”"
+            if kind == "entity_mean":
+                note += f" {amount} ÷ {n}."
+            else:
+                note += (f" Проверено уникальных {key} — {n}." if ru else f" Tested {n} distinct {key} values.")
+        if answer.get("signed"):
+            note += " Возвраты учтены со знаком минус." if ru else " Negative entries reduce the total."
+        if kind == "entity_mean":
+            return ("Средняя сумма по" if ru else "Average total per"), key, note
+        test = f"{answer['compare']} {answer['threshold']}"
+        note += (f" Условие {test} применено к суммам." if ru else f" Applied {test} to each total.")
+        return ("Количество" if ru else "Count of"), f"{key} {'с суммой' if ru else 'with total'} {metric} {test}", note
+    if kind == "dedup_sum":
+        removed = answer["duplicates"]
+        note += (f" Исключено повторов по {key} до суммирования — {removed}." if ru else
+                 f" Removed {removed} duplicate rows by {key} before summing.")
+        return _LABELS["sum"][ru], metric, note
+    if kind == "percentile":
+        return f"P{answer['percentile']}", metric, note
+    if kind in {"comparison_count", "comparison_share"}:
+        label = _LABELS["count" if kind == "comparison_count" else "row_share"][ru]
+        return label, f"({metric} {answer['compare']} {other})", note
+    if kind in {"rate", "unit_cost"}:
+        label = ("Доля от итога" if ru else "Overall rate") if kind == "rate" else (
+            "Затраты на единицу" if ru else "Cost per unit")
+        if answer.get("assume_paid"):
+            note += (" Все места считаются оплаченными." if ru else " Assumes all seats are paid.")
+        note += (" Деление выполнено после суммирования." if ru else " Divided the totals after summing both columns.")
+        return label, f"({metric} / {other})", note
+    if answer.get("compare"):
+        note += f" {metric} {answer['compare']} {other}."
+    if answer.get("skipped"):
+        n = answer["skipped"]
+        note += f" Пропущено неполных строк — {n}." if ru else f" Skipped {n} incomplete rows."
+    note += (" Сначала вычислено значение для каждой строки." if ru else " Calculated each row before aggregation.")
+    return _LABELS[answer["aggregate"]][ru], f"({metric} {'+' if kind == 'add' else '−'} {other})", note
+
+
 def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     russian = language == "ru"
     if answer["operation"] == "revenue_scenario":
@@ -274,7 +332,9 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     start, end = ("«", "»") if russian else ("“", "”")
     metric = f"{start}{answer['measure']}{end}"
     op = answer["operation"]
-    if answer.get("calendar_days"):
+    if op == "business":
+        label, metric, explanation = _business_wording(answer, russian)
+    elif answer.get("calendar_days"):
         label = "Уникальных дней в" if russian else "Distinct days in"
     elif op == "percentile":
         label = f"P{answer['percentile']:g}"
@@ -291,7 +351,9 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     numbers = [_number(row["value"], russian, answer["unit"]) for row in rows]
     used, total = answer["used"], answer.get("matched", answer["total"])
     coverage = f"Учтено строк {used} из {total}." if russian else f"Based on {used} of {total} rows."
-    if op == "count":
+    if op == "business":
+        coverage = explanation
+    elif op == "count":
         coverage = (f"Подходят {used} из {total} строк." if russian else
                     f"{used} of {total} rows met all conditions.")
     elif used < total:
@@ -303,13 +365,15 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     if op == "percentile":
         coverage += (" Между соседними значениями применена линейная интерполяция." if russian else
                      " Uses linear interpolation between adjacent sorted values.")
-    if op in SHARES:
+    if op in SHARES or (op == "business" and "numerator" in rows[0]):
         fractions = []
         for row in rows:
             prefix = f"{start}{row['label']}{end} " if answer["group"] else ""
             fractions.append(prefix + " / ".join(_number(row[k], russian, "number")
                                                   for k in ("numerator", "denominator")))
-        coverage += (" Часть и итог — " if russian else " Part and total — ") + ", ".join(fractions) + "."
+        prefix = (" Расчёт — " if russian else " Calculation — ") if op == "business" else (
+            " Часть и итог — " if russian else " Part and total — ")
+        coverage += prefix + ", ".join(fractions) + "."
     if not answer["group"]:
         return f"{title} — {numbers[0]}.", coverage
 
@@ -357,8 +421,12 @@ def direct_finding(answer: dict) -> Finding:
             limitations=("Segment changes locate the difference. They do not establish its cause.",),
         )
     columns = (answer["measure"], answer["group"]) if answer["group"] else (answer["measure"],)
+    if answer["operation"] == "business":
+        columns = tuple(answer[k] for k in ("measure", "other", "key", "group", "grain") if answer.get(k))
     omitted = answer["used"] < answer.get("matched", answer["total"])
     status = "warning" if omitted and answer["operation"] != "count" else "passed"
+    if answer["operation"] == "business":
+        status = "warning" if answer.get("skipped") else "passed"
     checks = [Check("Rows used", status, details)]
     if answer.get("filters"):
         checks.insert(0, Check("Filters", "passed", filter_note(answer, "en")))

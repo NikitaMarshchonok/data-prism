@@ -9,6 +9,8 @@ from collections.abc import Iterable
 import pandas as pd
 
 from src.answer_filters import filter_rows, split_scope
+from src.business_calculations import calculate_business
+from src.business_questions import parse_business
 from src.column_semantics import column_terms, is_count_name, is_rate_name, named_columns
 from src.question_metrics import METRICS, calculate_metric, parse_metric
 
@@ -42,6 +44,8 @@ def parse_calculation(question: str, *, columns: Iterable[str] = ()) -> dict | N
     """Recognize a whole request, never an aggregate mentioned inside a different task."""
     text = " ".join(question.strip().rstrip("?.!").split())
     core = _PREFIX.sub("", text, count=1)
+    if business := parse_business(core, columns):
+        return business
     # "Какая доля ... больше 35" uses a threshold, not a request to rank groups.
     if metric := parse_metric(core):
         return metric
@@ -107,11 +111,13 @@ def default_operation(column: str, unit: str | None = None) -> str | None:
 
 def calculate(frame: pd.DataFrame, plan: dict) -> dict | None:
     """Compute only from complete, finite rows. Keep ties at the requested boundary."""
-    if "scope" in plan or "condition" in plan:
+    if "scope" in plan or "condition" in plan or (plan["operation"] == "business" and "input_unit" not in plan):
         return None  # Only the resolved plan may run.
     total = len(frame)
     if plan.get("filters"):
         frame = filter_rows(frame, plan["filters"])
+    if plan["operation"] == "business":
+        return calculate_business(frame, plan, total)
     if plan["operation"] in METRICS:
         return calculate_metric(frame, plan, total)
     measure, group = plan["measure"], plan["group"]

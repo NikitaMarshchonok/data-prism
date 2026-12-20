@@ -258,6 +258,11 @@ textarea::placeholder { color: #61736d; }
 .prompt-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .prompt-presets button { padding: 7px 11px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; }
 .prompt-presets button:hover { border-color: rgba(114, 224, 182, 0.45); color: var(--text); }
+.business-examples { margin-top: 14px; font-size: 13px; }
+.business-examples summary { cursor: pointer; color: var(--text); }
+.business-examples p { margin: 8px 0; color: var(--muted); }
+.business-examples .prompt-presets { display: grid; }
+.business-examples .prompt-presets button { text-align: left; line-height: 1.5; font-size: 12px; border-radius: 10px; }
 .question-check { margin-top: 14px; padding: 14px 16px; border: 1px solid rgba(240, 189, 114, 0.5); border-radius: 14px; background: rgba(240, 189, 114, 0.07); }
 .question-check.question-check-stop { border-color: rgba(244, 114, 114, 0.55); background: rgba(244, 114, 114, 0.07); }
 .question-check strong { display: block; margin-bottom: 6px; color: var(--text); }

@@ -1,0 +1,266 @@
+"""Bind a business question to reviewed columns and evaluate its ordered operations."""
+
+from decimal import Decimal
+import math
+import re
+
+import pandas as pd
+
+from src.answer_filters import FilterIssue, _MONTHS, _OPS, resolve_filters
+from src.change_effect import as_times
+from src.column_semantics import column_terms, is_rate_name, named_columns, profile_dataframe_columns
+from src.semantic_contract import infer_column_unit
+
+
+def _field(name, roles, role, *, plural=False):
+    matches = named_columns(name, roles)
+    if not matches and plural:
+        alternate = name[:-1] if name.lower().endswith("s") else name + "s"
+        matches = named_columns(alternate, roles)
+    if len(matches) != 1:
+        raise FilterIssue("metric_column")
+    column = matches[0]
+    if roles[column] != role:
+        if role == "measure" and roles[column] == "identifier":
+            raise FilterIssue("identifier_measure", column=column)
+        if role in {"identifier", "temporal"}:
+            raise FilterIssue("metric_column" if role == "identifier" else "filter_date")
+        raise FilterIssue("column_role", column=column, role=role)
+    return column
+
+
+def _filters(plan, frame, roles, units):
+    scope = plan.pop("scope", "")
+    date = plan.pop("date_field", None)
+    period = re.fullmatch(r"(?:in|during|за|в) ([a-zа-яё]+)(?: (\d{4}))?", scope, re.I)
+    if period and period[1].lower() in _MONTHS:
+        dates = [c for c in roles if roles[c] == "temporal"]
+        if date:
+            dates = [_field(date, roles, "temporal")]
+        if len(dates) != 1:
+            raise FilterIssue("filter_date")
+        year = period[2]
+        if not year:
+            years = as_times(frame[dates[0]]).dropna().dt.year.unique()
+            if len(years) != 1:
+                raise FilterIssue("filter_date")
+            year = str(years[0])
+        scope = f"where {dates[0]} = {year}-{_MONTHS[period[1].lower()]:02d}"
+    elif date:
+        if not re.fullmatch(r"in \d{4}(?:-\d{2})?", scope, re.I):
+            raise FilterIssue("filter_date")
+        scope = f"where {_field(date, roles, 'temporal')} = {scope[3:]}"
+    if scope:
+        plan["filters"] = resolve_filters(scope, frame, roles, units)
+
+
+def _duration(name):
+    return next((u for u in ("hours", "minutes", "seconds", "days") if u in column_terms(name)), None)
+
+
+def bind_business(plan, frame, roles, units):
+    """Resolve all operands and keys before reading any numeric values."""
+    kind = plan["kind"]
+    if kind == "invalid":
+        raise FilterIssue("calculation_scope")
+    _filters(plan, frame, roles, units)
+    if plan["group"]:
+        plan["group"] = _field(plan["group"], roles, "category", plural=True)
+    for key in ("key", "grain"):
+        if plan.get(key):
+            plan[key] = _field(plan[key], roles, "identifier")
+    if kind == "percentile":
+        _field(plan["entity"] + "ID", roles, "identifier")
+        if plan["cadence"]:
+            dates = [c for c in roles if roles[c] == "temporal"]
+            if len(dates) != 1 or (plan["cadence"] == "weekly" and "week" not in column_terms(dates[0])):
+                raise FilterIssue("filter_date")
+    if plan.get("capacity") and not named_columns(plan["other"], roles):
+        competing = any("seats" in column_terms(c) and column_terms(c) & {"unpaid", "free", "licensed", "total"}
+                        for c in roles)
+        if plan["other"].lower() == "paid seats" and not competing:
+            plan["other"] = "Seats"
+            plan["assume_paid"] = True
+        elif plan["other"].lower() == "seats" and named_columns("TotalSeats", roles):
+            plan["other"] = "TotalSeats"
+    if plan.get("implied") and kind == "unit_cost" and named_columns("Cost", roles):
+        if named_columns("Spend", roles):
+            raise FilterIssue("metric_column")
+        plan["measure"] = "Cost"
+    if plan.get("implied") and plan.get("signed") and any(
+            named_columns(name, roles) for name in ("NetAmount", "RefundAmount", "ReturnAmount")):
+        raise FilterIssue("metric_column")
+    inputs = []
+    for key in ("measure", "other"):
+        if key not in plan:
+            continue
+        plural = (key == "other" and plan.get("plural")) or kind == "dedup_sum"
+        column = plan[key] = _field(plan[key], roles, "measure", plural=plural)
+        unit = units.get(column) or infer_column_unit(frame, column, profile_dataframe_columns(frame, [column])[column])
+        if is_rate_name(column) or unit in {"percent", "ratio"}:
+            raise FilterIssue("business_units")
+        inputs.append(unit)
+    if plan.get("other") == plan["measure"]:
+        raise FilterIssue("calculation_scope")
+    if plan.get("money") and inputs[0] != "currency":
+        raise FilterIssue("business_units")
+    if kind == "unit_cost":
+        if inputs != ["currency", "count"]:
+            raise FilterIssue("business_units")
+    elif len(inputs) == 2:
+        if inputs[0] != inputs[1] or _duration(plan["measure"]) != _duration(plan["other"]):
+            raise FilterIssue("business_units")
+        if plan.get("duration") and plan["duration"] != _duration(plan["measure"]):
+            raise FilterIssue("business_units")
+        if kind == "rate" and inputs[0] == "currency":
+            raise FilterIssue("business_units")
+        if (plan.get("capacity") or plan.get("nonnegative")) and inputs[0] != "count":
+            raise FilterIssue("business_units")
+    plan["input_unit"] = inputs[0]
+    plan["unit"] = {"entity_count": "count", "comparison_count": "count", "comparison_share": "percent",
+                    "rate": "percent"}.get(kind, inputs[0])
+    if inputs[0] == "currency":
+        plan["currencies"] = [c for c in roles if column_terms(c) & {"currency", "валюта"}]
+    if plan.get("signed"):
+        events = [c for c in roles if roles[c] == "category" and
+                  column_terms(c) & {"kind", "type", "event", "action"} and
+                  frame[c].astype("string").str.strip().str.lower().isin(["return", "refund", "sale", "purchase"]).any()]
+        if len(events) > 1:
+            raise FilterIssue("event_column")
+        if events:
+            plan["event_column"] = events[0]
+
+
+def _labels(frame, column):
+    labels = frame[column].astype("string").str.strip()
+    if labels.isna().any() or labels.eq("").any():
+        raise FilterIssue("metric_incomplete")
+    return labels
+
+
+def _numbers(frame, column):
+    values = pd.to_numeric(frame[column], errors="coerce").astype(float)
+    if not values.abs().lt(math.inf).all():
+        raise FilterIssue("metric_incomplete")
+    return values
+
+
+def _rank(plan, scores, counts, parts):
+    if scores.empty or not scores.abs().lt(math.inf).all():
+        raise FilterIssue("metric_incomplete")
+    ordered = scores.sort_values(ascending=plan["ascending"], kind="stable")
+    n = min(plan["limit"] or len(ordered), len(ordered))
+    # Include every tie at the cutoff, even when the source rows are shuffled.
+    boundary = ordered.iloc[n - 1]
+    n += int(ordered.iloc[n:].eq(boundary).sum())
+    rows = []
+    for label, value in ordered.iloc[:min(n, 10)].items():
+        row = dict(label=str(label), value=float(value), count=int(counts.loc[label]))
+        if parts is not None:
+            row.update(numerator=float(parts[0].loc[label]), denominator=float(parts[1].loc[label]))
+        rows.append(row)
+    return dict(rows=rows, selected_count=n, group_count=len(scores))
+
+
+def _entity_totals(frame, plan, labels, answer):
+    keys = _labels(frame, plan["key"])
+    # Keep cents on the correct side of a strict threshold, including 0.10 + 0.20.
+    amounts = frame[plan["measure"]].map(lambda value: Decimal(str(value)))
+    totals = amounts.groupby([labels, keys], observed=True, sort=False).sum()
+    by_group = totals.groupby(level=0, sort=False)
+    entities = by_group.size()
+    sums = by_group.sum().astype(float)
+    if not sums.abs().lt(math.inf).all():
+        raise FilterIssue("metric_incomplete")
+    if plan["kind"] == "entity_mean":
+        scores = sums / entities
+    else:
+        condition = _OPS[plan["compare"]](totals, Decimal(plan["threshold"]))
+        scores = condition.groupby(level=0, sort=False).sum()
+    counts = labels.groupby(labels, observed=True).size()
+    result = _rank(plan, scores, counts, None)
+    for row in result["rows"]:
+        row.update(entities=int(entities.loc[row["label"]]), amount=float(sums.loc[row["label"]]))
+    return dict(answer, used=len(frame), **result)
+
+
+def calculate_business(frame, plan, total):
+    """Apply scope, check grain, derive row values, aggregate, then compare or rank."""
+    frame = frame.reset_index(drop=True)
+    if frame.empty:
+        raise FilterIssue("filter_empty")
+    kind, measure = plan["kind"], plan["measure"]
+    answer = dict(plan, total=total, matched=len(frame))
+    for column in plan.get("currencies", []):
+        codes = _labels(frame, column).str.upper().unique()
+        if len(codes) != 1 or (plan.get("usd") and codes[0] not in {"USD", "$"}):
+            raise FilterIssue("mixed_currency")
+    if plan.get("grain") and _labels(frame, plan["grain"]).duplicated().any():
+        raise FilterIssue("metric_grain")
+    if kind == "dedup_sum":
+        key = plan["key"]
+        ids = _labels(frame, key)
+        fields = [measure] + ([plan["group"]] if plan["group"] else [])
+        if frame[fields].groupby(ids, observed=True).nunique(dropna=False).gt(1).any().any():
+            raise FilterIssue("duplicate_conflict", column=key)
+        frame = frame.loc[~ids.duplicated()]
+        answer["duplicates"] = answer["matched"] - len(frame)
+    if plan.get("skip"):
+        frame = frame.dropna(subset=[measure, plan["other"]])
+        answer["skipped"] = answer["matched"] - len(frame)
+        if frame.empty:
+            raise FilterIssue("metric_incomplete")
+    left = _numbers(frame, measure)
+    if plan.get("event_column"):
+        events = _labels(frame, plan["event_column"]).str.lower()
+        returns = events.isin(["return", "refund"])
+        if (left[returns] > 0).any() or (left[events.isin(["sale", "purchase"])] < 0).any():
+            raise FilterIssue("net_sign")
+    group = plan["group"]
+    labels = _labels(frame, group) if group else pd.Series("", index=frame.index)
+    if kind in {"entity_mean", "entity_count"}:
+        return _entity_totals(frame, plan, labels, answer)
+    parts = None
+    if "other" in plan:
+        right = _numbers(frame, plan["other"])
+        if (plan.get("capacity") or plan.get("nonnegative")) and (
+                left.mod(1).ne(0).any() or right.mod(1).ne(0).any()):
+            raise FilterIssue("business_units")
+        if kind in {"rate", "unit_cost"}:
+            if (left < 0).any() or (right < 0).any() or (kind == "rate" and (left > right).any()):
+                raise FilterIssue("share_invalid")
+            numerator = left.groupby(labels, observed=True).sum()
+            denominator = right.groupby(labels, observed=True).sum()
+            if not (denominator.gt(0) & denominator.lt(math.inf)).all():
+                raise FilterIssue("business_denominator")
+            scores = numerator / denominator * (100 if kind == "rate" else 1)
+            parts = numerator, denominator
+        elif kind in {"comparison_share", "comparison_count"}:
+            selected = _OPS[plan["compare"]](left, right)
+            numerator = selected.groupby(labels, observed=True).sum()
+            if kind == "comparison_share":
+                denominator = selected.groupby(labels, observed=True).size()
+                scores = numerator / denominator * 100
+                parts = numerator, denominator
+            else:
+                scores = numerator
+                answer["used"] = int(selected.sum())
+        else:
+            if plan.get("nonnegative") and ((right < 0).any() or (left < right).any()):
+                raise FilterIssue("share_invalid")
+            if plan.get("compare"):
+                selected = _OPS[plan["compare"]](left, right)
+                left, right, labels = left[selected], right[selected], labels[selected]
+                if left.empty:
+                    raise FilterIssue("filter_empty")
+            values = left + right if kind == "add" else left - right
+            scores = values.groupby(labels, observed=True).agg(plan["aggregate"])
+    elif kind == "percentile":
+        scores = left.groupby(labels, observed=True).quantile(plan["percentile"] / 100)
+    elif kind == "dedup_sum":
+        scores = left.groupby(labels, observed=True).sum()
+    else:
+        raise FilterIssue("calculation_scope")
+    counts = scores if kind == "comparison_count" else labels.groupby(labels, observed=True).size()
+    answer.setdefault("used", len(labels))
+    return dict(answer, **_rank(plan, scores, counts, parts))

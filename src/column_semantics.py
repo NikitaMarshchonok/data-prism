@@ -20,7 +20,7 @@ ColumnProfiles = Dict[Any, ColumnProfile]
 
 _CURRENCY_TERMS = {
     "amount", "cost", "expense", "income", "margin", "price", "profit",
-    "revenue", "sales", "spend",
+    "revenue", "sales", "spend", "fee", "fees",
 }
 _PERCENT_TERMS = {"percentage", "percent", "pct", "rate", "ratio", "share", "доля", "процент"}
 _ADDITIVE_TERMS = {
@@ -101,7 +101,7 @@ def commerce_count_kind(column: Any) -> Optional[str]:
 # Keep this separate from commerce_count_kind: shipments need not be orders.
 _EVENT_COUNTS = {
     "parcels", "packages", "shipments", "deliveries", "tickets", "requests", "calls",
-    "produced", "defects", "failures", "incidents", "errors", "repairs", "complaints", "returns",
+    "produced", "defects", "failures", "incidents", "errors", "repairs", "complaints", "returns", "inspected", "rejected",
     "clicks", "impressions", "signups", "registrations", "admissions", "goals", "cnt", "count",
     "посылки", "посылок", "отправления", "доставки", "заявки", "заявок", "обращения",
     "дефекты", "дефектов", "поломки", "ошибки", "инциденты", "клики", "показы",
