@@ -1,0 +1,4171 @@
+{
+  "version": "business-exam-v2",
+  "lock": "6755d3d06df8ff7ccaaa4f7f3b5ce156bcba0c2e1097ee242654512c9ce7111a",
+  "revision": "e00f8ab77f77bcb3b9c174de376f4716a581312b",
+  "python": "3.11.9",
+  "started_utc": "2026-12-20T12:39:54.825631+00:00",
+  "files": {
+    "evaluate_business_exam.py": "882716db01ff9abdcba39c0282e23614267a3ef03a4847defb8563e56b98c1da",
+    "evaluation/business_exam_v1.py": "94d77e180e91279e2306b54570d0517a12e0d8e4b85a785d6f57516e5a3b6f0d",
+    "evaluate_cross_domain.py": "0290f8a3cf871b1546228acd13a17551c1d240c437e29bb31695ff7cbf0f8cae",
+    "evaluate_business_exam_v2.py": "6fb1622aecd5440a2ce9ceb5dcb6d3a6b485d4d2faa4cfb322550ac8866700e2",
+    "evaluation/business_exam_v2.py": "b2552c213f944860d7f6c617303a6cf53d2ce87524a611c9a5486de0f56c7576"
+  },
+  "summary": {
+    "overall": {
+      "correct": 50,
+      "miss": 48,
+      "wrong": 2
+    },
+    "numerical": {
+      "correct": 30,
+      "miss": 48,
+      "wrong": 2
+    },
+    "controls": {
+      "correct": 20
+    },
+    "domain": {
+      "hotels": {
+        "correct": 3,
+        "miss": 7
+      },
+      "telecom": {
+        "miss": 4,
+        "correct": 6
+      },
+      "energy": {
+        "correct": 5,
+        "miss": 5
+      },
+      "education": {
+        "correct": 6,
+        "miss": 4
+      },
+      "insurance": {
+        "wrong": 2,
+        "miss": 4,
+        "correct": 4
+      },
+      "aviation": {
+        "miss": 5,
+        "correct": 5
+      },
+      "publishing": {
+        "correct": 5,
+        "miss": 5
+      },
+      "construction": {
+        "correct": 5,
+        "miss": 5
+      },
+      "restaurants": {
+        "correct": 6,
+        "miss": 4
+      },
+      "cinema": {
+        "miss": 5,
+        "correct": 5
+      }
+    },
+    "skill": {
+      "aggregate": {
+        "correct": 6,
+        "miss": 3,
+        "wrong": 1
+      },
+      "filtered": {
+        "miss": 5,
+        "correct": 5
+      },
+      "count": {
+        "miss": 7,
+        "correct": 3
+      },
+      "distinct": {
+        "miss": 5,
+        "correct": 5
+      },
+      "percentile": {
+        "miss": 6,
+        "correct": 4
+      },
+      "share": {
+        "miss": 6,
+        "correct": 4
+      },
+      "derived": {
+        "miss": 9,
+        "wrong": 1
+      },
+      "multi_step": {
+        "miss": 7,
+        "correct": 3
+      },
+      "ask": {
+        "correct": 10
+      },
+      "stop": {
+        "correct": 10
+      }
+    },
+    "style": {
+      "direct": {
+        "correct": 28,
+        "miss": 10,
+        "wrong": 2
+      },
+      "natural": {
+        "miss": 38,
+        "correct": 2
+      },
+      "control": {
+        "correct": 20
+      }
+    },
+    "language": {
+      "en": {
+        "correct": 43,
+        "miss": 36,
+        "wrong": 1
+      },
+      "ru": {
+        "miss": 12,
+        "correct": 7,
+        "wrong": 1
+      }
+    }
+  },
+  "results": [
+    {
+      "name": "hotels_01",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “RoomRevenue” by “Hotel”, highest first — “Iris” (29,662), “Dune” (25,469), “Port” (23,245).",
+        "answered": true,
+        "direct": {
+          "measure": "RoomRevenue",
+          "group": "Hotel",
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Iris",
+              "value": 29662.0,
+              "count": 48
+            },
+            {
+              "label": "Dune",
+              "value": 25469.0,
+              "count": 54
+            },
+            {
+              "label": "Port",
+              "value": 23245.0,
+              "count": 45
+            }
+          ],
+          "used": 147,
+          "total": 147,
+          "matched": 147,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "hotels_02",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "hotels_03",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "hotels_04",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "count_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "count_scope"
+        ],
+        "headline": "Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "hotels_05",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_column"
+        ],
+        "headline": "Name a single matching column for each calculation. Use an ID for distinct entities.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "hotels_06",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "hotels_07",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "business_units"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "business_units"
+        ],
+        "headline": "Check the units of both inputs. Use compatible quantities and original amounts or counts.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "hotels_08",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "calculation_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "calculation_scope"
+        ],
+        "headline": "Choose one measure and one optional grouping column. For a ranking, choose between 1 and 10 groups.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "hotels_09",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_date"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_date"
+        ],
+        "headline": "Choose one date column with valid dates, for example “where OrderDate = 2025-02”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "hotels_10",
+      "observed": {
+        "proposed_roles": {
+          "CheckIn": "temporal",
+          "CheckOut": "temporal",
+          "BookingID": "identifier",
+          "GuestID": "identifier",
+          "Hotel": "category",
+          "Source": "category",
+          "Nights": "category",
+          "RoomRevenue": "measure",
+          "Extras": "measure",
+          "Commission": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "identifier_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "identifier_measure"
+        ],
+        "headline": "“BookingID” is an identifier, a label for each row, not a measure: its average or change means nothing. Which measure did you mean?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "telecom_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "telecom_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Median “LatencyMs” — 84.",
+        "answered": true,
+        "direct": {
+          "measure": "LatencyMs",
+          "group": null,
+          "operation": "median",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Network",
+              "op": "in",
+              "values": [
+                "LTE"
+              ]
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2025-09-01",
+              "end": "2025-09-30"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 84.0,
+              "count": 37
+            }
+          ],
+          "used": 37,
+          "total": 192,
+          "matched": 37,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "telecom_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "telecom_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct values of “TowerID” by “District”, highest first — “Pier” (18), “Park” (16), “Oldtown” (15).",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "TowerID",
+          "group": "District",
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "Network",
+              "op": "in",
+              "values": [
+                "NR"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 192,
+          "matched": 103,
+          "used": 103,
+          "rows": [
+            {
+              "label": "Pier",
+              "count": 37,
+              "value": 18.0
+            },
+            {
+              "label": "Park",
+              "count": 38,
+              "value": 16.0
+            },
+            {
+              "label": "Oldtown",
+              "count": 28,
+              "value": 15.0
+            }
+          ],
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "telecom_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "telecom_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Share of matching rows (DropRate >= 5%) — 51.56%.",
+        "answered": true,
+        "direct": {
+          "operation": "row_share",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "rows",
+          "predicate": [
+            {
+              "column": "DropRate",
+              "op": ">=",
+              "value": 0.05,
+              "label": "5%"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 192,
+          "matched": 192,
+          "used": 192,
+          "rows": [
+            {
+              "label": "",
+              "count": 192,
+              "value": 51.5625,
+              "numerator": 99.0,
+              "denominator": 192.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "percent"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "telecom_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_column"
+        ],
+        "headline": "Name a single matching column for each calculation. Use an ID for distinct entities.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "telecom_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Count of “TowerID” with total “Calls” > 1200 — 4.",
+        "answered": true,
+        "direct": {
+          "operation": "business",
+          "kind": "entity_count",
+          "measure": "Calls",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "operation_source": "explicit",
+          "key": "TowerID",
+          "usd": false,
+          "implied": false,
+          "compare": ">",
+          "threshold": "1200",
+          "money": false,
+          "signed": false,
+          "filters": [
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2025-10-01",
+              "end": "2025-10-31"
+            }
+          ],
+          "input_unit": "count",
+          "unit": "count",
+          "total": 192,
+          "matched": 93,
+          "used": 93,
+          "rows": [
+            {
+              "label": "",
+              "value": 4.0,
+              "count": 93,
+              "entities": 19,
+              "amount": 17273.0
+            }
+          ],
+          "selected_count": 1,
+          "group_count": 1
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "telecom_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “SignalStrength”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "telecom_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TowerID": "identifier",
+          "Network": "category",
+          "District": "category",
+          "Calls": "measure",
+          "Dropped": "measure",
+          "DropRate": "measure",
+          "LatencyMs": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "sum_rate"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "sum_rate"
+        ],
+        "headline": "Adding percentages can be misleading. Ask for the average per row or provide the underlying counts.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "energy_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Maximum “GeneratedKWh” by “Site”, highest first — “Cliff” (950), “Mesa” (376), “Ridge” (188).",
+        "answered": true,
+        "direct": {
+          "measure": "GeneratedKWh",
+          "group": "Site",
+          "operation": "max",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Cliff",
+              "value": 950.0,
+              "count": 61
+            },
+            {
+              "label": "Mesa",
+              "value": 376.0,
+              "count": 61
+            },
+            {
+              "label": "Ridge",
+              "value": 188.0,
+              "count": 61
+            }
+          ],
+          "used": 183,
+          "total": 183,
+          "matched": 183,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "energy_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "energy_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Matching rows (OutageMinutes > 0 · Site = “Ridge”) — 15.",
+        "answered": true,
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "строк",
+          "predicate": [
+            {
+              "column": "OutageMinutes",
+              "op": ">",
+              "value": 0.0,
+              "label": "0"
+            },
+            {
+              "column": "Site",
+              "op": "in",
+              "values": [
+                "Ridge"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 183,
+          "matched": 183,
+          "used": 15,
+          "rows": [
+            {
+              "label": "",
+              "count": 15,
+              "value": 15.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "energy_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_column"
+        ],
+        "headline": "Name a single matching column for each calculation. Use an ID for distinct entities.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "energy_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_column"
+        ],
+        "headline": "Name a single matching column for each calculation. Use an ID for distinct entities.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "energy_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "column_role"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "column_role"
+        ],
+        "headline": "“TargetKWh” is present. Review its role before using it as a measure.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "energy_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "count_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "count_scope"
+        ],
+        "headline": "Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "energy_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "“Ridge” had the highest overall rate (“ExportedKWh” / “GeneratedKWh”) at 48.11%.",
+        "answered": true,
+        "direct": {
+          "operation": "business",
+          "kind": "rate",
+          "measure": "ExportedKWh",
+          "group": "Site",
+          "limit": 1,
+          "ascending": false,
+          "operation_source": "explicit",
+          "other": "GeneratedKWh",
+          "input_unit": "number",
+          "unit": "percent",
+          "total": 183,
+          "matched": 183,
+          "used": 183,
+          "rows": [
+            {
+              "label": "Ridge",
+              "value": 48.114727682887526,
+              "count": 61,
+              "numerator": 2986.0,
+              "denominator": 6206.0
+            }
+          ],
+          "selected_count": 1,
+          "group_count": 3
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "energy_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "group_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "group_column"
+        ],
+        "headline": "Which column should be used to group the rows for “Weather”?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "energy_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "Site": "category",
+          "MeterID": "identifier",
+          "GeneratedKWh": "measure",
+          "ExportedKWh": "measure",
+          "TargetKWh": "category",
+          "OutageMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "period_outside"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "period_outside"
+        ],
+        "headline": "The data covers 2025-09-01 to 2025-10-31; it has nothing for 2025-02-01 – 2025-02-28.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "education_01",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Average “Score” by “Subject”, highest first — “Art” (70.94), “Music” (68.39), “Math” (63.27).",
+        "answered": true,
+        "direct": {
+          "measure": "Score",
+          "group": "Subject",
+          "operation": "mean",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Art",
+              "value": 70.94,
+              "count": 50
+            },
+            {
+              "label": "Music",
+              "value": 68.38709677419355,
+              "count": 62
+            },
+            {
+              "label": "Math",
+              "value": 63.265306122448976,
+              "count": 49
+            }
+          ],
+          "used": 161,
+          "total": 174,
+          "matched": 174,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "education_02",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “StudyHours” — 515.",
+        "answered": true,
+        "direct": {
+          "measure": "StudyHours",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Campus",
+              "op": "in",
+              "values": [
+                "Valley"
+              ]
+            },
+            {
+              "column": "Subject",
+              "op": "in",
+              "values": [
+                "Math"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 515.0,
+              "count": 27
+            }
+          ],
+          "used": 27,
+          "total": 174,
+          "matched": 27,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "education_03",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "count_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "count_scope"
+        ],
+        "headline": "Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "education_04",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct values of “StudentID” — 52.",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "StudentID",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "ExamDate",
+              "op": "dates",
+              "start": "2025-10-01",
+              "end": "2025-10-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 174,
+          "matched": 84,
+          "used": 84,
+          "rows": [
+            {
+              "label": "",
+              "count": 84,
+              "value": 52.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "education_05",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "P25 “Score” by “Campus”, highest first — “Urban” (53.50), “Valley” (52).",
+        "answered": true,
+        "direct": {
+          "operation": "percentile",
+          "measure": "Score",
+          "group": "Campus",
+          "limit": null,
+          "ascending": false,
+          "percentile": 25.0,
+          "operation_source": "explicit",
+          "total": 174,
+          "matched": 174,
+          "used": 161,
+          "rows": [
+            {
+              "label": "Urban",
+              "count": 76,
+              "value": 53.5
+            },
+            {
+              "label": "Valley",
+              "count": 85,
+              "value": 52.0
+            }
+          ],
+          "group_count": 2,
+          "selected_count": 2,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "education_06",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_scope"
+        ],
+        "headline": "Specify a percentile from 0 to 100, or name the part and the full population for a share.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "education_07",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "column_role"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "column_role"
+        ],
+        "headline": "“PassMark” is present. Review its role before using it as a measure.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "education_08",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "education_09",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “Tuition”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "education_10",
+      "observed": {
+        "proposed_roles": {
+          "ExamDate": "temporal",
+          "StudentID": "identifier",
+          "Campus": "category",
+          "Subject": "category",
+          "Score": "measure",
+          "PassMark": "category",
+          "StudyHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "identifier_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "identifier_measure"
+        ],
+        "headline": "“StudentID” is an identifier, a label for each row, not a measure: its average or change means nothing. Which measure did you mean?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "insurance_01",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Median “Reserve” by “Line”, highest first — “Home” (3,848), “Travel” (3,748), “Auto” (3,410).",
+        "answered": true,
+        "direct": {
+          "measure": "Reserve",
+          "group": "Line",
+          "operation": "median",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Home",
+              "value": 3848.0,
+              "count": 51
+            },
+            {
+              "label": "Travel",
+              "value": 3748.0,
+              "count": 66
+            },
+            {
+              "label": "Auto",
+              "value": 3410.0,
+              "count": 51
+            }
+          ],
+          "used": 168,
+          "total": 168,
+          "matched": 168,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "number"
+        }
+      },
+      "outcome": "wrong",
+      "note": "currency mismatch"
+    },
+    {
+      "name": "insurance_02",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "insurance_03",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Matching rows (Status = “Open” · DelayDays > 42) — 0.",
+        "answered": true,
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "records",
+          "predicate": [
+            {
+              "column": "Status",
+              "op": "in",
+              "values": [
+                "Open"
+              ]
+            },
+            {
+              "column": "DelayDays",
+              "op": ">",
+              "value": 42.0,
+              "label": "42"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 168,
+          "matched": 168,
+          "used": 0,
+          "rows": [
+            {
+              "label": "",
+              "count": 0,
+              "value": 0.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "insurance_04",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "count_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "count_scope"
+        ],
+        "headline": "Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "insurance_05",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "P80 “DelayDays” — 29.",
+        "answered": true,
+        "direct": {
+          "operation": "percentile",
+          "measure": "DelayDays",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "percentile": 80.0,
+          "filters": [
+            {
+              "column": "Status",
+              "op": "in",
+              "values": [
+                "Paid"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 168,
+          "matched": 114,
+          "used": 114,
+          "rows": [
+            {
+              "label": "",
+              "count": 114,
+              "value": 29.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "insurance_06",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "insurance_07",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “Payout” — 219,035.",
+        "answered": true,
+        "direct": {
+          "operation": "business",
+          "kind": "dedup_sum",
+          "measure": "Payout",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "operation_source": "explicit",
+          "key": "ClaimID",
+          "filters": [
+            {
+              "column": "Status",
+              "op": "in",
+              "values": [
+                "Paid"
+              ]
+            }
+          ],
+          "input_unit": "number",
+          "unit": "number",
+          "total": 168,
+          "matched": 114,
+          "duplicates": 10,
+          "used": 104,
+          "rows": [
+            {
+              "label": "",
+              "value": 219035.0,
+              "count": 104
+            }
+          ],
+          "selected_count": 1,
+          "group_count": 1
+        }
+      },
+      "outcome": "wrong",
+      "note": "currency mismatch"
+    },
+    {
+      "name": "insurance_08",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “paid amount”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "insurance_09",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “Premium”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "insurance_10",
+      "observed": {
+        "proposed_roles": {
+          "FiledDate": "temporal",
+          "ClaimID": "identifier",
+          "PolicyID": "identifier",
+          "Line": "category",
+          "Status": "category",
+          "Reserve": "measure",
+          "DelayDays": "measure",
+          "Payout": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "identifier_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "identifier_measure"
+        ],
+        "headline": "“PolicyID” is an identifier, a label for each row, not a measure: its average or change means nothing. Which measure did you mean?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "aviation_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “пассажиров? Сложи Boarded по каждому Hub”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "aviation_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Median “TaxiMinutes” — 20.",
+        "answered": true,
+        "direct": {
+          "measure": "TaxiMinutes",
+          "group": null,
+          "operation": "median",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Hub",
+              "op": "in",
+              "values": [
+                "ATH"
+              ]
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2025-10-01",
+              "end": "2025-10-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 20.0,
+              "count": 35
+            }
+          ],
+          "used": 35,
+          "total": 181,
+          "matched": 35,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "aviation_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "count_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "count_scope"
+        ],
+        "headline": "Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "aviation_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct values of “AircraftID” by “Hub”, highest first — “OSL” (18), “ATH” (16), “LIS” (13).",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "AircraftID",
+          "group": "Hub",
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "Service",
+              "op": "in",
+              "values": [
+                "Local"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 181,
+          "matched": 94,
+          "used": 94,
+          "rows": [
+            {
+              "label": "OSL",
+              "count": 35,
+              "value": 18.0
+            },
+            {
+              "label": "ATH",
+              "count": 33,
+              "value": 16.0
+            },
+            {
+              "label": "LIS",
+              "count": 26,
+              "value": 13.0
+            }
+          ],
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "aviation_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "aviation_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Share of matching rows (DelayMinutes < 0) — 14.92%.",
+        "answered": true,
+        "direct": {
+          "operation": "row_share",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "строк",
+          "predicate": [
+            {
+              "column": "DelayMinutes",
+              "op": "<",
+              "value": 0.0,
+              "label": "0"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 181,
+          "matched": 181,
+          "used": 181,
+          "rows": [
+            {
+              "label": "",
+              "count": 181,
+              "value": 14.917127071823206,
+              "numerator": 27.0,
+              "denominator": 181.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "percent"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "aviation_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "count_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "count_scope"
+        ],
+        "headline": "Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "aviation_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "business_units"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "business_units"
+        ],
+        "headline": "Check the units of both inputs. Use compatible quantities and original amounts or counts.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "aviation_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "group_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "group_column"
+        ],
+        "headline": "Which column should be used to group the rows for “Terminal”?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "aviation_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "FlightID": "identifier",
+          "AircraftID": "identifier",
+          "Hub": "category",
+          "Service": "category",
+          "Seats": "measure",
+          "Boarded": "measure",
+          "DelayMinutes": "measure",
+          "TaxiMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "period_outside"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "period_outside"
+        ],
+        "headline": "The data covers 2025-09-01 to 2025-10-31; it has nothing for 2024-01-01 – 2024-01-31.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "publishing_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “GrossRevenue” by “Imprint”, highest first — “Leaf” (176,323), “Pen” (166,007), “Ink” (144,076).",
+        "answered": true,
+        "direct": {
+          "measure": "GrossRevenue",
+          "group": "Imprint",
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Leaf",
+              "value": 176323.0,
+              "count": 56
+            },
+            {
+              "label": "Pen",
+              "value": 166007.0,
+              "count": 54
+            },
+            {
+              "label": "Ink",
+              "value": 144076.0,
+              "count": 48
+            }
+          ],
+          "used": 158,
+          "total": 158,
+          "matched": 158,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "publishing_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "publishing_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "publishing_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct values of “TitleID” — 42.",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "TitleID",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "Format",
+              "op": "in",
+              "values": [
+                "Hardback"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 158,
+          "matched": 78,
+          "used": 78,
+          "rows": [
+            {
+              "label": "",
+              "count": 78,
+              "value": 42.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "publishing_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "P60 “Printed” by “Format”, highest first — “Hardback” (1,174.60), “Paperback” (960.20).",
+        "answered": true,
+        "direct": {
+          "operation": "percentile",
+          "measure": "Printed",
+          "group": "Format",
+          "limit": null,
+          "ascending": false,
+          "percentile": 60.0,
+          "operation_source": "explicit",
+          "total": 158,
+          "matched": 158,
+          "used": 158,
+          "rows": [
+            {
+              "label": "Hardback",
+              "count": 78,
+              "value": 1174.6
+            },
+            {
+              "label": "Paperback",
+              "count": 80,
+              "value": 960.2
+            }
+          ],
+          "group_count": 2,
+          "selected_count": 2,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "publishing_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "publishing_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "business_units"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "business_units"
+        ],
+        "headline": "Check the units of both inputs. Use compatible quantities and original amounts or counts.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "publishing_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "calculation_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "calculation_scope"
+        ],
+        "headline": "Choose one measure and one optional grouping column. For a ranking, choose between 1 and 10 groups.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "publishing_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "confirm_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "confirm_column"
+        ],
+        "headline": "“GrossRevenue” may differ from “Revenue”. Confirm the exact column.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "publishing_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "TitleID": "identifier",
+          "Imprint": "category",
+          "Format": "category",
+          "Printed": "measure",
+          "Returns": "measure",
+          "GrossRevenue": "measure",
+          "Royalty": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "period_outside"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "period_outside"
+        ],
+        "headline": "The data covers 2025-09-01 to 2025-10-31; it has nothing for 2023-03-01 – 2023-03-31.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "construction_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "“Finish” had the highest average “Cost” at 2,629.34.",
+        "answered": true,
+        "direct": {
+          "measure": "Cost",
+          "group": "Phase",
+          "operation": "mean",
+          "ascending": false,
+          "limit": 1,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Finish",
+              "value": 2629.340425531915,
+              "count": 47
+            }
+          ],
+          "used": 140,
+          "total": 140,
+          "matched": 140,
+          "group_count": 3,
+          "selected_count": 1,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "construction_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “LaborHours” — 1,441.",
+        "answered": true,
+        "direct": {
+          "measure": "LaborHours",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Crew",
+              "op": "in",
+              "values": [
+                "Ruby"
+              ]
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2025-10-01",
+              "end": "2025-10-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 1441.0,
+              "count": 31
+            }
+          ],
+          "used": 31,
+          "total": 140,
+          "matched": 31,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "construction_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "business_units"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "business_units"
+        ],
+        "headline": "Check the units of both inputs. Use compatible quantities and original amounts or counts.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "construction_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "count_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "count_scope"
+        ],
+        "headline": "Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "construction_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "construction_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Share of total “Cost” (Phase = “Finish”) — 36.53%.",
+        "answered": true,
+        "direct": {
+          "operation": "value_share",
+          "measure": "Cost",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2025-09-01",
+              "end": "2025-09-30"
+            }
+          ],
+          "predicate": [
+            {
+              "column": "Phase",
+              "op": "in",
+              "values": [
+                "Finish"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 140,
+          "matched": 78,
+          "used": 78,
+          "rows": [
+            {
+              "label": "",
+              "count": 78,
+              "value": 36.53446502057613,
+              "numerator": 71023.0,
+              "denominator": 194400.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "percent"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "construction_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "business_units"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "business_units"
+        ],
+        "headline": "Check the units of both inputs. Use compatible quantities and original amounts or counts.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "construction_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "count_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "count_scope"
+        ],
+        "headline": "Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "construction_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "group_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "group_column"
+        ],
+        "headline": "Which column should be used to group the rows for “Contractor”?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "construction_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ProjectID": "identifier",
+          "Phase": "category",
+          "Crew": "category",
+          "Budget": "measure",
+          "Cost": "measure",
+          "LaborHours": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "period_outside"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "period_outside"
+        ],
+        "headline": "The data covers 2025-09-01 to 2025-10-31; it has nothing for 2025-12-01 – 2025-12-31.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "restaurants_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Average “FoodCost” by “Dish”, highest first — “Pasta” (4.70), “Salad” (4.50), “Soup” (4.38), “Pizza” (4.33).",
+        "answered": true,
+        "direct": {
+          "measure": "FoodCost",
+          "group": "Dish",
+          "operation": "mean",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Pasta",
+              "value": 4.698412698412699,
+              "count": 63
+            },
+            {
+              "label": "Salad",
+              "value": 4.5,
+              "count": 70
+            },
+            {
+              "label": "Soup",
+              "value": 4.378787878787879,
+              "count": 66
+            },
+            {
+              "label": "Pizza",
+              "value": 4.333333333333333,
+              "count": 54
+            }
+          ],
+          "used": 253,
+          "total": 253,
+          "matched": 253,
+          "group_count": 4,
+          "selected_count": 4,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "restaurants_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "restaurants_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Matching rows (Dish = “Pasta” or “Pizza” · Quantity >= 4) — 60.",
+        "answered": true,
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "entity": "rows",
+          "predicate": [
+            {
+              "column": "Dish",
+              "op": "in",
+              "values": [
+                "Pasta",
+                "Pizza"
+              ]
+            },
+            {
+              "column": "Quantity",
+              "op": ">=",
+              "value": 4.0,
+              "label": "4"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 253,
+          "matched": 253,
+          "used": 60,
+          "rows": [
+            {
+              "label": "",
+              "count": 60,
+              "value": 60.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "restaurants_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "count_scope"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "count_scope"
+        ],
+        "headline": "Specify what to count and which conditions to apply. For example, “Count distinct CustomerID where Status = Paid”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "restaurants_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “bill line amount”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "restaurants_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Share of matching rows (Quantity >= 5) by “Shift”, highest first — “Dinner” (34.21%), “Lunch” (30.22%).",
+        "answered": true,
+        "direct": {
+          "operation": "row_share",
+          "measure": "rows",
+          "group": "Shift",
+          "limit": null,
+          "ascending": false,
+          "entity": "строк",
+          "predicate": [
+            {
+              "column": "Quantity",
+              "op": ">=",
+              "value": 5.0,
+              "label": "5"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 253,
+          "matched": 253,
+          "used": 253,
+          "rows": [
+            {
+              "label": "Dinner",
+              "count": 114,
+              "value": 34.21052631578947,
+              "numerator": 39.0,
+              "denominator": 114.0
+            },
+            {
+              "label": "Lunch",
+              "count": 139,
+              "value": 30.215827338129497,
+              "numerator": 42.0,
+              "denominator": 139.0
+            }
+          ],
+          "group_count": 2,
+          "selected_count": 2,
+          "unit": "percent"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "restaurants_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "restaurants_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Average total per “CheckID” by “Branch”, highest first — “Lime” (103.03), “Oak” (92.26), “Pond” (85.12).",
+        "answered": true,
+        "direct": {
+          "operation": "business",
+          "kind": "entity_mean",
+          "measure": "Sales",
+          "group": "Branch",
+          "limit": null,
+          "ascending": false,
+          "operation_source": "explicit",
+          "key": "CheckID",
+          "input_unit": "currency",
+          "unit": "currency",
+          "currencies": [],
+          "total": 253,
+          "matched": 253,
+          "used": 253,
+          "rows": [
+            {
+              "label": "Lime",
+              "value": 103.02631578947368,
+              "count": 99,
+              "entities": 38,
+              "amount": 3915.0
+            },
+            {
+              "label": "Oak",
+              "value": 92.25806451612904,
+              "count": 74,
+              "entities": 31,
+              "amount": 2860.0
+            },
+            {
+              "label": "Pond",
+              "value": 85.12121212121212,
+              "count": 80,
+              "entities": 33,
+              "amount": 2809.0
+            }
+          ],
+          "selected_count": 3,
+          "group_count": 3
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "restaurants_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unknown_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "unknown_measure"
+        ],
+        "headline": "The data has no column for “Tips”. Which column means it?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "restaurants_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "CheckID": "identifier",
+          "Branch": "category",
+          "Shift": "category",
+          "Dish": "category",
+          "Quantity": "measure",
+          "Sales": "measure",
+          "FoodCost": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "identifier_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "identifier_measure"
+        ],
+        "headline": "“CheckID” is an identifier, a label for each row, not a measure: its average or change means nothing. Which measure did you mean?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "cinema_01",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "cinema_02",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Total “SnackRevenue” — 10,770.",
+        "answered": true,
+        "direct": {
+          "measure": "SnackRevenue",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Theater",
+              "op": "in",
+              "values": [
+                "West"
+              ]
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2025-09-01",
+              "end": "2025-09-30"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 10770.0,
+              "count": 40
+            }
+          ],
+          "used": 40,
+          "total": 171,
+          "matched": 40,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "cinema_03",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "metric_column"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "metric_column"
+        ],
+        "headline": "Name a single matching column for each calculation. Use an ID for distinct entities.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "cinema_04",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "Distinct values of “FilmID” by “Theater”, highest first — “East” (23), “West” (23).",
+        "answered": true,
+        "direct": {
+          "operation": "distinct",
+          "measure": "FilmID",
+          "group": "Theater",
+          "limit": null,
+          "ascending": false,
+          "operation_source": "explicit",
+          "total": 171,
+          "matched": 171,
+          "used": 171,
+          "rows": [
+            {
+              "label": "East",
+              "count": 95,
+              "value": 23.0
+            },
+            {
+              "label": "West",
+              "count": 76,
+              "value": 23.0
+            }
+          ],
+          "group_count": 2,
+          "selected_count": 2,
+          "unit": "count"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "cinema_05",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "answer",
+        "preflight_codes": [],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "answer",
+        "codes": [],
+        "headline": "P85 “Sold” — 115.40.",
+        "answered": true,
+        "direct": {
+          "operation": "percentile",
+          "measure": "Sold",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "percentile": 85.0,
+          "filters": [
+            {
+              "column": "Genre",
+              "op": "in",
+              "values": [
+                "Drama"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 171,
+          "matched": 53,
+          "used": 53,
+          "rows": [
+            {
+              "label": "",
+              "count": 53,
+              "value": 115.39999999999998
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "number"
+        }
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "cinema_06",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "task": "describe",
+        "route_status": "needs_clarification",
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "cinema_07",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "business_units"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "business_units"
+        ],
+        "headline": "Check the units of both inputs. Use compatible quantities and original amounts or counts.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "cinema_08",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "filter_unclear"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "filter_unclear"
+        ],
+        "headline": "I could not match every condition. Use a single matching category and column names, for example “Total Revenue where Plan = Pro and Seats >= 12 in March 2025”.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld"
+    },
+    {
+      "name": "cinema_09",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "ask",
+        "preflight_codes": [
+          "ambiguous_measure"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "ask",
+        "codes": [
+          "ambiguous_measure"
+        ],
+        "headline": "“Revenue” could mean “TicketRevenue” or “SnackRevenue”. Which one?",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    },
+    {
+      "name": "cinema_10",
+      "observed": {
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "FilmID": "identifier",
+          "Theater": "category",
+          "Genre": "category",
+          "Seats": "measure",
+          "Sold": "measure",
+          "TicketRevenue": "measure",
+          "SnackRevenue": "measure",
+          "ScreenMinutes": "measure"
+        },
+        "reviewed": false,
+        "preflight": "stop",
+        "preflight_codes": [
+          "duplicate_conflict"
+        ],
+        "task": "describe",
+        "route_status": "routed",
+        "status": "stop",
+        "codes": [
+          "duplicate_conflict"
+        ],
+        "headline": "Rows with the same “ShowID” disagree on the value or group. Resolve these conflicts first.",
+        "answered": false,
+        "direct": null
+      },
+      "outcome": "correct",
+      "note": ""
+    }
+  ]
+}
