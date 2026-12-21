@@ -13,7 +13,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.column_semantics import column_terms, is_capacity_name, is_count_name, is_rate_name, profile_dataframe_columns
+from src.column_semantics import explicit_percent, measure_hint, profile_dataframe_columns
 
 
 SEMANTIC_CONTRACT_VERSION = "confirmed-semantic-contract-v1"
@@ -25,12 +25,6 @@ MAX_CONTRACT_JSON_DEPTH = 8
 
 ALLOWED_ROLES = {"measure", "category", "temporal", "identifier"}
 ALLOWED_UNITS = {"none", "number", "count", "currency", "ratio", "percent"}
-
-_CURRENCY_TERMS = {
-    "amount", "cost", "expense", "income", "margin", "price", "profit",
-    "revenue", "sales", "spend", "fee", "fees",
-}
-_COUNT_TERMS = {"cnt", "count", "quantity", "records", "units", "volume"}
 
 
 class SemanticContractError(ValueError):
@@ -55,19 +49,22 @@ def _inferred_unit(
 ) -> str:
     if profile.get("role") != "measure" or not profile.get("is_numeric"):
         return "none"
-    terms = column_terms(column)
-    if is_rate_name(column):
+    hint = measure_hint(column)
+    if hint == "rate":
+        if explicit_percent(column):
+            return "percent"
         values = pd.to_numeric(dataframe[column], errors="coerce").dropna()
         if values.empty or float(values.abs().max()) <= 1.5:
             return "ratio"
         return "percent"
-    if (is_count_name(column) or is_capacity_name(column)) and profile.get("is_integer_like"):
-        return "count"
-    if terms & _CURRENCY_TERMS:
+    if hint == "currency":
         return "currency"
-    if (terms & _COUNT_TERMS and not terms & {"per", "price", "average", "avg", "median"}
-            and profile.get("is_integer_like")):
-        return "count"
+    if hint == "count":
+        integer = profile.get("is_integer_like")
+        if integer is None:
+            integer = profile_dataframe_columns(dataframe, [column])[column]["is_integer_like"]
+        if integer:
+            return "count"
     return "number"
 
 

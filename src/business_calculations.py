@@ -8,7 +8,10 @@ import pandas as pd
 
 from src.answer_filters import FilterIssue, _MONTHS, _OPS, resolve_filters
 from src.change_effect import as_times
-from src.column_semantics import column_terms, is_rate_name, named_columns, profile_dataframe_columns
+from src.column_semantics import (
+    column_terms, compatible_scales, conflicting_currencies, currency_columns,
+    is_rate_name, measurement_scales, named_columns, profile_dataframe_columns,
+)
 from src.semantic_contract import infer_column_unit
 
 
@@ -52,10 +55,6 @@ def _filters(plan, frame, roles, units):
         scope = f"where {_field(date, roles, 'temporal')} = {scope[3:]}"
     if scope:
         plan["filters"] = resolve_filters(scope, frame, roles, units)
-
-
-def _duration(name):
-    return next((u for u in ("hours", "minutes", "seconds", "days") if u in column_terms(name)), None)
 
 
 def bind_business(plan, frame, roles, units):
@@ -108,9 +107,9 @@ def bind_business(plan, frame, roles, units):
         if inputs != ["currency", "count"]:
             raise FilterIssue("business_units")
     elif len(inputs) == 2:
-        if inputs[0] != inputs[1] or _duration(plan["measure"]) != _duration(plan["other"]):
+        if inputs[0] != inputs[1] or not compatible_scales(plan["measure"], plan["other"]):
             raise FilterIssue("business_units")
-        if plan.get("duration") and plan["duration"] != _duration(plan["measure"]):
+        if plan.get("duration") and measurement_scales(plan["measure"]) != {plan["duration"]}:
             raise FilterIssue("business_units")
         if kind == "rate" and inputs[0] == "currency":
             raise FilterIssue("business_units")
@@ -120,7 +119,7 @@ def bind_business(plan, frame, roles, units):
     plan["unit"] = {"entity_count": "count", "comparison_count": "count", "comparison_share": "percent",
                     "rate": "percent"}.get(kind, inputs[0])
     if inputs[0] == "currency":
-        plan["currencies"] = [c for c in roles if column_terms(c) & {"currency", "валюта"}]
+        plan["currencies"] = currency_columns(roles)
     if plan.get("signed"):
         events = [c for c in roles if roles[c] == "category" and
                   column_terms(c) & {"kind", "type", "event", "action"} and
@@ -191,10 +190,10 @@ def calculate_business(frame, plan, total):
         raise FilterIssue("filter_empty")
     kind, measure = plan["kind"], plan["measure"]
     answer = dict(plan, total=total, matched=len(frame))
-    for column in plan.get("currencies", []):
-        codes = _labels(frame, column).str.upper().unique()
-        if len(codes) != 1 or (plan.get("usd") and codes[0] not in {"USD", "$"}):
-            raise FilterIssue("mixed_currency")
+    if plan["input_unit"] == "currency" and conflicting_currencies(
+        frame, plan["currencies"], measure, plan.get("other"), "USD" if plan.get("usd") else None,
+    ):
+        raise FilterIssue("mixed_currency")
     if plan.get("grain") and _labels(frame, plan["grain"]).duplicated().any():
         raise FilterIssue("metric_grain")
     if kind == "dedup_sum":

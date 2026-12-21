@@ -44,7 +44,7 @@ ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_t
              "event_column", "count_scope")
 STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate", "filter_empty",
               "share_invalid", "metric_incomplete", "business_units", "duplicate_conflict",
-              "net_sign", "business_denominator")
+              "net_sign", "business_denominator", "mixed_currency")
 MAX_OPTIONS = 6
 
 _RU = re.compile(r"[а-яё]", re.IGNORECASE)

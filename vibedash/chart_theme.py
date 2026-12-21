@@ -15,7 +15,8 @@ from typing import Any, Iterable, Mapping, Optional
 
 import pandas as pd
 import plotly.graph_objects as go
-from src.column_semantics import profile_dataframe_columns
+from src.column_semantics import currency_columns, currency_prefix, profile_dataframe_columns, row_currency
+from src.semantic_contract import infer_column_unit
 
 from .spec import Chart
 
@@ -44,19 +45,6 @@ _CHART_KIND_LABELS = {
     "scatter": "Relationship",
 }
 
-_CURRENCY_TERMS = {
-    "amount",
-    "cost",
-    "expense",
-    "income",
-    "margin",
-    "price",
-    "profit",
-    "revenue",
-    "sales",
-    "spend",
-}
-_PERCENT_TERMS = {"percentage", "percent", "pct", "rate", "ratio", "share"}
 _ABBREVIATIONS = {
     "api": "API",
     "arpu": "ARPU",
@@ -91,13 +79,6 @@ def _column_name(value: Any) -> Optional[str]:
     return value if isinstance(value, str) and value else None
 
 
-def _column_terms(column: Optional[str]) -> set[str]:
-    if not column:
-        return set()
-    normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", column)
-    return {part for part in re.split(r"[^a-z0-9]+", normalized.lower()) if part}
-
-
 def _numeric_values(frame: pd.DataFrame, column: Optional[str]) -> pd.Series:
     if not column or column not in frame.columns:
         return pd.Series(dtype="float64")
@@ -110,20 +91,20 @@ def semantic_value_kind(
     column_profiles: Optional[Mapping[Any, Mapping[str, Any]]] = None,
 ) -> str:
     """Infer a display format from a column name and its observed values."""
-    unit = (column_profiles or {}).get(column, {}).get("unit")
-    if unit in {"currency", "ratio", "percent"}:
-        return str(unit)
-    if unit in {"number", "count", "none"}:
+    if column is None or column not in frame:
         return "number"
-    terms = _column_terms(column)
-    if terms & _PERCENT_TERMS:
-        values = _numeric_values(frame, column)
-        if values.empty or float(values.abs().max()) <= 1.5:
-            return "ratio"
-        return "percent"
-    if terms & _CURRENCY_TERMS:
-        return "currency"
-    return "number"
+    profile = (column_profiles or {}).get(column)
+    if not profile:
+        profile = profile_dataframe_columns(frame, [column])[column]
+    unit = profile.get("unit") or infer_column_unit(frame, column, profile)
+    return unit if unit in {"currency", "ratio", "percent"} else "number"
+
+
+def display_currency(frame, column, profiles):
+    profile = (profiles or {}).get(column, {})
+    if "currency_prefix" in profile:
+        return profile["currency_prefix"]
+    return currency_prefix(column, row_currency(frame, currency_columns(frame.columns)))
 
 
 def _axis_format(
@@ -147,7 +128,7 @@ def _axis_format(
     if kind == "percent":
         return {"tickformat": ".1f", "ticksuffix": "%"}
     if kind == "currency":
-        return {"tickformat": "~s", "tickprefix": "$"}
+        return {"tickformat": "~s", "tickprefix": display_currency(frame, column, column_profiles)}
     return {"tickformat": "~s", "separatethousands": True}
 
 
@@ -165,7 +146,7 @@ def _hover_value(
     if kind == "percent":
         return f"%{{{axis}:.1f}}%"
     if kind == "currency":
-        return f"$%{{{axis}:,.2f}}"
+        return f"{display_currency(frame, column, column_profiles)}%{{{axis}:,.2f}}"
     return f"%{{{axis}:,.2f}}"
 
 
@@ -184,11 +165,12 @@ def _display_value(
     if kind == "percent":
         return f"{numeric:.1f}%"
     if kind == "currency":
+        prefix = display_currency(frame, column, column_profiles)
         if abs(numeric) >= 1_000_000:
-            return f"${numeric / 1_000_000:.1f}M"
+            return f"{prefix}{numeric / 1_000_000:.1f}M"
         if abs(numeric) >= 1_000:
-            return f"${numeric / 1_000:.1f}K"
-        return f"${numeric:,.0f}"
+            return f"{prefix}{numeric / 1_000:.1f}K"
+        return f"{prefix}{numeric:,.0f}"
     return f"{numeric:,.1f}".rstrip("0").rstrip(".")
 
 

@@ -93,7 +93,9 @@ def default_operation(column: str, unit: str | None = None) -> str | None:
     if unit in {"ratio", "percent"} or is_rate_name(column) or terms & {
         "per", "average", "avg", "mean", "median", "balance", "inventory", "stock", "active",
         "unique", "distinct", "cumulative", "growth", "margin", "остаток", "доля", "рост",
-        "snapshot", "remaining", "outstanding", "running", "ytd", "mtd",
+        "snapshot", "remaining", "outstanding", "running", "ytd", "mtd", "budget", "reserve",
+        "бюджет", "резерв", "mrr", "arr", "arpu", "aov", "target", "threshold",
+        "nights", "ночей", "ночи",
     }:
         return None
     if terms & {"price", "score", "rating", "temperature", "age", "speed", "duration",
