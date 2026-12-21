@@ -518,7 +518,7 @@ def _parse_heuristics(
     mentioned_measures = [col for col in mentioned_columns if col in numeric_cols]
     request = parse_calculation(prompt, columns=df_columns)
     bound_measure = None
-    if request and request["operation"] not in METRICS:
+    if request and request["operation"] not in METRICS and request["operation"] != "business":
         matches, usable = calculation_columns(request["measure"], df_columns)
         if usable and len(matches) == 1 and matches[0] in numeric_cols:
             # A component of the name or a threshold field is not another requested measure.

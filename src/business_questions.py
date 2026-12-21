@@ -1,0 +1,262 @@
+"""Translate complete, bounded business questions into data-only calculation plans."""
+
+import re
+
+from src.answer_filters import split_scope
+from src.column_semantics import named_columns
+
+
+_FIELD = r"[\w-]+"
+_OP = r">=|<=|>|<|=|more than|greater than|above|over|at least|at most|less than|below|больше|выше|меньше|не менее"
+_SYMBOL = {"more than": ">", "greater than": ">", "above": ">", "over": ">", "больше": ">", "выше": ">",
+           "less than": "<", "below": "<", "меньше": "<", "at least": ">=", "не менее": ">=", "at most": "<="}
+_ENTITY = {"shoppers": "Shopper", "buyers": "Buyer", "customers": "Customer", "clients": "Client",
+           "accounts": "Account", "users": "User", "аккаунтов": "Account", "клиентов": "Customer",
+           "покупателей": "Shopper", "пользователей": "User"}
+_COUNT = re.compile(
+    rf"(?:how many|count|сколько) (?:distinct |unique |уникальных )?({_FIELD}) "
+    rf"(?:(?:with|where|whose|с) (?:total|summed|суммой) ({_FIELD})|"
+    r"(spent|generated|paid|принесли|потратили)) "
+    rf"({_OP}) (\$?)(\d+(?:\.\d+)?)( dollars?| USD| доллар(?:ов|а)?)?"
+    r"( net)?(?: across all (?:their )?receipts| in total(?: revenue)?| суммарно)?"
+    r"((?: (?:in|for|where|during|за|где|в) [^?!]+?)?)"
+    rf"(?:[?.] (?:count each|считай каждый) ({_FIELD}) (?:once|один раз))?", re.I)
+_DEDUP = re.compile(r" (?:after |после )?(?:deduplication by|deduplicating by|deduplicate by|"
+                    r"removing (?:repeat |duplicate )?copies of (?:the same )?|удаления дублей по)"
+                    rf" *({_FIELD})$", re.I)
+_COMPARE = re.compile(rf"({_FIELD}) *(>=|<=|>|<|=|exceeds|больше|меньше) *([^\W\d][\w-]*)", re.I)
+_AGG = {"total": "sum", "sum": "sum", "сумма": "sum", "average": "mean", "mean": "mean",
+        "среднее": "mean", "median": "median", "медиана": "median"}
+_RANK = re.compile(
+    rf"which ({_FIELD}) (?:has|had|collected|earned) (?:the )?"
+    r"(lowest|highest|most|fewest|smaller|larger) (.+)", re.I)
+_TOP = re.compile(rf"(?:(?:rank )?(?:the )?(one|two|three|\d+) ({_FIELD}) with the (most|fewest)"
+                  rf"|(top|bottom) (\d+) ({_FIELD}) by) (.+)", re.I)
+
+
+def _plan(kind, measure, **fields):
+    return {"operation": "business", "kind": kind, "measure": measure, "group": None, "limit": None,
+            "ascending": False, "operation_source": "explicit", **fields}
+
+
+def _invalid():
+    return _plan("invalid", "")
+
+
+def _comparison(text):
+    match = _COMPARE.fullmatch(text)
+    if not match:
+        return None
+    left, op, right = match.groups()
+    return left, ">" if op.lower() == "exceeds" else _SYMBOL.get(op.lower(), op), right
+
+
+def _threshold(match):
+    who, measure, verb, op, dollar, number, currency, net, scope, key = match.groups()
+    entity = _ENTITY.get(who.lower())
+    if not entity and not who.lower().endswith(("id", "key")):
+        return _invalid()
+    if verb:
+        measure = "Revenue" if verb.lower() in {"generated", "принесли"} else "Amount"
+    if key and key.casefold() != ((entity + "ID") if entity else who).casefold():
+        return _invalid()
+    if ((net and measure.casefold() != "amount")
+            or ("in total revenue" in match[0].lower() and measure.casefold() != "revenue")):
+        return _invalid()
+    return _plan("entity_count", measure, key=key or (entity + "ID" if entity else who), usd=bool(currency or dollar),
+                 implied=bool(verb),
+                 compare=_SYMBOL.get(op.lower(), op), threshold=number, money=bool(verb or currency or dollar),
+                 signed=bool(net), scope=scope.strip())
+
+
+def _ratio(text, scope):
+    """Use totals for both sides. A monetary cost per unit is not a percentage."""
+    explicit = re.fullmatch(rf"(?:unit cost|cost per unit|затраты на единицу) (?:of )?(?:total )?"
+                            rf"({_FIELD}) (?:/|divided by|на) (?:total )?({_FIELD})", text, re.I)
+    if explicit:
+        return _plan("unit_cost", explicit[1], other=explicit[2], scope=scope)
+    cost = re.fullmatch(rf"cost per ({_FIELD})", text, re.I)
+    if cost:
+        return _plan("unit_cost", "Spend", other=cost[1], plural=True, implied=True, scope=scope)
+    if re.fullmatch(r"(?:overall |weighted )?(?:click[- ]through rate|ctr)", text, re.I):
+        return _plan("rate", "Clicks", other="Impressions", scope=scope)
+    ratio = re.fullmatch(rf"(?:overall |weighted )?(?:rate|доля) (?:of )?(?:total )?({_FIELD}) "
+                         rf"(?:/|over|к|divided by) (?:total )?({_FIELD})", text, re.I)
+    if ratio:
+        return _plan("rate", ratio[1], other=ratio[2], scope=scope)
+    return None
+
+
+def _expression(text, scope, skip):
+    agg = re.fullmatch(r"(total|sum|average|mean|median|сумма|среднее|медиана) (?:of )?(.+)", text, re.I)
+    if not agg:
+        return None
+    op = _AGG[agg[1].lower()]
+    pair = re.fullmatch(rf"({_FIELD}) (\+|-|plus|minus|плюс|минус) ({_FIELD})", agg[2], re.I)
+    if pair:
+        kind = "add" if pair[2].lower() in {"+", "plus", "плюс"} else "subtract"
+        return _plan(kind, pair[1], other=pair[3], aggregate=op, skip=skip, scope=scope)
+    entity = re.fullmatch(rf"(?:total |sum of )?({_FIELD}) per ({_FIELD})", agg[2], re.I)
+    if op == "mean" and entity and entity[2].lower().endswith(("id", "key")):
+        return _plan("entity_mean", entity[1], key=entity[2], scope=scope)
+    return None
+
+
+def parse_business(text, columns):
+    """Consume all conditions. Never execute a prefix of an unsupported formula."""
+    if len(text) > 700:
+        return None
+    if re.match(r"(?:how many|count|сколько) ", text, re.I):
+        base, group = _group(text)
+        if match := _COUNT.fullmatch(base):
+            plan = _threshold(match)
+            if group:
+                group, extra = split_scope(group)
+                plan.update(group=group, scope=" ".join(x for x in (plan.get("scope"), extra) if x))
+            return plan
+
+    # A named receipt is the aggregation key. Lines with the same key are additive.
+    receipt = re.fullmatch(
+        r"(?:average|mean) (net )?(receipt|order|invoice) (?:value|amount)(, including returns)?"
+        rf"(?:[?.] (?:combine|group) (?:lines|rows) (?:with the same|by) ({_FIELD}))?", text, re.I)
+    if receipt:
+        key = receipt[2] + "ID"
+        if receipt[4] and receipt[4].casefold() != key.casefold():
+            return _invalid()
+        return _plan("entity_mean", "Amount", key=key, money=True, implied=True, signed=bool(receipt[1] or receipt[3]))
+
+    # Reject conflicting tail and percentile instructions.
+    tail = re.fullmatch(rf"for ({_FIELD}) ({_FIELD}), what (weekly |daily )?({_FIELD}) was exceeded by "
+                        r"(?:only )?(\d+)% of (?:rows|observations)\? use P(\d+)", text, re.I)
+    if tail:
+        if int(tail[5]) + int(tail[6]) != 100 or tail[2].lower() not in _ENTITY:
+            return _invalid()
+        return _plan("percentile", tail[4], percentile=int(tail[6]), scope="for " + tail[1],
+                     entity=_ENTITY[tail[2].lower()], cadence=(tail[3] or "").strip().lower())
+
+    passed = re.fullmatch(r"(?:сколько (?:единиц|изделий) прошли контроль(?: на заводе ([\w-]+))?|"
+                          r"how many units passed inspection(?: at (?:plant )?([\w-]+))?)"
+                          rf"[?.] (?:вычти|subtract) ({_FIELD}) (?:из|from) ({_FIELD})", text, re.I)
+    if passed:
+        plant = passed[1] or passed[2]
+        return _plan("subtract", passed[4], other=passed[3], aggregate="sum", nonnegative=True,
+                     scope=f"where Plant = {plant}" if plant else "")
+
+    delay = re.fullmatch(r"(?:на сколько (часов|минут) в среднем опоздали (?:только )?просроченные отправления|"
+                         r"average delay in (hours|minutes) for late shipments)"
+                         rf"[?.] (?:сравни|compare) ({_FIELD}) (?:с|with) ({_FIELD})", text, re.I)
+    if delay:
+        unit = (delay[1] or delay[2]).lower()
+        return _plan("subtract", delay[3], other=delay[4], aggregate="mean", compare=">",
+                     duration="hours" if unit in {"часов", "hours"} else "minutes", grain="ShipmentID")
+
+    seats = re.fullmatch(r"(?:what )?(?:percentage|share|percent) of (paid |licensed |total )?seats (?:were|are) active"
+                         r"(?: overall)?(?:[?.] weight each (?:account-week|account|row) by (?:its )?(?:number of )?seats)?",
+                         text, re.I)
+    if seats:
+        return _plan("rate", "ActiveSeats", other=(seats[1] or "") + "Seats", capacity=True)
+
+    base, share_group = _group(text)
+    share = re.fullmatch(r"(?:what )?(?:share|percentage|percent|доля) (?:of )?(rows|records|shipments|строк) "
+                         r"(where|with|где|arrived after the promised time, i\.e\.) (.+)", base, re.I)
+    if share:
+        condition, scope = split_scope(share[3])
+        pair = _comparison(condition)
+        if pair and pair[2].lower() not in {"true", "false"} and pair[1] != "=":
+            if share[2].lower().startswith("arrived") and pair[1] != ">":
+                return _invalid()
+            if share_group:
+                share_group, extra = split_scope(share_group)
+                scope = " ".join(x for x in (scope, extra) if x)
+            return _plan("comparison_share", pair[0], group=share_group, other=pair[2], compare=pair[1], scope=scope,
+                         grain="ShipmentID" if share[1].lower() == "shipments" else None)
+
+    group, limit, ascending = None, None, False
+    if rank := _RANK.fullmatch(text):
+        group, limit, ascending, text = rank[1], 1, rank[2].lower() in {"lowest", "fewest", "smaller"}, rank[3]
+    elif top := _TOP.fullmatch(text):
+        group, text = top[2] or top[6], top[7]
+        count = (top[1] or top[5]).lower()
+        limit = int(count) if count.isdigit() else {"one": 1, "two": 2, "three": 3}[count]
+        ascending = (top[3] or top[4]).lower() in {"fewest", "bottom"}
+
+    def finish(plan):
+        return dict(plan, group=group, limit=limit, ascending=ascending) if plan else None
+
+    # A calendar field introduced by "by" is distinct from the grouping field.
+    late = re.fullmatch(r"late (?:arrivals|shipments|deliveries)(?: (in [\w-]+(?: \d{4})?))?"
+                        rf"(?: by ({_FIELD}))?[?.] late means (.+)", text, re.I)
+    if late and group:
+        pair = _comparison(late[3])
+        if not pair or pair[1] != ">" or (late[2] and not late[1]):
+            return _invalid()
+        return finish(_plan("comparison_count", pair[0], other=pair[2], compare=pair[1], grain="ShipmentID",
+                            scope=late[1] or "", date_field=late[2]))
+
+    if dedup := _DEDUP.search(text):
+        body = text[:dedup.start()]
+        posted = re.search(r" (?:on|for) (posted|pending|settled|completed) (transfers|transactions|payments)$", body, re.I)
+        if posted:
+            if dedup[1].casefold() != posted[2][:-1].casefold() + "id":
+                return _invalid()
+            body, scope = body[:posted.start()], "where Status = " + posted[1]
+        else:
+            body, scope = split_scope(body)
+        if not group:
+            body, group = _group(body)
+        metric = re.fullmatch(rf"(?:total |sum (?:of )?|сумма )?({_FIELD})", body, re.I)
+        if not metric or (not group and body == metric[1]):
+            return _invalid()
+        if not re.match(r"(?:total|sum|сумма) ", body, re.I) and not rank:
+            return _invalid()
+        return finish(_plan("dedup_sum", metric[1], key=dedup[1], scope=scope))
+    if re.search(r"\b(?:deduplication|deduplicating|deduplicate|removing (?:repeat |duplicate )?copies)\b", text, re.I):
+        return _invalid()
+
+    # Optional explanatory clauses must agree with the requested measure and unit.
+    explanation = re.split(r"[?.] (?:use|divide|add) ", text, maxsplit=1, flags=re.I)
+    body = explanation[0]
+    skip = bool(re.search(r", skipping incomplete (?:rows|runs)$", body, re.I))
+    if skip:
+        body = body.rsplit(",", 1)[0]
+    if group is None:
+        body, group = _group(body)
+    body, scope = split_scope(body)
+    if group:
+        group, extra = split_scope(group)
+        scope = " ".join(x for x in (scope, extra) if x)
+    if len(explanation) == 2:
+        formula = explanation[1]
+        duration = re.fullmatch(r"(total|average|median) total (?:run |processing )?time", body, re.I)
+        addition = re.fullmatch(r"(\w+) and (\w+) (hours|minutes|seconds)(, skipping incomplete (?:rows|runs))?", formula, re.I)
+        if duration and addition:
+            unit = addition[3]
+            return finish(_plan("add", addition[1] + " " + unit, other=addition[2] + " " + unit,
+                                aggregate=_AGG[duration[1].lower()], skip=bool(addition[4]), scope=scope))
+    ratio = _ratio(body, scope)
+    if ratio:
+        if skip or (len(explanation) == 1 and named_columns(body, columns)):
+            return None
+        if len(explanation) == 2:
+            formula = re.fullmatch(r"(?:all|total) (\w+) (?:divided by|by|/) (?:all|total) (\w+)", explanation[1], re.I)
+            if not formula or formula[1].lower() != ratio["measure"].lower() or (
+                    formula[2].lower().removesuffix("s") != ratio["other"].lower().removesuffix("s")):
+                return _invalid()
+            ratio.update(measure=formula[1], other=formula[2], plural=False, implied=False)
+        return finish(ratio)
+    if len(explanation) == 2:
+        return _invalid()
+    if scope and (pair := _comparison(re.sub(r"^(where|где) ", "", scope, flags=re.I))) and pair[1] != "=":
+        if body.lower() in {"count rows", "how many rows", "сколько строк", "count records"}:
+            return finish(_plan("comparison_count", pair[0], other=pair[2], compare=pair[1]))
+        plan = _expression(body, "", skip)
+        if plan and (plan["measure"], plan.get("other")) == (pair[0], pair[2]):
+            return finish(dict(plan, compare=pair[1]))
+    if named_columns(body, columns):
+        return None
+    return finish(_expression(body, scope, skip))
+
+
+def _group(text):
+    parts = re.split(r" (?:by|по(?! \d{4}\b)) ", text, maxsplit=1, flags=re.I)
+    return (parts[0], parts[1]) if len(parts) == 2 else (text, None)

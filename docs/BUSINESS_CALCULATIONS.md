@@ -1,0 +1,56 @@
+# Multi-step calculations
+
+Open **Multi-step calculations** under the question field. Pick an example,
+replace its column names and values, then review the proposed roles and
+units. One uploaded table supplies the observations. Use an explicit ID for
+an entity, a category for a grouping field and measures for arithmetic.
+
+## Examples
+
+| Question | Order of operations |
+|---|---|
+| `Count CustomerID with total Revenue > 500 by Region` | Within each region, add revenue per customer, then count qualifying customers. One customer can appear in multiple regions. |
+| `How many accounts generated more than $400 in April 2024?` | Select April, sum Revenue per AccountID and test the total against 400. |
+| `Average total Amount per InvoiceID` | Sum all lines per invoice, then take the mean with equal weight per invoice. |
+| `Total Amount where Status = Posted after deduplication by TransferID` | Keep posted rows, check the key and amount, then sum one amount per ID. |
+| `Top 2 routes by total Fee after deduplication by PaymentID` | Resolve duplicates before ranking the groups by their totals. |
+| `Rate of Clicks / Impressions by Channel` | Divide the two sums in each channel and display a percentage. |
+| `Unit cost Spend / Signups by Campaign` | Divide total spend by total signups. Keep the result in the monetary unit. |
+| `Median SetupMinutes + CycleMinutes by Plant` | Add the values on each row before taking the group median. |
+| `Total Inspected - Rejected for North` | Match North to a unique category, subtract within each row, then sum. |
+| `Share of rows where TransitHours > PromisedHours` | Count strict exceedances and divide by all rows in scope. |
+| `Average TransitHours - PromisedHours where TransitHours > PromisedHours` | Compute the mean delay among late rows only. |
+
+The supported grammar is bounded. Use single-field names in formulas,
+spaces around arithmetic operators and an explicit aggregation. A question
+can include a supported scope, group or ranking. Free-form nested formulas,
+joins and arbitrary instructions are outside the current plan.
+
+## Reading the result
+
+- The filter note describes the initial population. The explanation gives
+  contributing rows, the formula, and relevant group counts or fractions.
+  A threshold on a total applies after grouping. With a row comparison,
+  a count reports matches and a share keeps the whole eligible denominator.
+- For net receipts, Amount must already contain signed values. The service
+  checks recognized sale and return labels. It cannot reconstruct unrecorded
+  returns or infer the sign convention from an unsigned table.
+- Deduplication requires an explicit key. Rows sharing the key must agree
+  on the selected value and grouping field within the selected population.
+  Unrelated metadata can vary. Do not deduplicate additive invoice lines.
+- A zero denominator in any compared group blocks the ranking. Monetary
+  values require a consistent currency. The service does no currency
+  conversion. With no currency column, a dollar threshold assumes dollars.
+- For an active share of paid seats, PaidSeats takes precedence. When only
+  Seats and ActiveSeats are available the report states the assumption that
+  all seats are paid. Check the denominator before using this interpretation.
+- A month without a year requires a single year on the chosen date axis.
+  Missing operands block row arithmetic unless the question explicitly
+  says `skipping incomplete rows`. Ties at the ranking boundary are retained.
+  The report displays at most ten groups.
+
+## Verification
+
+Run `python -m unittest discover -s tests -p 'test_business_calculations.py' -v`
+for independent fixtures and web regressions. The [exam](BUSINESS_EXAM.md)
+describes the frozen six-domain replay and its limits.

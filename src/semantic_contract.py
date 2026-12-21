@@ -28,7 +28,7 @@ ALLOWED_UNITS = {"none", "number", "count", "currency", "ratio", "percent"}
 
 _CURRENCY_TERMS = {
     "amount", "cost", "expense", "income", "margin", "price", "profit",
-    "revenue", "sales", "spend",
+    "revenue", "sales", "spend", "fee", "fees",
 }
 _COUNT_TERMS = {"cnt", "count", "quantity", "records", "units", "volume"}
 

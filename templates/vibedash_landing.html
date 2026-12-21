@@ -245,6 +245,21 @@
                         <button type="button" data-prompt="{{ preset_prompts.finance|e }}">{{ _('Finance') }}</button>
                         <button type="button" data-prompt="{{ preset_prompts.real_estate|e }}">{{ _('Real estate') }}</button>
                     </div>
+                    <details class="business-examples">
+                        <summary>{{ _('Multi-step calculations') }}</summary>
+                        <p>{{ _('Choose a question, then replace the column names and values with yours.') }}</p>
+                        <div class="prompt-presets">
+                            {% for example in [
+                                _('Count CustomerID with total Revenue > 500 by Region'),
+                                _('Total Amount where Status = Posted after deduplication by TransferID'),
+                                _('Rate of Clicks / Impressions by Channel'),
+                                _('Median SetupMinutes + CycleMinutes by Plant'),
+                                _('Share of rows where TransitHours > PromisedHours')
+                            ] %}
+                                <button type="button" data-prompt="{{ example }}">{{ example }}</button>
+                            {% endfor %}
+                        </div>
+                    </details>
                     <div class="question-check" id="question-check" role="status" aria-live="polite" hidden>
                         <strong id="question-check-title"></strong>
                         <ul id="question-check-items"></ul>
