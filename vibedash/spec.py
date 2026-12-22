@@ -21,9 +21,8 @@ from src.question_check import calculation_columns
 from src.question_metrics import METRICS
 from src.column_semantics import (
     is_count_name,
-    is_rate_name,
+    measure_hint,
     column_role as _shared_column_role,
-    column_terms as _shared_column_terms,
     is_identifier_name as _shared_is_identifier_name,
     is_temporal_name as _shared_is_temporal_name,
     profile_dataframe_columns as _shared_profile_dataframe_columns,
@@ -33,18 +32,6 @@ from src.column_semantics import (
 MAX_AUTOMATIC_METRICS = 8
 MAX_AUTOMATIC_CHARTS = 6
 
-_CURRENCY_TERMS = {
-    "amount",
-    "cost",
-    "expense",
-    "income",
-    "margin",
-    "price",
-    "profit",
-    "revenue",
-    "sales",
-    "spend",
-}
 _AGGREGATION_LABELS = {"sum": "Total", "mean": "Average", "median": "Median", "min": "Minimum", "max": "Maximum"}
 _ABBREVIATIONS = {"api": "API", "arpu": "ARPU", "id": "ID", "kpi": "KPI", "mrr": "MRR", "nps": "NPS", "roi": "ROI"}
 _COLUMN_LABEL_OVERRIDES = {
@@ -225,10 +212,6 @@ def parse_prompt_to_viz_spec(
     )
 
 
-def _column_terms(column: str) -> set[str]:
-    return _shared_column_terms(column)
-
-
 def _column_reference(column: Any) -> str:
     """Name a column in the metric DSL; names that are not identifiers need backticks.
 
@@ -309,12 +292,7 @@ def _metric_format_for_column(
         return "percent"
     if unit in {"number", "count"}:
         return "number"
-    terms = _column_terms(column)
-    if is_rate_name(column):
-        return "percent"
-    if terms & _CURRENCY_TERMS and not is_count_name(column):
-        return "currency"
-    return "number"
+    return {"rate": "percent", "currency": "currency"}.get(measure_hint(column), "number")
 
 
 def _metric_column(expression: str) -> Optional[str]:
@@ -370,9 +348,14 @@ def _sanitize_generated_spec(
             and not re.match(r"\s*(?:count|nunique)\s*\(", metric.expr, re.IGNORECASE)
         ):
             continue
-        if column:
+        if aggregate in {"count", "nunique"}:
+            metric = metric.model_copy(update={"fmt": "number"})
+        elif column:
             expected_format = _metric_format_for_column(column, profiles)
-            if metric.fmt in {None, "number"} and expected_format != "number":
+            if expected_format == "percent" and aggregate == "sum":
+                continue
+            reviewed = (profiles.get(column) or {}).get("unit")
+            if metric.fmt != expected_format and (reviewed or expected_format != "number"):
                 metric = metric.model_copy(update={"fmt": expected_format})
         metrics.append(metric)
         metric_expressions.add(expression_key)

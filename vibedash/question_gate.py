@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional
 import pandas as pd
 
 from src.answer_filters import FilterIssue, filter_rows
+from src.column_semantics import conflicting_currencies, currency_columns, measure_hint
 from src.core.domain_pack import safe_apply_domain
 from src.question_check import CONTRACT, safe_check_question
 from src.question_metrics import METRICS, ROW_METRICS
@@ -269,6 +270,15 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
             check.pop("calculation")
             return dict(check, status=kind, codes=[issue.code],
                         items=[dict(code=issue.code, kind=kind, values=issue.values, options=[])])
+    if plan and plan["operation"] not in ROW_METRICS and plan["operation"] != "distinct":
+        measure = plan["measure"]
+        unit = (profile.get("units") or {}).get(measure) or measure_hint(measure)
+        if unit == "currency" and conflicting_currencies(
+            frame, currency_columns(frame.columns), measure, plan.get("denominator_column"),
+        ):
+            check.pop("calculation")
+            return dict(check, status="stop", codes=["mixed_currency"],
+                        items=[dict(code="mixed_currency", kind="stop", values={}, options=[])])
     if table_assembly is not None and route.get("task") == "predict" and not table_assembly.get("snapshot"):
         return dict(check, status="ask", codes=["cutoff_required"],
                     items=[{"code": "cutoff_required", "kind": "ask", "options": []}])

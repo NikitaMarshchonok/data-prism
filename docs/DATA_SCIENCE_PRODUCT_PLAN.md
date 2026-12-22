@@ -96,9 +96,18 @@ The product still recognizes a bounded set of expressions and phrasings.
 Stage 8 ran [100 new questions across ten industries](BUSINESS_EXAM_V2.md)
 against the unchanged product. It passed 30/80 calculations and all 20
 controls. Direct requests scored 28/40 and natural questions 2/40. The
-two incorrect results had unit mismatches. Preserve both exam baselines.
-Next, verify the proposed role and unit of each operand and test whether
-equivalent phrasings produce the same plan on fresh examples.
+two incorrect results had unit mismatches. Both exam baselines are preserved.
+
+Stage 9 improves [column roles, units and business metrics](BUSINESS_SEMANTICS.md).
+The local replay of the same 100 questions passed **42/80 calculations**
+and **20/20 controls**. All 40 direct requests passed. Only two of the 40
+natural questions passed. The service asked for clarification on the other
+38. This is regression coverage on known questions.
+
+Stage 10 should test alternate phrasings of the same request on fresh tables.
+Keep the expected operands, grouping, filters, denominator and calculation
+fixed across each pair. Include distractor columns and ambiguous definitions
+where clarification is the correct outcome.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks

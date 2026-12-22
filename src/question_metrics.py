@@ -7,7 +7,7 @@ import pandas as pd
 
 from src.answer_filters import FilterIssue, filter_mask, resolve_filters, split_scope
 from src.change_effect import as_times
-from src.column_semantics import column_terms, is_rate_name, named_columns
+from src.column_semantics import column_terms, compatible_scales, currency_codes, is_rate_name, named_columns
 from src.semantic_contract import infer_column_unit
 
 
@@ -273,10 +273,14 @@ def bind_metric(plan, frame, roles, units):
             if op in SHARES and (unit in {"ratio", "percent"} or is_rate_name(column)):
                 raise FilterIssue("sum_rate")
             source_units.append(unit)
-        if "currency" in source_units and len(set(source_units)) > 1:
-            raise FilterIssue("metric_scope")
-        if plan.get("denominator_column") == plan["measure"]:
-            raise FilterIssue("metric_scope")
+        if other := plan.get("denominator_column"):
+            first = plan["measure"]
+            if other == first:
+                raise FilterIssue("metric_scope")
+            if len(set(source_units)) > 1 or not compatible_scales(first, other):
+                raise FilterIssue("business_units")
+            if "currency" in source_units and len(currency_codes(first) | currency_codes(other)) > 1:
+                raise FilterIssue("mixed_currency")
     condition = plan.pop("condition", "")
     event = plan.pop("event", None)
     if event:

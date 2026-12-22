@@ -2,6 +2,7 @@
 
 from src.core.contract import Check, Finding
 from src.answer_filters import FilterIssue
+from src.column_semantics import currency_columns
 from src.direct_answers import calculate
 from src.question_metrics import ROW_METRICS, SHARES
 from src.semantic_contract import infer_column_unit
@@ -43,6 +44,10 @@ def add_calculation(gate, frame, profiles, domain):
                                          and metric["kind"] == "money" for metric in domain.get("metrics", []))
         mixed = any(check["id"] == "mixed_currency" and check["status"] == "failed"
                     for check in domain.get("checks", []))
+        # The upload gate and business calculator validate the selected rows.
+        # A whole-table warning can still apply outside that population.
+        if mixed and unit == "currency" and plan.get("filters") and currency_columns(frame.columns):
+            mixed = False
         if mixed and money and measured:
             code = "mixed_currency"
         elif unit in {"ratio", "percent"} and plan["operation"] == "sum":

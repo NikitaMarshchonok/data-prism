@@ -14,7 +14,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 from src.answer_filters import filter_rows
-from src.column_semantics import profile_dataframe_columns
+from src.column_semantics import currency_columns, currency_prefix, profile_dataframe_columns, row_currency
 from src.analysis_context import build_analysis_context
 from src.structural_dependencies import detect_additive_dependencies
 from src.semantic_contract import (
@@ -25,9 +25,10 @@ from .chart_theme import (
     CHART_CONFIG,
     apply_evidence_chart_theme,
     chart_kind_label,
+    display_currency,
     semantic_value_kind,
 )
-from .spec import VizSpec, Metric, Chart, Filter
+from .spec import VizSpec, Metric, Chart, Filter, _metric_column
 from .insight_engine import EvidenceBasedInsightEngine
 from .statistical_engine import StatisticalValidationEngine
 from .temporal_engine import TemporalAnalysisEngine
@@ -243,24 +244,31 @@ def generate_dashboard_data(
         else profile_dataframe_columns(filtered_df)
     )
 
+    # Resolve the currency once for all table cells. Keep presentation metadata local.
+    denomination = row_currency(filtered_df, currency_columns(filtered_df.columns))
+    display_profiles = {
+        name: dict(profile, currency_prefix=currency_prefix(name, denomination))
+        for name, profile in column_profiles.items()
+    }
+
     analysis_context = build_analysis_context(prompt, filtered_df.columns, column_profiles)
     structural_dependencies = detect_additive_dependencies(filtered_df, column_profiles, analysis_context)
 
     # Генерируем KPIs
-    kpis = _generate_kpis(filtered_df, viz_spec.metrics)
+    kpis = _generate_kpis(filtered_df, viz_spec.metrics, display_profiles)
     
     # Генерируем графики
     charts = _generate_charts(
         filtered_df,
         viz_spec.charts,
-        column_profiles=column_profiles,
+        column_profiles=display_profiles,
     )
     
     # Генерируем таблицы
     tables = _generate_tables(
         filtered_df,
         viz_spec,
-        column_profiles=column_profiles,
+        column_profiles=display_profiles,
     )
     
     # AI summary
@@ -436,14 +444,19 @@ def _apply_filters(df: pd.DataFrame, filters: List[Filter]) -> pd.DataFrame:
     return filtered_df
 
 
-def _generate_kpis(df: pd.DataFrame, metrics: List[Metric]) -> List[Dict[str, str]]:
+def _generate_kpis(df: pd.DataFrame, metrics: List[Metric], column_profiles=None) -> List[Dict[str, str]]:
     """Генерирует KPI карточки"""
     kpis = []
     
     for metric in metrics:
         try:
             value = _evaluate_metric(df, metric.expr)
-            formatted_value = _format_value(value, metric.fmt)
+            column = _metric_column(metric.expr)
+            kind = semantic_value_kind(df, column, column_profiles) if metric.fmt == "percent" else None
+            prefix = display_currency(df, column, column_profiles) if metric.fmt == "currency" else ""
+            if metric.fmt == "currency" and not prefix:
+                continue
+            formatted_value = _format_value(value, metric.fmt, kind=kind, prefix=prefix)
 
             kpis.append({
                 "title": metric.title,
@@ -529,13 +542,15 @@ def _evaluate_metric(df: pd.DataFrame, expr: str) -> float:
     return result
 
 
-def _format_value(value: float, fmt: str) -> str:
+def _format_value(value: float, fmt: str, *, kind=None, prefix="$") -> str:
     """Форматирует значение согласно типу"""
     try:
         if fmt == "currency":
-            return f"${value:,.2f}"
+            return f"{prefix}{value:,.2f}"
         elif fmt == "percent":
-            percentage = value * 100 if -1 <= value <= 1 else value
+            # A small aggregate alone cannot distinguish 0.5% from 50%.
+            fraction = kind == "ratio" or (kind != "percent" and -1 <= value <= 1)
+            percentage = value * 100 if fraction else value
             return f"{percentage:.1f}%"
         elif fmt == "number":
             numeric = float(value)
@@ -586,7 +601,7 @@ def _format_audit_value(
     if kind == "percent":
         return f"{numeric:,.2f}%"
     if kind == "currency":
-        return f"${numeric:,.2f}"
+        return f"{display_currency(frame, column, column_profiles)}{numeric:,.2f}"
     return _format_value(numeric, "number")
 
 

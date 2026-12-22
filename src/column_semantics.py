@@ -21,8 +21,34 @@ ColumnProfiles = Dict[Any, ColumnProfile]
 _CURRENCY_TERMS = {
     "amount", "cost", "expense", "income", "margin", "price", "profit",
     "revenue", "sales", "spend", "fee", "fees",
+    "costs", "expenses", "commission", "commissions", "payout", "payouts",
+    "royalty", "royalties", "budget", "salary", "wages", "earnings",
+    "выручка", "продажи", "сумма", "цена", "доход", "прибыль", "расходы",
+    "выплата", "выплаты", "комиссия", "бюджет", "стоимость",
 }
-_PERCENT_TERMS = {"percentage", "percent", "pct", "rate", "ratio", "share", "доля", "процент"}
+_MONEY_NAMES = {
+    "reserve", "claim_reserve", "loss_reserve", "cash_reserve", "резерв",
+    "mrr", "arr", "arpu", "aov", "gmv", "order_value", "average_order_value",
+    "avg_order_value", "average_check", "avg_check", "средний_чек", "monthly_charges",
+    "hourly_rate", "daily_rate", "room_rate",
+}
+_PERCENT_POINTS = {"percentage", "percent", "pct", "процент", "процентов"}
+_PERCENT_TERMS = _PERCENT_POINTS | {"rate", "ratio", "share", "доля"}
+_RATE_NAMES = {"conversion", "retention", "конверсия", "удержание", "ctr"}
+_CURRENCIES = {"cad": "CA$", "aud": "A$", "usd": "$", "eur": "€", "gbp": "£", "rub": "₽"}
+_SCALES = {
+    "ms": {"ms", "milliseconds", "millisecond", "мс"},
+    "seconds": {"seconds", "second", "sec", "секунд"},
+    "minutes": {"minutes", "minute", "mins", "минут"},
+    "hours": {"hours", "hour", "hrs", "часов"},
+    "days": {"days", "дней"},
+    "nights": {"nights", "ночей", "ночи"},
+    "wh": {"wh", "втч"}, "kwh": {"kwh", "квтч"}, "mwh": {"mwh", "мвтч"},
+    "kw": {"kw", "квт"}, "mw": {"mw", "мвт"},
+    "kg": {"kg", "кг", "kilograms"}, "g": {"grams"},
+    "km": {"km", "км", "kilometers"}, "m": {"meters", "metres"},
+}
+_SCALE_BY_TERM = {alias: scale for scale, aliases in _SCALES.items() for alias in aliases}
 _ADDITIVE_TERMS = {
     "amount", "cnt", "count", "expense", "income", "quantity", "revenue",
     "sales", "spend", "total", "units", "volume",
@@ -30,7 +56,7 @@ _ADDITIVE_TERMS = {
 _MEASURE_TERMS = _CURRENCY_TERMS | _PERCENT_TERMS | _ADDITIVE_TERMS | {
     "age", "atemp", "distance", "duration", "hum", "humidity", "score",
     "feature", "measurement", "metric", "speed", "temp", "temperature",
-    "value", "weight", "windspeed", "hours", "minutes", "seconds", "rating", "x", "y",
+    "value", "weight", "windspeed", "rating", "x", "y", "points", "баллы", "балл",
 }
 _TEMPORAL_TERMS = {
     "date", "datetime", "day", "month", "quarter", "time", "timestamp",
@@ -50,7 +76,9 @@ _CATEGORY_TERMS = {
 
 def column_terms(column: Any) -> set[str]:
     """Return normalized name tokens, including camel-case boundaries."""
-    name = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(column))
+    name = re.sub(r"([a-zа-яё0-9])([A-ZА-ЯЁ])", r"\1 \2", str(column))
+    # Keep kWh intact in both "target_kWh" and "TargetKWh".
+    name = re.sub(r"(?<![a-zA-Z0-9])([km]) W(h?)(?![a-z])", r"\1W\2", name)
     return {
         token
         for token in re.split(r"[^a-zA-Z0-9а-яА-ЯёЁ]+", name.lower())
@@ -107,16 +135,29 @@ _EVENT_COUNTS = {
     "дефекты", "дефектов", "поломки", "ошибки", "инциденты", "клики", "показы",
 }
 
+_ACTION_COUNTS = {"boarded", "printed", "sold", "shipped", "delivered", "dropped", "продано"}
+
+
+def explicit_percent(column: Any) -> bool:
+    return bool(column_terms(column) & _PERCENT_POINTS) or "%" in str(column)
+
 
 def is_rate_name(column: Any) -> bool:
-    return bool(column_terms(column) & _PERCENT_TERMS) or "%" in str(column)
+    name = _normalized_name(column)
+    if name in _MONEY_NAMES or name == "exchange_rate":
+        return False
+    return (bool(column_terms(column) & _PERCENT_TERMS) or "%" in str(column)
+            or name in _RATE_NAMES)
 
 
 def is_count_name(column: Any) -> bool:
     """Recognize event totals and explicit count names without matching a related field."""
     name = _normalized_name(column)
     event = name.removeprefix("total_")
-    if commerce_count_kind(column) or event in _EVENT_COUNTS:
+    if commerce_count_kind(column) or event in _EVENT_COUNTS or event in _ACTION_COUNTS:
+        return True
+    if event in {"copies_sold", "tickets_sold", "passengers_boarded", "copies_printed",
+                 "sales_units", "sales_quantity", "sales_qty", "room_nights", "nights", "ночей", "ночи"}:
         return True
     noun, _, action = event.partition("_")
     if noun in _EVENT_COUNTS and action in {
@@ -128,6 +169,91 @@ def is_count_name(column: Any) -> bool:
     return not (is_rate_name(column) or column_terms(column) & {
         "per", "mean", "average", "avg", "median", "flag", "code", "id", "index", "rank",
     })
+
+
+def currency_codes(column: Any) -> set[str]:
+    """Explicit denominations only. Never assume that a generic amount is USD."""
+    name = re.sub(r"([A-Z]{3})(?=[A-Z][a-z])", r"\1 ", str(column))
+    codes = column_terms(name) & _CURRENCIES.keys()
+    name = name.upper()
+    for code, symbol in _CURRENCIES.items():  # Remove CA$ and A$ before looking for a bare $.
+        if symbol in name:
+            codes.add(code)
+            name = name.replace(symbol, "")
+    return codes
+
+
+def currency_columns(columns: Iterable[Any]) -> list[Any]:
+    return [c for c in columns if column_terms(c) & {"currency", "валюта"} or _normalized_name(c) == "код_валюты"]
+
+
+def row_currency(frame: pd.DataFrame, columns: Iterable[Any]) -> Optional[str]:
+    """None for no currency field, empty string for conflicting or missing labels."""
+    codes = set()
+    for column in columns:
+        labels = frame[column].astype("string").str.strip().str.lower().unique()
+        if len(labels) != 1 or pd.isna(labels[0]) or not labels[0]:
+            return ""
+        codes.update(currency_codes(labels[0]) or {labels[0]})
+    if not codes:
+        return None
+    return next(iter(codes)) if len(codes) == 1 else ""
+
+
+def currency_prefix(column: Any, denomination: Optional[str] = None) -> str:
+    """Only known symbols reach the dashboard. Preserve its default for unlabeled amounts."""
+    codes = currency_codes(column)
+    if denomination is not None:
+        codes.add(denomination)
+    if not codes:
+        return "$"
+    if len(codes) != 1:
+        return ""
+    code = next(iter(codes))
+    return _CURRENCIES.get(code, code.upper() + " " if re.fullmatch("[a-z]{3}", code) else "")
+
+
+def conflicting_currencies(frame: pd.DataFrame, columns: Iterable[Any], *amounts: Any) -> bool:
+    """Compare the operands with the denominations on the selected rows."""
+    code = row_currency(frame, columns)
+    if code == "":
+        return True
+    codes = set().union(*(currency_codes(name) for name in amounts))
+    if code is not None:
+        codes.add(code)
+    return len(codes) > 1
+
+
+def measurement_scales(column: Any) -> set[str]:
+    """Physical labels provide compatibility checks within the generic number unit."""
+    return {_SCALE_BY_TERM[word] for word in column_terms(column) if word in _SCALE_BY_TERM}
+
+
+def compatible_scales(first: Any, second: Any) -> bool:
+    scales = measurement_scales(first)
+    return len(scales) <= 1 and scales == measurement_scales(second)
+
+
+def measure_hint(column: Any) -> Optional[str]:
+    """One header interpretation for profiling, unit proposals and display."""
+    name = _normalized_name(column)
+    terms = column_terms(column)
+    if is_rate_name(column):
+        return "rate"
+    if is_count_name(column) or is_capacity_name(column):
+        return "count"
+    if measurement_scales(column) and "per" not in terms and "/" not in str(column):
+        return "number"
+    if name == "exchange_rate":
+        return "number"
+    if terms & _CURRENCY_TERMS or name in _MONEY_NAMES or currency_codes(column):
+        return "currency"
+    if (terms & {"cnt", "count", "quantity", "records", "units", "volume"}
+            and not terms & {"per", "average", "avg", "mean", "median"}):
+        return "count"
+    if terms & _MEASURE_TERMS or name in {"pass_mark", "passing_mark", "passmark", "cutoff", "порог"}:
+        return "number"
+    return None
 
 
 def is_temporal_name(column: Any) -> bool:
@@ -288,6 +414,7 @@ def profile_dataframe_columns(
             )
         )
         terms = column_terms(column)
+        name = _normalized_name(column)
         named_time = False
         if not is_temporal and is_temporal_name(column) and non_missing_count:
             named_time = _named_values_are_time(series, numeric_values, is_integer_like)
@@ -300,8 +427,13 @@ def profile_dataframe_columns(
             role = "identifier"
         elif is_numeric and is_code_name(column):
             role = "identifier" if unique_count > 50 else "category"
-        elif is_numeric and (terms & _MEASURE_TERMS or is_count_name(column) or is_rate_name(column)
-                             or (is_integer_like and is_capacity_name(column))):
+        elif is_numeric and (
+            name.endswith(("_flag", "_status", "_type", "_category", "_group", "_region"))
+            or (is_integer_like and (name in _ACTION_COUNTS or name.startswith(("is_", "has_")))
+                and numeric_values.isin([0, 1]).all())
+        ):
+            role = "category"
+        elif is_numeric and measure_hint(column):
             role = "measure"
         elif terms & _CATEGORY_TERMS:
             role = "category"
@@ -360,8 +492,7 @@ def _mark_category_codes(dataframe: pd.DataFrame, profiles: ColumnProfiles) -> N
     for column, profile in profiles.items():
         if profile["role"] != "measure" or not profile["is_integer_like"] or profile["unique_count"] < 3:
             continue
-        if (column_terms(column) & _MEASURE_TERMS or is_count_name(column)
-                or is_capacity_name(column) or is_rate_name(column)):
+        if measure_hint(column):
             continue
         for text in texts:
             if profiles[text]["unique_count"] != profile["unique_count"]:
