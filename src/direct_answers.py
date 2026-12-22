@@ -12,12 +12,13 @@ from src.answer_filters import filter_rows, split_scope
 from src.business_calculations import calculate_business
 from src.business_questions import parse_business
 from src.column_semantics import column_terms, is_count_name, is_rate_name, named_columns
+from src.natural_questions import normalize_question
 from src.question_metrics import METRICS, calculate_metric, parse_metric
 
 
 _RANK = re.compile(
     r"(?:which|what) (?P<group>[\w -]+?) (?:has|had|have|generate[sd]?|brings?(?: in)?|brought(?: in)?|"
-    r"earns?|makes?|scores?|ships?|shipped|sells?|sold) "
+    r"earns?|earned|handled|received|processed|makes?|scores?|ships?|shipped|sells?|sold) "
     r"(?:the )?(?P<order>highest|largest|most|lowest|smallest|least|more|fewer|fewest|less) (?P<value>.+)", re.I)
 _RANK_RU = re.compile(
     r"(?:какой|какое|какая|у какого|у какой|в каком|на каком) (?P<group>[\w -]+?) "
@@ -43,6 +44,8 @@ _PREFIX = re.compile(r"^(?:please )?(?:(?:what is|what's|what was|show(?: me)?|c
 def parse_calculation(question: str, *, columns: Iterable[str] = ()) -> dict | None:
     """Recognize a whole request, never an aggregate mentioned inside a different task."""
     text = " ".join(question.strip().rstrip("?.!").split())
+    columns = tuple(columns)
+    text = normalize_question(text, columns)
     core = _PREFIX.sub("", text, count=1)
     if business := parse_business(core, columns):
         return business
@@ -64,6 +67,9 @@ def parse_calculation(question: str, *, columns: Iterable[str] = ()) -> dict | N
         parts = re.split(r" (?:by|по(?! \d{4}\b)) ", text, maxsplit=1, flags=re.I)
         if len(parts) == 2:
             text, group = parts
+    if rank:
+        text = re.sub(r"^([\w-]+(?: [\w-]+){0,3}) on average(?= |$)", r"average \1", text, flags=re.I)
+        text = re.sub(r"^([\w-]+(?: [\w-]+){0,3}) in total(?= |$)", r"total \1", text, flags=re.I)
     text, scope = split_scope(text)
     if group and not rank:
         group, tail = split_scope(group)

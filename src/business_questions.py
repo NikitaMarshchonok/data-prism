@@ -3,7 +3,7 @@
 import re
 
 from src.answer_filters import split_scope
-from src.column_semantics import named_columns
+from src.column_semantics import business_columns, named_columns
 
 
 _FIELD = r"[\w-]+"
@@ -92,7 +92,8 @@ def _expression(text, scope, skip):
     if not agg:
         return None
     op = _AGG[agg[1].lower()]
-    pair = re.fullmatch(rf"({_FIELD}) (\+|-|plus|minus|плюс|минус) ({_FIELD})", agg[2], re.I)
+    operand = rf"{_FIELD}(?: {_FIELD}){{0,3}}"
+    pair = re.fullmatch(rf"({operand}) (\+|-|plus|minus|less|плюс|минус) ({operand})", agg[2], re.I)
     if pair:
         kind = "add" if pair[2].lower() in {"+", "plus", "плюс"} else "subtract"
         return _plan(kind, pair[1], other=pair[3], aggregate=op, skip=skip, scope=scope)
@@ -155,6 +156,22 @@ def parse_business(text, columns):
                          text, re.I)
     if seats:
         return _plan("rate", "ActiveSeats", other=(seats[1] or "") + "Seats", capacity=True)
+
+    # An event proportion uses the matching population as its weight.
+    event = re.fullmatch(
+        r"(?:what )?(?:percentage|fraction|share|percent|proportion) of (?:all )?(\w+) "
+        r"(?:(?:were|are) )?(dropped|rejected|delivered|resolved|cancelled|canceled|returned)"
+        r"(?:(?:,? weighted by|[?.] weight (?:the )?(?:observations|rows) by) ([\w -]+?))?"
+        r"(?: by ([\w-]+))?( (?:in|for|during|where|with) .+)?", text, re.I)
+    if event:
+        population, action, weight, group, scope = event.groups()
+        denominators = business_columns(population, columns)
+        numerators = {c for phrase in (action, f"{action} {population}", f"{population} {action}")
+                      for c in named_columns(phrase, columns)}
+        if (len(denominators) != 1 or len(numerators) != 1
+                or (weight and business_columns(weight, columns) != denominators)):
+            return _invalid()
+        return _plan("rate", numerators.pop(), other=denominators[0], group=group, scope=(scope or "").strip())
 
     base, share_group = _group(text)
     share = re.fullmatch(r"(?:what )?(?:share|percentage|percent|доля) (?:of )?(rows|records|shipments|строк) "

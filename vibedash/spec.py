@@ -519,6 +519,10 @@ def _parse_heuristics(
     mentioned_categories = [
         col for col in mentioned_columns if col in categorical_cols
     ]
+    if request and request.get("group"):
+        groups, usable = calculation_columns(request["group"], df_columns)
+        if usable and len(groups) == 1 and groups[0] in categorical_cols:
+            mentioned_categories = groups
     numeric_cols = mentioned_measures + [
         col for col in numeric_cols if col not in mentioned_measures
     ]
