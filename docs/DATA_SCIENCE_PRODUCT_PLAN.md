@@ -110,11 +110,20 @@ plans as their 12 reference questions. On the known 100-question replay,
 natural requests rose from **2/40 to 10/40**. All 40 direct requests and
 20 controls still passed. The other 30 natural questions needed clarification.
 
-Stage 11 should break compound requests into ordered calculations. Start
-with a population, a grouping key and a second filter on each group's result.
-For example, to count projects over budget, offset savings against overruns
-within each project before counting positive differences. Verify intermediate
-totals, missing values and the final count against independent examples.
+Stage 11 adds [ordered analysis by entity](BUSINESS_CALCULATIONS.md#conditions-on-individual-entities).
+The service selects the population, evaluates row conditions or tests
+per-entity totals and pooled rates, then summarizes or ranks segments.
+The answer shows intermediate values. Five question patterns matched
+SQLite on 20 seeded tables. The known exam replay reached **52/80
+calculations** (40 direct and 12 natural) and **20/20 controls**. The two
+new passes cover project overruns and students passing multiple exams.
+The remaining 28 natural questions still required clarification.
+
+The planner works with a single table and the documented operations.
+Stage 12 should ask targeted follow-up questions and reuse the resolved
+choices. Stage 13 should verify results against independent calculations
+before display. Stage 14 should measure generalization on a fresh exam
+kept separate from development.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks

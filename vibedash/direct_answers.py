@@ -56,8 +56,9 @@ def add_calculation(gate, frame, profiles, domain):
             try:
                 direct = calculate(frame, plan)
             except FilterIssue as issue:
-                gate.update(status="stop", codes=[issue.code],
-                            items=[dict(code=issue.code, kind="stop", values=issue.values)])
+                status = "ask" if issue.code == "budget_grain" else "stop"
+                gate.update(status=status, codes=[issue.code],
+                            items=[dict(code=issue.code, kind=status, values=issue.values)])
                 return
             if direct:
                 gate["direct_answer"] = direct if op == "business" else dict(direct, unit="percent" if op in SHARES else unit)
@@ -272,6 +273,67 @@ def filter_note(answer, language):
             "These filters apply only to this answer.")
 
 
+def _entity_wording(answer, ru, key, left, right, note):
+    op, threshold = answer["compare"], answer["threshold"]
+    right = right or answer.get("cutoff", "")
+    if answer.get("skipped"):
+        note += (f" Пропущено строк без оценки — {answer['skipped']}." if ru else
+                 f" Excluded {answer['skipped']} rows without scores.")
+    if answer["group"]:
+        note += " Расчёт выполнен отдельно для каждой группы." if ru else " Evaluated each group separately."
+    note += "\n"
+    if answer["reduction"] == "rate":
+        test = f"Σ{left} / Σ{right} {op} {threshold}%"
+        note += (f" Для каждого {key} сумма {left} разделена на сумму {right}. Порог применён к каждой доле."
+                 if ru else f" Divided total {left} by total {right} for each {key}, then tested each rate.")
+    elif answer["reduction"] == "difference":
+        test = f"Σ{left} − Σ{right} {op} {threshold}"
+        note += (f" По каждому {key} сложены все значения {left} и {right}, затем проверена разность сумм."
+                 if ru else f" Summed {left} and {right} for each {key} before testing the difference.")
+        if answer.get("implied_budget"):
+            note += (" Каждая строка добавляет свою часть бюджета." if ru else
+                     " Each row contributes its own budget amount.")
+    else:
+        condition = f"{left} {op} {right}"
+        test = (f"не менее {threshold} строк с {condition}" if ru else
+                f"at least {threshold} rows with {condition}")
+        note += (f" Для каждой строки проверено условие {condition}. Затем совпадения подсчитаны по {key}."
+                 if ru else f" Tested {condition} on each row, then counted matches per {key}.")
+
+    note += "\n"
+    for row in answer["rows"]:
+        if row["label"]:
+            note += f" “{row['label']}”"
+        n, eligible = row["qualified"], row["entities"]
+        note += (f" Условие выполнено для {n} из {eligible}." if ru else
+                 f" {n} of {eligible} distinct {key} values qualified.")
+        if "matching_rows" in row:
+            hits = int(row["matching_rows"])
+            note += f" Подходящих строк — {hits}." if ru else f" {hits} rows matched."
+        else:
+            a, b = (_number(row[k], ru, answer["input_unit"]) for k in ("left_total", "right_total"))
+            note += (f" Сумма {left} — {a}. Сумма {right} — {b}." if ru else
+                     f" Totals across all entities were {a} for {left} and {b} for {right}.")
+            if "qualified_difference" in row:
+                delta = _number(row["qualified_difference"], ru, answer["input_unit"])
+                note += (f" Разность для прошедших отбор — {delta}." if ru else
+                         f" The combined difference for qualifying entities was {delta}.")
+    if answer["output"] == "excess":
+        return ("Общий перерасход" if ru else "Total overrun"), f"({left} − {right})", note
+    if answer.get("implied_budget") and answer["key"].lower().replace("_", "") == "projectid":
+        if answer["output"] == "share":
+            return ("Доля проектов" if ru else "Share of projects"), ("с перерасходом" if ru else "over budget"), note
+        return ("Проектов" if ru else "Number of projects"), ("с перерасходом" if ru else "over budget"), note
+    if answer.get("exams") and not ru:
+        label = "Share of students" if answer["output"] == "share" else "Students"
+        return label, f"who passed at least {threshold} " + ("exam" if threshold == "1" else "exams"), note
+    if answer["output"] == "share":
+        label = "Доля" if ru else "Share of"
+    else:
+        label = "Количество" if ru else "Count of"
+    return label, f"{key} ({test})", note
+
+
 def _business_wording(answer, ru):
     """Explain the order of operations from the same aggregates as the answer."""
     kind = answer["kind"]
@@ -283,6 +345,8 @@ def _business_wording(answer, ru):
     other = quote("other") if answer.get("other") else ""
     used, matched = answer["used"], answer["matched"]
     note = f"Учтено строк {used} из {matched}." if ru else f"Used {used} of {matched} rows in scope."
+    if kind == "entity_analysis":
+        return _entity_wording(answer, ru, key, metric, other, note)
     if kind in {"entity_mean", "entity_count"}:
         note += (f" Сначала сложены значения {metric} по каждому {key}." if ru else
                  f" Summed {metric} separately for each {key}.")

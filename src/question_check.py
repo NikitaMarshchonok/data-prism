@@ -41,7 +41,7 @@ ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_t
              "missing_change_date", "missing_target", "missing_measure", "group_column", "calculation_scope",
              "ambiguous_operation", "rate_operation", "filter_unclear", "filter_ambiguous", "filter_date", "filter_unit",
              "metric_column", "metric_scope", "metric_grain", "column_role", "confirm_column",
-             "event_column", "count_scope")
+             "event_column", "count_scope", "budget_grain")
 STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate", "filter_empty",
               "share_invalid", "metric_incomplete", "business_units", "duplicate_conflict",
               "net_sign", "business_denominator", "mixed_currency")

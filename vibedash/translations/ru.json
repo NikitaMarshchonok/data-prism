@@ -1268,6 +1268,8 @@
  "Multi-step calculations": "Расчёты в несколько шагов",
  "Choose a question, then replace the column names and values with yours.": "Выберите вопрос и подставьте названия столбцов и значения из своей таблицы.",
  "Count CustomerID with total Revenue > 500 by Region": "Сколько CustomerID с суммой Revenue > 500 по Region?",
+ "How many projects exceeded their budget?": "Сколько проектов превысили бюджет?",
+ "How many students passed at least two exams?": "Сколько студентов сдали не менее двух экзаменов?",
  "Total Amount where Status = Posted after deduplication by TransferID": "Сумма Amount где Status = Posted после удаления дублей по TransferID",
  "Rate of Clicks / Impressions by Channel": "Доля Clicks / Impressions по Channel",
  "Median SetupMinutes + CycleMinutes by Plant": "Медиана SetupMinutes + CycleMinutes по Plant",

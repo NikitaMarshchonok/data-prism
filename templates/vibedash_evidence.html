@@ -73,7 +73,11 @@
         {% macro level_card(item) -%}
         <article class="decision-card level-card">
             <div class="decision-card-heading"><span>{{ item.ref }}</span><div><small>{{ item.expert.engine }}</small><h3>{{ item.plain.headline }}</h3></div><em title="{{ item.plain.certainty_note }}">{{ item.plain.certainty }}</em></div>
-            {% if item.plain.meaning %}<p>{{ item.plain.meaning }}</p>{% endif %}
+            {% if item.expert.source == 'question_check.direct_answer' and '\n' in item.plain.meaning %}
+            <ol class="calculation-steps">
+                {% for step in item.plain.meaning.splitlines() %}<li>{{ step | trim }}</li>{% endfor %}
+            </ol>
+            {% elif item.plain.meaning %}<p>{{ item.plain.meaning }}</p>{% endif %}
             {% if item.plain.action or item.plain.caveat %}<div class="decision-guidance">{% if item.plain.action %}<p><strong>{{ _('What to do') }}</strong>{{ item.plain.action }}</p>{% endif %}{% if item.plain.caveat %}<p><strong>{{ _('Keep in mind') }}</strong>{{ item.plain.caveat }}</p>{% endif %}</div>{% endif %}
             {% if not item.verified %}<p role="note">{{ _('Technical wording: no plain version passed the checks.') }}</p>{% endif %}
             <details class="expert-detail"><summary>{{ _('For experts') }}</summary>

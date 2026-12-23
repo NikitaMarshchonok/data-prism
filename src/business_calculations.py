@@ -1,6 +1,6 @@
 """Bind a business question to reviewed columns and evaluate its ordered operations."""
 
-from decimal import Decimal
+from decimal import Decimal, DecimalException, localcontext
 import math
 import re
 
@@ -58,11 +58,35 @@ def _filters(plan, frame, roles, units):
         plan["filters"] = resolve_filters(scope, frame, roles, units)
 
 
+def _entity_fields(plan, roles):
+    """Only infer a key or an omitted budget operand when the schema is unambiguous."""
+    def unique(names):
+        choices = {c for name in names for c in named_columns(name, roles)}
+        if len(choices) != 1:
+            raise FilterIssue("metric_column")
+        return choices.pop()
+
+    if entity := plan.pop("entity", None):
+        nouns = {"проектов": "project", "проекты": "project", "студентов": "student",
+                 "студенты": "student", "клиентов": "customer", "policies": "policy"}
+        noun = nouns.get(entity, entity.removesuffix("s"))
+        plan["key"] = unique(noun + suffix for suffix in ("ID", "Key", "Number"))
+    if plan.get("implied_budget"):
+        plan["measure"] = unique(("Cost", "Costs", "ActualCost", "ActualSpend", "Spend", "Expenses"))
+        plan["other"] = unique(("Budget", "PlannedBudget", "BudgetAmount"))
+    if plan.get("both_campuses"):
+        plan["campus"] = _field("Campus", roles, "category")
+    if plan.get("exams") and named_columns("ExamID", roles):
+        plan["exam_id"] = unique(["ExamID"])
+
+
 def bind_business(plan, frame, roles, units):
     """Resolve all operands and keys before reading any numeric values."""
     kind = plan["kind"]
     if kind == "invalid":
         raise FilterIssue("calculation_scope")
+    if kind == "entity_analysis":
+        _entity_fields(plan, roles)
     _filters(plan, frame, roles, units)
     if plan["group"]:
         plan["group"] = _field(plan["group"], roles, "category", plural=True)
@@ -119,6 +143,10 @@ def bind_business(plan, frame, roles, units):
     plan["input_unit"] = inputs[0]
     plan["unit"] = {"entity_count": "count", "comparison_count": "count", "comparison_share": "percent",
                     "rate": "percent"}.get(kind, inputs[0])
+    if kind == "entity_analysis":
+        if plan["reduction"] == "rate" and inputs[0] != "count":
+            raise FilterIssue("business_units")
+        plan["unit"] = {"count": "count", "share": "percent", "excess": inputs[0]}[plan["output"]]
     if inputs[0] == "currency":
         plan["currencies"] = currency_columns(roles)
     if plan.get("signed"):
@@ -184,6 +212,67 @@ def _entity_totals(frame, plan, labels, answer):
     return dict(answer, used=len(frame), **result)
 
 
+def _entity_analysis(frame, plan, labels, answer):
+    """Reduce rows within (segment, ID), qualify IDs, then summarize or rank segments."""
+    keys = _labels(frame, plan["key"])
+    index = [labels, keys]
+    left, right = plan["measure"], plan.get("other")
+    comparison = _OPS[plan["compare"]]
+    # Both inputs have already passed the finite-number check. Compare in
+    # decimal arithmetic so offsetting cents cannot create a spurious excess.
+    def amounts_in(column):
+        return frame[column].map(lambda x: Decimal(str(x).strip()))
+
+    a = amounts_in(left)
+    b = amounts_in(right) if right else Decimal(plan["cutoff"])
+    if plan["reduction"] == "matches":
+        if plan.get("exam_id"):
+            exams = _labels(frame, plan["exam_id"])
+            if pd.MultiIndex.from_arrays([*index, exams]).has_duplicates:
+                raise FilterIssue("metric_grain")
+        hits = comparison(a, b).groupby(index, sort=False, observed=True).sum()
+        qualifies = hits >= int(plan["threshold"])
+        evidence = {"matching_rows": hits}
+    else:
+        if plan.get("implied_budget") and keys.duplicated().any() and b.groupby(keys).nunique().max() == 1:
+            # A single project budget repeated on every line is not necessarily additive.
+            raise FilterIssue("budget_grain", key=plan["key"], budget=right, cost=left)
+        amounts, bases = (values.groupby(index, sort=False, observed=True).sum() for values in (a, b))
+        threshold = Decimal(plan["threshold"])
+        evidence = {"left_total": amounts, "right_total": bases}
+        if plan["reduction"] == "difference":
+            difference = amounts - bases
+            qualifies = comparison(difference, threshold)
+            evidence["qualified_difference"] = difference.where(qualifies, Decimal(0))
+        elif plan["reduction"] == "rate":
+            if (a < 0).any() or (a > b).any() or (a % 1 != 0).any() or (b % 1 != 0).any():
+                raise FilterIssue("share_invalid")
+            if (bases <= 0).any():
+                raise FilterIssue("business_denominator")
+            # Compare exact products without rounding each entity's percentage.
+            qualifies = comparison(amounts * 100, bases * threshold)
+        else:
+            raise FilterIssue("calculation_scope")
+
+    # Retain non-qualifying entities for zero counts and share denominators.
+    groups = qualifies.groupby(level=0, sort=False)
+    qualified, entities = groups.sum(), groups.size()
+    summary = {k: series.groupby(level=0, sort=False).sum().astype(float) for k, series in evidence.items()}
+    if any(not s.abs().lt(math.inf).all() for s in summary.values()):
+        raise FilterIssue("metric_incomplete")
+    scores, parts = qualified, None
+    if plan["output"] == "share":
+        scores, parts = qualified / entities * 100, (qualified, entities)
+    elif plan["output"] == "excess":
+        scores = summary["qualified_difference"]
+    result = _rank(plan, scores, labels.groupby(labels, observed=True).size(), parts)
+    for row in result["rows"]:
+        label = row["label"]
+        row.update(entities=int(entities.loc[label]), qualified=int(qualified.loc[label]))
+        row.update({name: float(series.loc[label]) for name, series in summary.items()})
+    return dict(answer, used=len(frame), **result)
+
+
 def calculate_business(frame, plan, total):
     """Apply scope, check grain, derive row values, aggregate, then compare or rank."""
     frame = frame.reset_index(drop=True)
@@ -197,6 +286,13 @@ def calculate_business(frame, plan, total):
         raise FilterIssue("mixed_currency")
     if plan.get("grain") and _labels(frame, plan["grain"]).duplicated().any():
         raise FilterIssue("metric_grain")
+    if plan.get("campus") and _labels(frame, plan["campus"]).nunique() != 2:
+        raise FilterIssue("calculation_scope")
+    if plan.get("skip_score"):
+        frame = frame.dropna(subset=[measure])
+        answer["skipped"] = answer["matched"] - len(frame)
+        if frame.empty:
+            raise FilterIssue("metric_incomplete")
     if kind == "dedup_sum":
         key = plan["key"]
         ids = _labels(frame, key)
@@ -220,6 +316,15 @@ def calculate_business(frame, plan, total):
     labels = _labels(frame, group) if group else pd.Series("", index=frame.index)
     if kind in {"entity_mean", "entity_count"}:
         return _entity_totals(frame, plan, labels, answer)
+    if kind == "entity_analysis":
+        if "other" in plan:
+            _numbers(frame, plan["other"])
+        try:
+            with localcontext() as context:
+                context.prec = 64
+                return _entity_analysis(frame, plan, labels, answer)
+        except (DecimalException, OverflowError) as error:
+            raise FilterIssue("metric_incomplete") from error
     parts = None
     if "other" in plan:
         right = _numbers(frame, plan["other"])

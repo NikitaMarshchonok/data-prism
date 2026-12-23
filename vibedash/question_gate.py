@@ -25,6 +25,12 @@ from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "budget_grain": ("Does each row have its own budget? “{budget}” repeats within “{key}”. "
+                     "If the amounts add up, ask “Count {key} with total {cost} > total {budget}”. "
+                     "Otherwise provide one row per project with its total cost and budget.",
+                     "У каждой строки свой бюджет? «{budget}» повторяется внутри «{key}». "
+                     "Если суммы можно складывать, спросите «Сколько {key} где сумма {cost} > сумма {budget}». "
+                     "Иначе укажите итоговые расходы и бюджет в одной строке на проект."),
     "business_units": ("Check the units of both inputs. Use compatible quantities and original amounts or counts.",
                        "Проверьте единицы измерения. Нужны совместимые величины и исходные суммы или количества."),
     "duplicate_conflict": ("Rows with the same “{column}” disagree on the value or group. Resolve these conflicts first.",
