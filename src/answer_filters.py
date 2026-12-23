@@ -11,12 +11,14 @@ from datetime import date
 import pandas as pd
 
 from src.change_effect import as_times
-from src.column_semantics import named_columns
+from src.column_semantics import business_columns, measurement_scales
 from src.semantic_contract import infer_column_unit
 
 
 _LEAD = r"for|in|on|during|where|with|from|between|за|в|для|где|с|при|между"
-_START = re.compile(rf"\s+(?=(?:{_LEAD})(?: |$))", re.I)
+# A physical unit belongs to the measure, unlike a place or period.
+_START = re.compile(rf"\s+(?!(?:in (?:milliseconds?|seconds?|minutes?|hours?|ms)|в миллисекундах)\b)"
+                    rf"(?=(?:{_LEAD})(?: |$))", re.I)
 _NEXT = re.compile(rf"\s+(?=(?:and|и|{_LEAD})(?: |$))", re.I)
 _ROWS = r"tickets?|shipments?|invoices?|transactions?|rows?|orders?|records?|заявок|заказов|строк"
 _MONTHS = {name: index for index, names in enumerate((
@@ -42,6 +44,7 @@ _OP = r"(?:>=|<=|>|<|=|≥|≤|\b(?:" + "|".join(_SYMBOL) + r")\b)"
 _NUMBER = r"[-+]?\d+(?:\.\d+)?%?"
 _FIELD = r"[\w-]+(?: [\w-]+){0,7}"
 _COMPARE = re.compile(rf"({_FIELD}) *({_OP}) *({_NUMBER})", re.I)
+_MILLISECONDS = re.compile(rf"({_FIELD}) *({_OP}) *([-+]?\d+(?:\.\d+)?) (?:ms|milliseconds?|мс)", re.I)
 _REVERSE = re.compile(rf"({_OP}) *({_NUMBER}) ({_FIELD})", re.I)
 _EQUAL = re.compile(rf"({_FIELD}) *(=|!=| is | equals ) *(.+)", re.I)
 _BOUNDS = re.compile(rf"({_FIELD}) (?:between|между) ({_NUMBER}) (?:and|и) ({_NUMBER})", re.I)
@@ -78,7 +81,7 @@ def _period(text):
 
 
 def _column(roles, role, name=None):
-    matches = named_columns(name, roles) if name is not None else [c for c in roles if roles[c] == role]
+    matches = business_columns(name, roles) if name is not None else [c for c in roles if roles[c] == role]
     if len(matches) != 1 or roles[matches[0]] != role:
         raise FilterIssue("filter_date" if role == "temporal" else "filter_unclear")
     return matches[0]
@@ -104,11 +107,15 @@ def _category(frame, roles, phrase, field=None):
         if field and selected:
             choice = re.sub(rf"^{re.escape(field)} *= *", "", choice, flags=re.I)
         options = []
+        prefix, _, value = choice.partition(" ")
+        fields = business_columns(prefix, roles) if value and not field else []
         for column in columns:
             candidates = {choice}
             if not field:
                 bare = re.sub(r"^the ", "", choice, flags=re.I)
                 candidates.add(re.sub(rf" (?:{re.escape(column)}|{_ROWS})$", "", bare, flags=re.I))
+                if fields == [column]:
+                    candidates.add(value)
             candidates = {v[1:-1] if v.startswith('"') and v.endswith('"') else v for v in candidates}
             allowed = {v.casefold() for v in candidates if v and not re.search(r'[<>=!"]', v)}
             labels = frame[column].dropna().astype(str).str.strip().unique()
@@ -140,6 +147,14 @@ def _condition(frame, roles, units, text):
     if equality and equality[2] != "!=" and re.fullmatch(_DATE, equality[3], re.I) and any(
             key.casefold() == equality[1].casefold() and role == "temporal" for key, role in roles.items()):
         return _dates(roles, equality[3], equality[3], equality[1])
+    if timed := _MILLISECONDS.fullmatch(text):
+        field, op, raw = timed.groups()
+        matches = set()
+        for name in (field, field + " ms", field + " milliseconds"):
+            matches.update(c for c in business_columns(name, roles) if measurement_scales(c) == {"ms"})
+        if len(matches) != 1:
+            raise FilterIssue("filter_unit")
+        return _threshold(frame, roles, units, matches.pop(), op, raw)
     if forward := _COMPARE.fullmatch(text):
         return _threshold(frame, roles, units, *forward.groups())
     if reverse := _REVERSE.fullmatch(text):

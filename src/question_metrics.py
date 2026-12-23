@@ -7,7 +7,9 @@ import pandas as pd
 
 from src.answer_filters import FilterIssue, filter_mask, resolve_filters, split_scope
 from src.change_effect import as_times
-from src.column_semantics import column_terms, compatible_scales, currency_codes, is_rate_name, named_columns
+from src.column_semantics import (
+    business_columns, column_terms, compatible_scales, currency_codes, is_rate_name, named_columns,
+)
 from src.semantic_contract import infer_column_unit
 
 
@@ -16,10 +18,12 @@ SHARES = {"row_share", "row_distribution", "value_share", "group_share", "ratio_
 METRICS = SHARES | {"percentile", "distinct", "count"}
 _PERCENTILE = re.compile(
     r"(?:p|percentile |перцентиль )(\d{1,3}(?:\.\d+)?) (?:of )?(.+)"
-    r"|(\d{1,3}(?:\.\d+)?)(?:st|nd|rd|th|-й)? (?:percentile|перцентиль) (?:of )?(.+)", re.I)
+    r"|(\d{1,3}(?:\.\d+)?)(?:st|nd|rd|th|-й)? (?:percentile|перцентиль|процентиль) (?:of )?(.+)", re.I)
 _COUNT = re.compile(r"(?:how many|count(?: of)?|number of|сколько|количество) (.+)", re.I)
-_SHARE = re.compile(r"(?:(?:what )?(?:share|percent|percentage|proportion) of |"
+_SHARE = re.compile(r"(?:(?:what )?(?:share|percent|percentage|proportion|fraction) of |"
                     r"(?:какая )?доля |(?:какой )?процент )(.+)", re.I)
+_CONTRIBUTION = re.compile(
+    r"(.+?) did ([\w-]+)(?: (\w+)s)? (?:bring in|generate|contribute)", re.I)
 _ENTITIES = {
     "ticket": ("tickets", "заявок"), "shipment": ("shipments", "отправлений"),
     "invoice": ("invoices", "счетов"), "transaction": ("transactions", "транзакций"),
@@ -35,6 +39,9 @@ _RATIO = re.compile(r"(?:(?:overall )?[\w -]+ (?:percentage|percent|share): )?"
                     r"(?:total|sum of|сумма) (.+?) (?:divided by|/|делить на) (?:total|sum of|сумма) (.+)", re.I)
 _DISTINCT = re.compile(r"(?:distinct|unique|different|уникальных|различных|разных) "
                        r"(?P<literal>values of |значений )?(?P<target>.+)", re.I)
+_ASSIGNED = re.compile(
+    r"(?:(?:distinct|unique|different) )?(\w+)s did ([\w-]+) ([\w-]+) "
+    r"(?:touch|work on|handle|serve)( (?:during|in|where|with|on) .+)?", re.I)
 _ACTION = re.compile(
     r"(?P<entity>[\w-]+) (?:who )?(?:(?P<sale>(?:bought|purchased)(?: something)?|made a purchase|"
     r"купили(?: что-то)?|совершили покупку)|(?P<return>returned something|made a return|сделали возврат))"
@@ -85,6 +92,9 @@ def parse_metric(text):
     if not (count or share):
         return None
     body, group, trailing = _group((count or share)[1])
+    if count and (assigned := _ASSIGNED.fullmatch(body)):
+        entity, field, value, tail = assigned.groups()
+        return plan("distinct", entity, f"where {field} = {value}{tail or ''}", assigned=True)
     if count and (distinct := _DISTINCT.fullmatch(body)):
         if not distinct["literal"] and (action := _ACTION.fullmatch(distinct["target"])):
             scope = (action["scope"] or "").strip()
@@ -123,7 +133,11 @@ def parse_metric(text):
             condition = condition[:date.start()]
         return plan("row_share" if share else "count", "rows", scope, condition=condition, entity=rows[1])
     if share:
-        body = re.sub(r"^(?:total|all|общей|всей) ", "", body, flags=re.I)
+        body = re.sub(r"^(?:our )?(?:total |all |общей |всей )?", "", body, flags=re.I)
+        body = re.sub(r",? as a percentage$", "", body, flags=re.I)
+        if contribution := _CONTRIBUTION.fullmatch(body):
+            measure, scope = split_scope(contribution[1])
+            return plan("value_share", measure, scope, condition=contribution[2], source_entity=contribution[3])
         parts = re.split(r" (?:came from|comes from|from|for|where|приходится на|от|для|где) ",
                          body, maxsplit=1, flags=re.I)
         if len(parts) == 2:
@@ -143,9 +157,7 @@ def _key(name):
 
 
 def _field(name, roles, *, kind=None):
-    matches = named_columns(name, roles)
-    if not matches and name.casefold() in {"выручки", "выручка"}:
-        matches = [c for c in roles if _key(c) in {"выручка", "revenue"}]
+    matches = business_columns(name, roles)
     if len(matches) != 1 or (kind and roles[matches[0]] != kind):
         raise FilterIssue("metric_column")
     return matches[0]
@@ -237,12 +249,15 @@ def bind_metric(plan, frame, roles, units):
         plan["group"] = _field(plan["group"], roles, kind="category")
     if op == "distinct":
         literal = plan.pop("literal", False)
+        assigned = plan.pop("assigned", False)
         entity = None if literal else _ENTITY.get(measure.casefold())
+        if assigned:
+            entity = entity or measure.casefold()
         if plan.get("event") and entity not in _BUYERS | {"user", "account"}:
             raise FilterIssue("count_scope")
         if entity:
             ids = _entity_id(entity, roles)
-            if len(ids) != 1:
+            if len(ids) != 1 or (assigned and roles[ids[0]] != "identifier"):
                 raise FilterIssue("metric_column")
             plan["measure"] = ids[0]
         elif not literal and measure.casefold() in {"dates", "days", "дат", "дней"} and not named_columns(measure, roles):
@@ -281,6 +296,12 @@ def bind_metric(plan, frame, roles, units):
                 raise FilterIssue("business_units")
             if "currency" in source_units and len(currency_codes(first) | currency_codes(other)) > 1:
                 raise FilterIssue("mixed_currency")
+    # "Web bookings" needs evidence that the revenue rows are actually bookings.
+    if entity := plan.pop("source_entity", None):
+        key = _field(entity + "ID", roles, kind="identifier")
+        ids = frame[key].astype("string").str.strip()
+        if ids.isna().any() or ids.eq("").any():
+            raise FilterIssue("metric_incomplete")
     condition = plan.pop("condition", "")
     event = plan.pop("event", None)
     if event:

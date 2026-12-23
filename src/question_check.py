@@ -32,7 +32,7 @@ import pandas as pd
 
 from src.answer_filters import FilterIssue, resolve_filters
 from src.business_calculations import bind_business
-from src.column_semantics import is_rate_name, named_columns
+from src.column_semantics import business_columns, is_rate_name
 from src.direct_answers import default_operation
 from src.question_metrics import METRICS, bind_metric
 
@@ -479,7 +479,7 @@ def _calculation_terms(word: str) -> Set[str]:
 
 def calculation_columns(phrase: str, columns: Sequence[str]) -> Tuple[List[str], bool]:
     """Return candidates and whether a single match can be used without confirmation."""
-    exact = named_columns(phrase, columns)
+    exact = business_columns(phrase, columns)
     if exact:
         return exact, True
     words = _tokens(phrase)

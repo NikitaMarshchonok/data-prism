@@ -104,10 +104,17 @@ and **20/20 controls**. All 40 direct requests passed. Only two of the 40
 natural questions passed. The service asked for clarification on the other
 38. This is regression coverage on known questions.
 
-Stage 10 should test alternate phrasings of the same request on fresh tables.
-Keep the expected operands, grouping, filters, denominator and calculation
-fixed across each pair. Include distractor columns and ambiguous definitions
-where clarification is the correct outcome.
+Stage 10 adds [natural business questions](NATURAL_BUSINESS_QUESTIONS.md).
+On two fresh tables, 24 English and Russian paraphrases produced the same
+plans as their 12 reference questions. On the known 100-question replay,
+natural requests rose from **2/40 to 10/40**. All 40 direct requests and
+20 controls still passed. The other 30 natural questions needed clarification.
+
+Stage 11 should break compound requests into ordered calculations. Start
+with a population, a grouping key and a second filter on each group's result.
+For example, to count projects over budget, offset savings against overruns
+within each project before counting positive differences. Verify intermediate
+totals, missing values and the final count against independent examples.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks

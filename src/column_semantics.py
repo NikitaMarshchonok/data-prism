@@ -111,6 +111,51 @@ def named_columns(phrase: str, columns: Iterable[str]) -> list[str]:
     return [c for c in names if key and _normalized_name(c).replace("_", "") == key]
 
 
+# Whole concepts only. Qualifiers such as net, gross, paid and monthly matter.
+_CONCEPTS = (
+    ("revenue", "sales revenue", "top line", "выручка", "выручку", "выручки"),
+    ("cost", "costs", "затраты", "затрат"),
+    ("calls", "call volume", "number of calls", "call count", "звонков", "звонки"),
+    ("orders", "order count", "number of orders", "заказы", "заказов"),
+    ("visits", "visit count", "number of visits", "визиты", "визитов"),
+    ("units sold", "quantity sold", "items sold", "продано единиц"),
+    ("average order value", "avg order value", "aov", "средний чек"),
+    ("monthly recurring revenue", "mrr"),
+    ("annual recurring revenue", "arr"),
+    ("branch", "филиал", "филиала", "филиале", "филиалам"),
+    ("district", "район", "района", "районе", "районам"),
+    ("crew", "бригада", "бригады", "бригадам"),
+    ("channel", "канал", "каналу", "каналам"),
+    ("region", "регион", "региона", "регионам"),
+    ("latency ms", "latency milliseconds", "latency in milliseconds", "задержки в миллисекундах"),
+    ("screen minutes", "screening in minutes", "screening minutes"),
+)
+
+
+def _concept_key(phrase):
+    return _normalized_name(phrase).replace("_", "")
+
+
+_ALIASES = {_concept_key(term): frozenset(map(_concept_key, group)) for group in _CONCEPTS for term in group}
+
+
+def business_columns(phrase: str, columns: Iterable[str]) -> list[str]:
+    """Keep exact names ahead of synonyms and return all competing candidates."""
+    columns = list(columns)
+    exact = named_columns(phrase, columns)
+    aliases = _ALIASES.get(_concept_key(phrase))
+    if exact:
+        return exact
+    if aliases:
+        return [column for column in columns if _concept_key(column) in aliases]
+    duration = re.fullmatch(r"(.+) in (ms|milliseconds?|seconds?|minutes?|hours?)", phrase, re.I)
+    if duration:
+        scale = measurement_scales(duration[2])
+        return [c for c in columns if scale and measurement_scales(c) == scale
+                and _concept_key(duration[1]) == _concept_key(_normalized_name(c).rsplit("_", 1)[0])]
+    return []
+
+
 def is_capacity_name(column: Any) -> bool:
     """Capacities are measurable counts, but may repeat across snapshots."""
     return _normalized_name(column) in {

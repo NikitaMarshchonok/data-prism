@@ -9,14 +9,15 @@ import pandas as pd
 from src.answer_filters import FilterIssue, _MONTHS, _OPS, resolve_filters
 from src.change_effect import as_times
 from src.column_semantics import (
-    column_terms, compatible_scales, conflicting_currencies, currency_columns,
+    business_columns, column_terms, compatible_scales, conflicting_currencies, currency_columns,
     is_rate_name, measurement_scales, named_columns, profile_dataframe_columns,
 )
 from src.semantic_contract import infer_column_unit
 
 
 def _field(name, roles, role, *, plural=False):
-    matches = named_columns(name, roles)
+    resolve = business_columns if role in {"measure", "category"} else named_columns
+    matches = resolve(name, roles)
     if not matches and plural:
         alternate = name[:-1] if name.lower().endswith("s") else name + "s"
         matches = named_columns(alternate, roles)
