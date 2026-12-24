@@ -9,6 +9,7 @@ from src.column_semantics import business_columns, named_columns
 _FIELD = r"[\w-]+"
 _OP = r">=|<=|>|<|=|more than|greater than|above|over|at least|at most|less than|below|больше|выше|меньше|не менее"
 _SYMBOL = {"more than": ">", "greater than": ">", "above": ">", "over": ">", "больше": ">", "выше": ">",
+           "exceeds": ">", "exceeded": ">",
            "less than": "<", "below": "<", "меньше": "<", "at least": ">=", "не менее": ">=", "at most": "<="}
 _ENTITY = {"shoppers": "Shopper", "buyers": "Buyer", "customers": "Customer", "clients": "Client",
            "accounts": "Account", "users": "User", "аккаунтов": "Account", "клиентов": "Customer",
@@ -103,10 +104,109 @@ def _expression(text, scope, skip):
     return None
 
 
+_POPULATION = re.compile(
+    r"(?:(?P<count>count|how many|сколько)|(?P<share>(?:what )?(?:percentage|share|fraction) of|доля)) "
+    r"(?:(?:distinct|unique|уникальных) )?(?P<entity>[\w-]+) (?P<condition>.+)", re.I)
+_BUDGET = re.compile(
+    r"(?:(?:were |went |ended up )?over budget|exceeded (?:their |the )?budgets?|превысили бюджет)"
+    r"(?: overall| after (?:offsetting|accounting for) savings(?: across all (?:departments|phases))?"
+    r"| (?:once|when) savings(?: on some work)? offset overruns(?: on other work)?| с уч[её]том экономии)?"
+    r"(?=$| (?:in|for|during|where|with|за|в|для|где) )", re.I)
+_TOTALS = re.compile(
+    rf"(?:with|where|whose|had|где|с) (?:total|сумма) ({_FIELD}) "
+    rf"(?:({_OP}|exceeded|exceeds) (?:total|сумма) ({_FIELD})"
+    rf"|(?:minus|-|минус) (?:total |сумма )?({_FIELD}) ({_OP}) (-?\d+(?:\.\d+)?))", re.I)
+_POOLED = re.compile(
+    rf"(?:with|where|had|с) (?:a |an )?(?:(?:overall |weighted )?(?:ctr|click[- ]through rate)"
+    rf"|(?:rate of|долей) ({_FIELD}) / ({_FIELD})) ({_OP}) (\d{{1,3}}(?:\.\d+)?)%", re.I)
+_MINIMUM = r"(?:at least|не менее) (\d{1,6}|one|two|three|four|five|двух|тр[её]х)"
+_EVENTS = re.compile(
+    rf"(?:with|had|с) {_MINIMUM} (?:rows?|records?|строк\w*) (?:where|with|где) "
+    rf"({_FIELD}) ({_OP}) (-?\d+(?:\.\d+)?|{_FIELD})", re.I)
+_EXAMS = re.compile(rf"(?:passed|сдали) {_MINIMUM} (?:exams?|экзамен\w*)", re.I)
+_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "двух": 2, "трёх": 3, "трех": 3}
+
+
+def _entity_analysis(text):
+    """Select the row or entity grain of the condition independently of the requested output."""
+    campuses = re.match(r"across both campuses,? ", text, re.I)
+    if campuses:
+        text = text[campuses.end():]
+    ignore = re.search(r"[?.] (?:ignore attempts without a grade|ignore missing scores)$", text, re.I)
+    if ignore:
+        text = text[:ignore.start()]
+    base, group = _group(text)
+    rank = re.fullmatch(r"which ([\w-]+) (?:has|had) the "
+                        r"(most|fewest|(?:highest|lowest) (?:share|percentage) of) (.+)", base, re.I)
+    if rank:
+        if group:
+            return None
+        prefix = "share of " if rank[2].lower().endswith(" of") else "count "
+        base, group = prefix + rank[3], rank[1]
+    if re.fullmatch(r"total (?:budget )?overrun (?:for|across) (?:over-budget )?projects", base, re.I):
+        output, entity, condition = "excess", "projects", "over budget"
+    elif match := _POPULATION.fullmatch(base):
+        output = "count" if match["count"] else "share"
+        entity, condition = match["entity"], match["condition"]
+    else:
+        return None
+    # Consume the complete test first. "where" inside a row test and
+    # "for" in "accounting for savings" do not introduce scope filters.
+    for pattern in (_EXAMS, _EVENTS, _BUDGET, _POOLED, _TOTALS):
+        if test := pattern.match(condition):
+            break
+    else:
+        return None
+    suffix = condition[test.end():]
+    if suffix and not re.match(r" (?:in|for|on|during|where|with|from|between|за|в|для|где|с|при|между) ", suffix, re.I):
+        return _invalid()
+    scope = suffix.strip()
+    if group:
+        group, tail = split_scope(group)
+        scope = " ".join(part for part in (scope, tail) if part)
+    options = dict(output=output, group=group, scope=scope, limit=1 if rank else None,
+                   ascending=bool(rank and rank[2].lower().startswith(("fewest", "lowest"))))
+    if entity.lower().endswith(("id", "key")):
+        options["key"] = entity
+    else:
+        options["entity"] = entity.lower()
+    if pattern is _EXAMS:
+        if entity.lower() not in {"students", "studentid", "студентов", "студенты"}:
+            return _invalid()
+        minimum, left, op, right = test[1], "Score", ">=", "PassMark"
+        options.update(exams=True, skip_score=bool(ignore), both_campuses=bool(campuses))
+    elif ignore or campuses:
+        return _invalid()
+    elif pattern is _EVENTS:
+        minimum, left, op, right = test.groups()
+    elif pattern is _POOLED:
+        left, right, op, threshold = test.groups()
+        if float(threshold) > 100:
+            return _invalid()
+        return _plan("entity_analysis", left or "Clicks", other=right or "Impressions", reduction="rate",
+                     compare=_SYMBOL.get(op.lower(), op), threshold=threshold, **options)
+    elif pattern is _BUDGET:
+        return _plan("entity_analysis", "Cost", other="Budget", reduction="difference",
+                     compare=">", threshold="0", implied_budget=True, money=True, **options)
+    else:
+        left, op, right, subtrahend, gap_op, threshold = test.groups()
+        symbol = (op or gap_op).lower()
+        return _plan("entity_analysis", left, other=right or subtrahend, reduction="difference",
+                     compare=_SYMBOL.get(symbol, symbol), threshold=threshold or "0", **options)
+    n = int(minimum) if minimum.isdecimal() else _NUMBERS[minimum.lower()]
+    if not n:
+        return _invalid()
+    options["cutoff" if re.fullmatch(r"-?\d+(?:\.\d+)?", right) else "other"] = right
+    return _plan("entity_analysis", left, reduction="matches",
+                 compare=_SYMBOL.get(op.lower(), op), threshold=str(n), **options)
+
+
 def parse_business(text, columns):
     """Consume all conditions. Never execute a prefix of an unsupported formula."""
     if len(text) > 700:
         return None
+    if plan := _entity_analysis(text):
+        return plan
     if re.match(r"(?:how many|count|сколько) ", text, re.I):
         base, group = _group(text)
         if match := _COUNT.fullmatch(base):

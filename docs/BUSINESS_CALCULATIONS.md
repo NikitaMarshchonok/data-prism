@@ -26,6 +26,46 @@ spaces around arithmetic operators and an explicit aggregation. A question
 can include a supported scope, group or ranking. Free-form nested formulas,
 joins and arbitrary instructions are outside the current plan.
 
+## Conditions on individual entities
+
+The service chooses when to test the condition from the question. It
+first limits the rows to the requested period and filters. Within each
+requested segment it then applies one of the following plans.
+
+| Question | Calculation |
+|---|---|
+| `How many projects went over budget in March 2026 by Region?` | Sum Cost and Budget for each project in each region in March. Count positive differences. |
+| `Total budget overrun across projects` | Net savings and overruns within each project. Add only positive project differences. |
+| `Share of CustomerID with total Revenue - Cost above 40 by Region` | Test each customer's margin in the region against 40. Divide the qualifying count by the distinct customer count there. |
+| `How many students passed at least two exams?` | Check Score ≥ PassMark on each row. Count passes per StudentID, then count students with two or more passes. |
+| `Count ProjectID with at least 2 rows where Cost > Budget by Region` | Test each line for an overrun before counting the lines for each project. A project can qualify even if its overall cost is within budget. |
+| `What percentage of campaigns had a CTR above 10% by Region?` | Divide total Clicks by total Impressions for each campaign, then give every campaign equal weight when computing the share. |
+| `Which region had the highest share of projects over budget?` | Calculate the share separately in every region. Return the highest share including ties, subject to the display limit. |
+
+For example, project A has line differences of +30 and −20. Project B
+saves 20. One of two projects is over budget (50%). The total overrun
+is 10 even though the portfolio as a whole is 10 under budget.
+
+The report shows the rows used, the calculation order and the number
+of qualifying entities out of all eligible entities. It includes
+intermediate totals or matching row counts without listing individual
+IDs. An ID can appear in several segments. Recompute across all rows
+to obtain a portfolio count.
+
+- Use additive amounts in compatible units. A repeated project budget
+  or a series of balance snapshots can inflate totals. When every
+  project has a single budget value and some IDs repeat, the natural
+  budget question asks for clarification. Use `Count ProjectID with total
+  Cost > total Budget` only if each line contributes its own budget.
+- Use one graded exam per row. If ExamID is present, repeated exams
+  for a student within a segment block the exam count. Without ExamID
+  the service assumes each row represents a separate exam. Append
+  `Ignore attempts without a grade.` after the question to exclude missing
+  scores. Missing pass marks on retained rows still block the calculation.
+- Pooled rates require whole counts with the numerator between zero and
+  the denominator on each row. Every campaign needs a positive total
+  denominator. The threshold is applied before display rounding.
+
 ## Reading the result
 
 - The filter note describes the initial population. The explanation gives
@@ -50,6 +90,10 @@ joins and arbitrary instructions are outside the current plan.
   The report displays at most ten groups.
 
 ## Verification
+
+Run `python -m unittest discover -s tests -p 'test_entity_analysis.py' -v`
+to check intermediate values, ambiguity handling, web answers and five
+questions against SQLite on 20 seeded tables (77123 through 77142).
 
 Run `python -m unittest discover -s tests -p 'test_business_calculations.py' -v`
 for independent fixtures and web regressions. The [exam](BUSINESS_EXAM.md)
