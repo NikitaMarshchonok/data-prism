@@ -54,6 +54,7 @@ try:
     from .task_router import route_task
     from .source_receipts import verified_sources
     from .question_gate import check_upload as check_question_upload, describe as describe_question_check
+    from .clarification import InvalidReply, review as review_clarification
     from .i18n import language as page_language
     from src.core import audit_log
     from src.core.privacy import protect as protect_personal_data
@@ -2505,6 +2506,29 @@ if vibedash_bp:
         table, failure = _uploaded_table()
         if failure is not None:
             return failure
+        if 'clarification' in request.form:
+            if (len(request.files.getlist('datafile')) != 1 or table.report.get('assembly')
+                    or len(request.form.getlist('semantic_contract')) > 1 or len(request.form.getlist('clarification')) != 1
+                    or len(request.form.getlist('prompt')) != 1 or len(request.form['prompt']) > 4000
+                    or len(request.form['clarification']) > 2048):
+                return jsonify(error="Use one table, question and answer."), 422
+            try:
+                raw = request.form['clarification']
+                reply = json.loads(raw) if raw else None
+                if raw and not isinstance(reply, dict):
+                    raise InvalidReply()
+                if reply and not DatasetReadinessEngine(table.frame).assess()['analysis_allowed']:
+                    raise InvalidReply()
+                contract = (parse_semantic_contract_json(request.form['semantic_contract'])
+                            if 'semantic_contract' in request.form else None)
+                result = review_clarification(
+                    table.frame, request.form['prompt'], page_language(), reply=reply,
+                    contract=contract, row_limit=current_app.config['MAX_ROWS_PREVIEW'])
+            except (InvalidReply, json.JSONDecodeError, RecursionError, SemanticContractError):
+                return jsonify(error="Review the question and select a current option."), 422
+            response = jsonify(result)
+            response.headers['Cache-Control'] = 'no-store'
+            return response
         return jsonify({'question_check': _question_check_view(table, request.form.get('prompt', ''))})
 
     @vibedash_bp.post('/readiness')

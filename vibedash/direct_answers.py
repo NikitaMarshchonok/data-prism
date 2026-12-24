@@ -288,9 +288,13 @@ def _entity_wording(answer, ru, key, left, right, note):
                  if ru else f" Divided total {left} by total {right} for each {key}, then tested each rate.")
     elif answer["reduction"] == "difference":
         test = f"Σ{left} − Σ{right} {op} {threshold}"
-        note += (f" По каждому {key} сложены все значения {left} и {right}, затем проверена разность сумм."
-                 if ru else f" Summed {left} and {right} for each {key} before testing the difference.")
-        if answer.get("implied_budget"):
+        if answer.get("budget_basis") == "entity":
+            note += (f" Для каждого {key} сумма {left} сравнена с единственным значением {right}."
+                     if ru else f" Compared total {left} with one {right} per {key}.")
+        else:
+            note += (f" По каждому {key} сложены все значения {left} и {right}, затем проверена разность сумм."
+                     if ru else f" Summed {left} and {right} for each {key} before testing the difference.")
+        if answer.get("implied_budget") and answer.get("budget_basis") != "entity":
             note += (" Каждая строка добавляет свою часть бюджета." if ru else
                      " Each row contributes its own budget amount.")
     else:

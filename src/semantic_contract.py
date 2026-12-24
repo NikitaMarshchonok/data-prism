@@ -350,6 +350,16 @@ def profiles_from_semantic_contract(
             )
     else:
         normalized = validate_semantic_contract(dataframe, contract)
+    return _apply_profiles(dataframe, normalized)
+
+
+def preview_column_profiles(dataframe, draft):
+    """Use the current role and unit selections without confirming a draft for a job."""
+    normalized = validate_semantic_contract(dataframe, draft, require_confirmation=False)
+    return _apply_profiles(dataframe, normalized)
+
+
+def _apply_profiles(dataframe, normalized):
     profiles = profile_dataframe_columns(dataframe)
     by_name = {item["name"]: item for item in normalized["columns"]}
     for column in dataframe.columns:

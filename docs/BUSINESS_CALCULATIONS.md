@@ -55,8 +55,11 @@ to obtain a portfolio count.
 - Use additive amounts in compatible units. A repeated project budget
   or a series of balance snapshots can inflate totals. When every
   project has a single budget value and some IDs repeat, the natural
-  budget question asks for clarification. Use `Count ProjectID with total
-  Cost > total Budget` only if each line contributes its own budget.
+  budget question asks for [clarification](NATURAL_BUSINESS_QUESTIONS.md#guided-clarification).
+  Choose **One budget per ID** for a project-wide budget repeated on
+  every line. Choose **Budget per row** only for additive line budgets.
+  The calculation keeps the requested filters and checks for conflicts
+  before using a single budget for a project.
 - Use one graded exam per row. If ExamID is present, repeated exams
   for a student within a segment block the exam count. Without ExamID
   the service assumes each row represents a separate exam. Append

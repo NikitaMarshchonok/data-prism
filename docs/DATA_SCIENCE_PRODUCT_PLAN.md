@@ -119,9 +119,14 @@ calculations** (40 direct and 12 natural) and **20/20 controls**. The two
 new passes cover project overruns and students passing multiple exams.
 The remaining 28 natural questions still required clarification.
 
-The planner works with a single table and the documented operations.
-Stage 12 should ask targeted follow-up questions and reuse the resolved
-choices. Stage 13 should verify results against independent calculations
+Stage 12 adds [guided clarification](NATURAL_BUSINESS_QUESTIONS.md#guided-clarification)
+to single-table descriptive calculations. Each selection resolves one
+ambiguity and triggers a new check. Users can revise a choice and see a
+numerical preview before confirming the dashboard. Automated tests verify
+the final report against the preview after multiple choices. The frozen
+exam provides no replies, so it still measures first-turn performance.
+
+Stage 13 should verify results against independent calculations
 before display. Stage 14 should measure generalization on a fresh exam
 kept separate from development.
 

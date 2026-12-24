@@ -272,6 +272,15 @@ textarea::placeholder { color: #61736d; }
 .question-check-options button { padding: 7px 12px; border: 1px solid rgba(114, 224, 182, 0.45); border-radius: 999px; background: transparent; color: var(--text); cursor: pointer; font-size: 12px; text-align: left; }
 .question-check-options button:hover { background: rgba(114, 224, 182, 0.12); }
 .question-check-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.question-preview { border-color: var(--accent); background: rgba(114, 224, 182, 0.06); }
+.question-preview li { white-space: pre-line; line-height: 1.55; }
+.question-history, .question-check { overflow-wrap: anywhere; }
+.question-history { margin-top: 14px; color: var(--muted); font-size: 13px; }
+.question-history p { margin: 0; }
+.question-history ol { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 8px 0; list-style: none; color: var(--text); }
+.question-history li + li::before { content: "→"; color: var(--accent); margin-right: 6px; }
+.question-history button { background: transparent; border: 0; color: var(--accent); cursor: pointer; padding: 3px 0; text-decoration: underline; }
+.question-check[aria-busy="true"] button { opacity: 0.6; cursor: progress; }
 .readiness-panel { grid-column: 1 / -1; padding: 24px; border: 1px solid var(--border); border-radius: 18px; background: rgba(9, 22, 19, 0.9); }
 .readiness-panel.status-ready { border-color: rgba(114, 224, 182, 0.38); }
 .readiness-panel.status-ready_with_warnings { border-color: rgba(240, 189, 114, 0.44); }

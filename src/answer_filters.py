@@ -91,6 +91,10 @@ def _dates(roles, first, last, field=None):
     start, end = _period(first)[0], _period(last)[1]
     if end < start:
         raise FilterIssue()
+    if field is None and first == last:
+        axes = [c for c, role in roles.items() if role == "temporal"]
+        if len(axes) > 1:
+            raise FilterIssue("filter_date", columns=axes[:6], clause=first)
     return dict(column=_column(roles, "temporal", field), op="dates",
                 start=start.isoformat(), end=end.isoformat())
 
@@ -121,7 +125,11 @@ def _category(frame, roles, phrase, field=None):
             labels = frame[column].dropna().astype(str).str.strip().unique()
             options.extend((column, label) for label in labels if label.casefold() in allowed)
         if len(options) > 1:
-            raise FilterIssue("filter_ambiguous", columns=list(dict.fromkeys(c for c, _ in options))[:6])
+            columns = list(dict.fromkeys(c for c, _ in options))
+            # Only qualify an exact, single label. Never narrow an OR or guess a spelling.
+            exact = not field and len(choices) == 1 and len(columns) == len(options) and all(
+                label.casefold() == choice.casefold() for _, label in options)
+            raise FilterIssue("filter_ambiguous", columns=columns[:6], clause=choice if exact else "")
         if not options or (selected and selected[0][0] != options[0][0]):
             raise FilterIssue()
         selected.append(options[0])
