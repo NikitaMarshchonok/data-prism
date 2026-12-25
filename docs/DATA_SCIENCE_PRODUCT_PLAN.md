@@ -132,8 +132,18 @@ changes and initial scenarios. A disagreement or an unavailable check
 withholds the answer. The two calculations share the interpretation of
 the question, so agreement alone cannot establish that interpretation.
 
-Stage 14 should measure generalization on a fresh exam
-kept separate from development.
+Stage 14 ran a [150-question exam across 15 new industries](BUSINESS_EXAM_V3.md).
+The unchanged product passed 88/150, below the 135 target. It passed
+58/60 explicit requests, 0/60 natural requests and 30/30 controls.
+All 15 planned clarifications reached the correct report in a separate
+probe. Two questions about drivers received unrelated seat statistics.
+On 15 paired tasks, explicit wording passed 14 times and natural wording
+never passed. This set now serves as a regression benchmark.
+
+Prioritize preventing unrelated answers to entity counts, then improve
+how the service identifies the requested quantity, grouping, units and
+conditions in natural questions. Use new unseen tasks for the next
+generalization claim.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks
