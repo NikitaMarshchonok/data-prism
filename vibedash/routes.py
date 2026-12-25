@@ -1028,6 +1028,7 @@ if vibedash_bp:
         if truncated and (check.get('direct_answer') or request_plan.get('scope')):
             # A missing category or period can be present beyond the preview boundary.
             check.pop('direct_answer', None)
+            check.pop('rechecked', None)
             check.pop('calculation', None)
             check.update(status='stop', codes=['partial_table'], items=[{
                 'code': 'partial_table', 'kind': 'stop', 'values': {'used': len(df), 'total': source_row_count},

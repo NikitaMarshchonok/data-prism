@@ -108,6 +108,7 @@
             {% else %}
             <div class="decision-banner"><div><small>{% if levels.question_task_title %}{{ levels.question_task_title }}{% else %}{{ _('Overview') }}{% endif %}</small><strong>{{ levels.headline }}</strong>{% if levels.caution %}<p class="domain-caution" role="alert">{{ levels.caution }}</p>{% endif %}</div><span>{{ _('{findings} results checked', findings=levels.counts.findings) }}</span></div>
             {% endif %}
+            {% if gate.rechecked and levels.answer %}<p class="question-gate-note">{{ _('Calculation checked against the source rows.') }}</p>{% endif %}
             {% if levels.filter_note %}<p class="question-gate-note">{{ levels.filter_note }}</p>{% endif %}
             {% if levels.scenario %}
                 {% include 'vibedash_scenarios.html' %}

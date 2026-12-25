@@ -92,7 +92,54 @@ to obtain a portfolio count.
   says `skipping incomplete rows`. Ties at the ranking boundary are retained.
   The report displays at most ten groups.
 
+## Checking answers before display
+
+When a direct answer says “Calculation checked against the source rows,”
+the server has completed a second calculation on the analysis table. This
+also applies to the numerical preview after a clarification. The dashboard
+runs the check again when it builds its own answer. An HTML export carries
+the recorded outcome of that check.
+
+- For totals, averages, medians, extrema, percentiles, distinct counts,
+  conditional counts, shares and rankings, a separate implementation
+  applies the bound filters by row position. It checks group sizes,
+  displayed values, ranking order, ties at the cutoff and population counts.
+  For example, 3 of 12 and 6 of 24 both give 25%. Only the pair supported
+  by the table passes.
+- For derived metrics and multi-step analyses it also checks the evidence
+  returned with the result, including skipped rows, duplicates, per-group
+  entity counts, amounts and qualifying differences where applicable.
+- Monthly revenue checks rebuild segment totals in cents. They reconcile
+  changes, gains, losses and each level of the factor breakdown. For an
+  initial scenario the check rebuilds the baseline, individual impacts and
+  combined outcome using rational arithmetic. A cent moved from one factor
+  to another fails the check even when the overall change still balances.
+
+The calculation verifier uses Python collections and scalar arithmetic
+independently of the primary filters and aggregations. Counts and integer
+cents must match exactly. Nonfinite results fail. For nonzero floating
+values, the tolerance is 16 units in the last place, capped at 0.000001
+in the reported unit. Zero must match exactly.
+
+If the values disagree (`calculation_mismatch`) or the check cannot run
+(`verification_unavailable`), the service withholds the direct answer
+and explains why. It does not substitute a different finding. Check
+the filters, column meanings and units before retrying.
+
+Both paths share the input table, question interpretation, column bindings
+and date normalization. The check cannot establish that source data is
+accurate, that the intended metric was chosen or that a change was causal.
+It covers the server's direct calculation. Other charts, predictions,
+forecasts and subsequent browser edits to a scenario are outside its scope.
+Opening an older report does not rerun the check.
+
 ## Verification
+
+Run `python -m unittest discover -s tests -p 'test_calculation_verification.py' -v`
+to exercise incorrect populations, altered intermediate values, offsetting
+cent errors, stale scenarios, verifier failures and report rendering.
+The suite also checks seven questions on 75 seeded tables, then changes
+the first result by 0.01 and requires the verifier to reject it.
 
 Run `python -m unittest discover -s tests -p 'test_entity_analysis.py' -v`
 to check intermediate values, ambiguity handling, web answers and five

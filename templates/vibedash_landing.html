@@ -866,6 +866,9 @@
                 questionCheckNote.textContent = preview
                     ? t('Calculation preview. Review the updated question and column meanings before creating the dashboard.')
                     : t('Choose an answer to continue the calculation, or edit your question.');
+                if (preview && check.rechecked) {
+                    questionCheckNote.prepend(t('Calculation checked against the source rows.') + ' ');
+                }
                 return;
             }
             if (!check || !['ask', 'stop'].includes(check.status)) {
