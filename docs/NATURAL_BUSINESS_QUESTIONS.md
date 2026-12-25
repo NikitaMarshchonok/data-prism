@@ -53,19 +53,21 @@ the reviewed schema identifies it as the only matching key and there is
 no competing field. This rule covers simple English plurals ending in
 “s”. Use the exact column name for other forms or ambiguous keys.
 
-If the question describes an event the service cannot map to rows, it
-asks for the count criteria. Check the meaning of a row before rephrasing.
-For example, with one trip per row and delays recorded in minutes, these
-two requests count different populations.
+For event questions, the report identifies the object, tests each event
+and applies a frequency threshold to each object. With one trip per row,
+these two questions can be asked directly.
 
-| Question | What qualifies a driver |
+| Question | Equivalent calculation with one row per trip |
 |---|---|
-| Count distinct drivers where Route = Express in April 2026 | At least one Express trip in April 2026 |
-| Count DriverID with at least 2 rows where DelayMinutes > 15 | At least two trips with a delay strictly above 15 minutes |
+| How many different drivers ran an Express trip in April 2026? | Count distinct drivers where Route = Express in April 2026 |
+| How many drivers had at least two trips delayed by more than 15 minutes? | Count DriverID with at least 2 rows where DelayMinutes > 15 |
 
-When several rows can describe one trip, the second request counts
-qualifying rows per driver. Deduplicate trips before using it as a trip
-count. These examples require the user to restate the conditions manually.
+A delay of exactly 15 minutes contributes zero to the second count.
+For a share, drivers observed in the period with zero matches still
+contribute to the denominator. If several rows describe a single trip,
+prepare one record per trip first. See [event counts](BUSINESS_CALCULATIONS.md#event-counts)
+for the checks on event IDs. A phrase such as “an unusually bad shift”
+still needs a measurable definition.
 
 The report checks direct evidence against the resolved calculation and
 its result. For other tasks, if a measure was identified, the answer must

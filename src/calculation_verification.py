@@ -173,6 +173,17 @@ def _business(plan, left, right, ids):
 
 def _group_result(plan, left, right, ids, hits, overall):
     op = plan["operation"]
+    if plan.get("reduction") == "events":
+        counts = dict.fromkeys(ids, 0)
+        for key, match in zip(ids, hits, strict=True):
+            counts[key] += int(match)
+        check = _COMPARE[plan["compare"]]
+        qualified = sum(check(n, int(plan["threshold"])) for n in counts.values())
+        result = dict(entities=len(counts), qualified=qualified, matching_rows=sum(counts.values()))
+        if plan["output"] == "share":
+            return dict(result, **_fraction(qualified, len(counts)))
+        require(plan["output"] == "count")
+        return dict(result, value=qualified)
     if op == "business":
         return _business(plan, left, right, ids)
     if op == "distinct":
@@ -209,6 +220,7 @@ def _reference(frame, plan):
     right = frame[other].tolist() if other else None
     keys = frame[plan["key"]].tolist() if plan.get("key") else None
     exams = frame[plan["exam_id"]].tolist() if plan.get("exam_id") else None
+    events = frame[plan["event_id"]].tolist() if plan.get("event_id") else None
     grain = frame[plan["grain"]].tolist() if plan.get("grain") else None
     left = None
     text_ids = False
@@ -237,6 +249,10 @@ def _reference(frame, plan):
                 meta["skipped"] += 1
                 continue
             label = _label(label) if group else ""
+            if events:
+                event = (_label(keys[i]), _label(events[i]))
+                require(event not in unique)
+                unique.add(event)
             if exams:
                 exam = (label, _label(keys[i]), _label(exams[i]))
                 require(exam not in unique)
@@ -280,7 +296,8 @@ def _reference(frame, plan):
         evidence = _group_result(
             plan, [left[i] for i in indices] if left else [], [right[i] for i in indices] if right else [],
             [_label(keys[i]) for i in indices] if keys else [],
-            [selected is None or i in selected for i in indices] if selected is not None or op in ROW_METRICS else [],
+            [selected is None or i in selected for i in indices]
+            if selected is not None or op in ROW_METRICS or plan.get("reduction") == "events" else [],
             overall)
         rows.append({"label": str(label), "count": len(indices), **evidence})
     if group and op in _SIMPLE:
@@ -293,7 +310,11 @@ def _reference(frame, plan):
     boundary = rows[n - 1]["value"]
     while n < len(rows) and isclose(rows[n]["value"], boundary, rel_tol=1e-14 if op in _SIMPLE else 0):
         n += 1
-    return dict(meta, used=sum(row["count"] for row in rows), group_count=len(rows),
+    used = sum(row["count"] for row in rows)
+    if (plan.get("reduction") == "events" and plan["output"] == "count" and not group
+            and plan["compare"] == ">=" and plan["threshold"] == "1" and selected is not None):
+        used = len(selected)
+    return dict(meta, used=used, group_count=len(rows),
                 selected_count=n, rows=rows[:min(n, 10)])
 
 

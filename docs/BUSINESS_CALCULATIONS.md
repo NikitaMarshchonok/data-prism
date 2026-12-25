@@ -69,6 +69,29 @@ to obtain a portfolio count.
   the denominator on each row. Every campaign needs a positive total
   denominator. The threshold is applied before display rounding.
 
+### Event counts
+
+| Question | Order of operations |
+|---|---|
+| What percentage of drivers had at least two trips delayed by over 15 minutes in May 2026 by Route? | Select May trips. Within each route, count delays above 15 minutes for each driver. Divide drivers with two or more matches by all drivers observed on that route in May. |
+| How many accounts had exactly zero failed payments? | Retain every observed account. Count payments labelled Failed for each account, then count accounts with zero matches. |
+| How many customers placed at least two orders worth over $1,500? | Test each order amount against 1,500. Count customers with two or more qualifying orders. |
+| How many drivers had at least two trips where Route = Express and DelayMinutes > 15? | Require both conditions on the same trip. Count qualifying trips per driver, then apply the minimum. |
+
+The supported comparisons include **at least**, **more than**, **exactly**,
+**at most** and **fewer than**. A driver can appear in several routes.
+Only IDs observed in the selected population are eligible. A table of
+trips alone cannot establish how many registered drivers took no trips.
+
+Use one row per event. When a recognized key such as TripID is available,
+a missing key or a repeated pair of DriverID and TripID in scope blocks
+the calculation, even if the route differs. Without a key the report
+states the one-event-per-row assumption. Purchases and returns require
+an explicit transaction label. A time threshold needs a field with the
+requested scale, such as DelayMinutes. The service does no time conversion.
+An independent pass over the source rows verifies counts and denominators
+before display. It cannot verify what a row represents in the source system.
+
 ## Reading the result
 
 - The filter note describes the initial population. The explanation gives
@@ -144,6 +167,10 @@ the first result by 0.01 and requires the verifier to reject it.
 Run `python -m unittest discover -s tests -p 'test_entity_analysis.py' -v`
 to check intermediate values, ambiguity handling, web answers and five
 questions against SQLite on 20 seeded tables (77123 through 77142).
+
+Run `python -m unittest discover -s tests -p 'test_event_questions.py' -v`
+to compare individual driver counts and route shares with SQLite and
+check paid orders by channel on ten seeded tables (16200 through 16209).
 
 Run `python -m unittest discover -s tests -p 'test_business_calculations.py' -v`
 for independent fixtures and web regressions. The [exam](BUSINESS_EXAM.md)

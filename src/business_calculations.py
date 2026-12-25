@@ -6,12 +6,13 @@ import re
 
 import pandas as pd
 
-from src.answer_filters import FilterIssue, _MONTHS, _OPS, resolve_filters
+from src.answer_filters import FilterIssue, _MONTHS, _OPS, filter_mask, resolve_filters
 from src.change_effect import as_times
 from src.column_semantics import (
     business_columns, column_terms, compatible_scales, conflicting_currencies, currency_columns,
     is_rate_name, measurement_scales, named_columns, profile_dataframe_columns,
 )
+from src.event_questions import bind_event
 from src.semantic_contract import infer_column_unit
 
 
@@ -95,6 +96,9 @@ def bind_business(plan, frame, roles, units):
     for key in ("key", "grain"):
         if plan.get(key):
             plan[key] = _field(plan[key], roles, "identifier")
+    if plan.get("reduction") == "events":
+        bind_event(plan, frame, roles, units)
+        return
     if kind == "percentile":
         _field(plan["entity"] + "ID", roles, "identifier")
         if plan["cadence"]:
@@ -214,6 +218,24 @@ def _entity_totals(frame, plan, labels, answer):
     return dict(answer, used=len(frame), **result)
 
 
+def _event_hits(frame, plan, index):
+    """Retain zero-hit IDs. Reject a repeated event key even across segments."""
+    if plan.get("money_fields") and conflicting_currencies(
+            frame, currency_columns(frame.columns), *plan["money_fields"], "USD" if plan.get("usd") else None):
+        raise FilterIssue("mixed_currency")
+    if plan.get("event_id"):
+        events = _labels(frame, plan["event_id"])
+        if pd.MultiIndex.from_arrays([index[1], events]).has_duplicates:
+            raise FilterIssue("metric_grain")
+    tests = plan.get("predicate", [])
+    for rule in tests:
+        if rule["op"] in {"in", "!="}:
+            _labels(frame, rule["column"])
+        else:
+            _numbers(frame, rule["column"])
+    return filter_mask(frame, tests).groupby(index, sort=False, observed=True).sum()
+
+
 def _entity_analysis(frame, plan, labels, answer):
     """Reduce rows within (segment, ID), qualify IDs, then summarize or rank segments."""
     keys = _labels(frame, plan["key"])
@@ -225,9 +247,16 @@ def _entity_analysis(frame, plan, labels, answer):
     def amounts_in(column):
         return frame[column].map(lambda x: Decimal(str(x).strip()))
 
-    a = amounts_in(left)
-    b = amounts_in(right) if right else Decimal(plan["cutoff"])
-    if plan["reduction"] == "matches":
+    if plan["reduction"] == "events":
+        hits = _event_hits(frame, plan, index)
+        qualifies = comparison(hits, int(plan["threshold"]))
+        evidence = {"matching_rows": hits}
+        # For a simple distinct count, only matching rows supply IDs.
+        if plan["output"] == "count" and not plan["group"] and plan["compare"] == ">=" and plan["threshold"] == "1":
+            answer["used"] = int(hits.sum())
+    elif plan["reduction"] == "matches":
+        a = amounts_in(left)
+        b = amounts_in(right) if right else Decimal(plan["cutoff"])
         if plan.get("exam_id"):
             exams = _labels(frame, plan["exam_id"])
             if pd.MultiIndex.from_arrays([*index, exams]).has_duplicates:
@@ -236,6 +265,7 @@ def _entity_analysis(frame, plan, labels, answer):
         qualifies = hits >= int(plan["threshold"])
         evidence = {"matching_rows": hits}
     else:
+        a, b = amounts_in(left), amounts_in(right)
         amounts = a.groupby(index, sort=False, observed=True).sum()
         basis = plan.get("budget_basis")
         if basis == "entity":
@@ -280,7 +310,8 @@ def _entity_analysis(frame, plan, labels, answer):
         label = row["label"]
         row.update(entities=int(entities.loc[label]), qualified=int(qualified.loc[label]))
         row.update({name: float(series.loc[label]) for name, series in summary.items()})
-    return dict(answer, used=len(frame), **result)
+    answer.setdefault("used", len(frame))
+    return dict(answer, **result)
 
 
 def calculate_business(frame, plan, total):
@@ -316,6 +347,9 @@ def calculate_business(frame, plan, total):
         answer["skipped"] = answer["matched"] - len(frame)
         if frame.empty:
             raise FilterIssue("metric_incomplete")
+    if plan.get("reduction") == "events":
+        labels = _labels(frame, plan["group"]) if plan["group"] else pd.Series("", index=frame.index)
+        return _entity_analysis(frame, plan, labels, answer)
     left = _numbers(frame, measure)
     if plan.get("event_column"):
         events = _labels(frame, plan["event_column"]).str.lower()
