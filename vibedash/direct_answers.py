@@ -1,5 +1,8 @@
 """Display a descriptive answer in either language from the same stored numbers."""
 
+from copy import deepcopy
+
+from src.calculation_verification import Disagreement, verify_calculation
 from src.core.contract import Check, Finding
 from src.answer_filters import FilterIssue
 from src.column_semantics import currency_columns
@@ -22,6 +25,21 @@ _LABELS = {
     "min": ("Minimum", "Минимум"),
     "max": ("Maximum", "Максимум"),
 }
+
+
+def verify_before_release(gate, verifier, *args):
+    """Fail closed without exposing the result, source values or internal errors."""
+    try:
+        verifier(*args)
+    except Exception as error:
+        code = "calculation_mismatch" if isinstance(error, Disagreement) else "verification_unavailable"
+        gate.pop("direct_answer", None)
+        gate.pop("calculation", None)
+        gate.pop("rechecked", None)
+        gate.update(status="stop", codes=[code], items=[dict(code=code, kind="stop", values={})])
+        return False
+    gate["rechecked"] = True
+    return True
 
 
 def add_calculation(gate, frame, profiles, domain):
@@ -54,13 +72,15 @@ def add_calculation(gate, frame, profiles, domain):
             code = "sum_rate"
         else:
             try:
-                direct = calculate(frame, plan)
+                direct = calculate(frame, deepcopy(plan))
             except FilterIssue as issue:
                 status = "ask" if issue.code == "budget_grain" else "stop"
                 gate.update(status=status, codes=[issue.code],
                             items=[dict(code=issue.code, kind=status, values=issue.values)])
                 return
             if direct:
+                if not verify_before_release(gate, verify_calculation, frame, plan, direct):
+                    return
                 gate["direct_answer"] = direct if op == "business" else dict(direct, unit="percent" if op in SHARES else unit)
                 return
     gate.update(status="stop", codes=[code], items=[{"code": code, "kind": "stop"}])

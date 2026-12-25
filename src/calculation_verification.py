@@ -1,0 +1,304 @@
+"""Reconcile a bound calculation against source rows before releasing a direct answer.
+
+Use positional records, Python collections and scalar arithmetic. Never call the
+production reducers or their row filters. No intermediate records leave this module.
+"""
+
+from collections import defaultdict
+from decimal import Decimal, localcontext
+from math import floor, fsum, isclose, isfinite, ulp
+import operator
+from statistics import median
+
+import pandas as pd
+
+from src.change_effect import as_times
+from src.question_metrics import METRICS, ROW_METRICS, SHARES
+
+
+class Disagreement(ValueError):
+    """The candidate is inconsistent with its plan or its source data."""
+
+
+def require(ok):
+    if not ok:
+        raise Disagreement()
+
+
+def compare(actual, expected):
+    """Counts, labels and keys are exact. Bound float tolerance well below a cent."""
+    if isinstance(expected, dict):
+        require(isinstance(actual, dict) and actual.keys() == expected.keys())
+        for key, value in expected.items():
+            compare(actual[key], value)
+    elif isinstance(expected, list):
+        require(isinstance(actual, list) and len(actual) == len(expected))
+        for value, reference in zip(actual, expected):
+            compare(value, reference)
+    elif isinstance(expected, (float, int)) and not isinstance(expected, bool):
+        require(type(actual) in (int, float) and isfinite(actual) and isfinite(expected))
+        if isinstance(expected, int) or expected == 0:
+            require(actual == expected)
+        else:
+            require(abs(actual - expected) <= min(1e-6, 16 * ulp(expected)))
+    else:
+        require(type(actual) is type(expected) and actual == expected)
+
+
+_COMPARE = {">": operator.gt, ">=": operator.ge, "=": operator.eq, "<": operator.lt, "<=": operator.le}
+_SIMPLE = {"sum": fsum, "mean": lambda xs: fsum(xs) / len(xs), "median": median, "max": max, "min": min}
+
+
+def _number(raw):
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if isfinite(value) else None
+
+
+def _label(raw):
+    require(not pd.isna(raw) and str(raw).strip())
+    return str(raw).strip()
+
+
+def _selection(frame, positions, conditions, *, strict=False):
+    for rule in conditions:
+        field, op = frame[rule["column"]], rule["op"]
+        if op == "dates":
+            field = as_times(field).dt.strftime("%Y-%m-%d")
+        selected = []
+        values = field.tolist()
+        for i in positions:
+            raw = values[i]
+            if pd.isna(raw) or not str(raw).strip():
+                require(not strict)
+                continue
+            if op == "dates":
+                keep = rule["start"] <= raw <= rule["end"]
+            elif op in ("in", "!="):
+                keep = (str(raw).strip() in rule["values"]) == (op == "in")
+            else:
+                value = _number(raw)
+                require(value is not None or not strict)
+                keep = value is not None and _COMPARE[op](value, rule["value"])
+            if keep:
+                selected.append(i)
+        positions = selected
+    return positions
+
+
+def _percentile(values, percentile):
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * (percentile / 100)
+    low = floor(position)
+    weight = position - low
+    if not weight:
+        return ordered[low]
+    return ordered[low] * (1 - weight) + ordered[low + 1] * weight
+
+
+def _fraction(part, base, scale=100):
+    require(base > 0 and isfinite(base))
+    return dict(value=part / base * scale, numerator=part, denominator=base)
+
+
+def _entities(plan, ids, left, right):
+    """Each ID contributes once to the final population in a segment."""
+    totals = {}
+    reduction = plan.get("reduction")
+    test = _COMPARE.get(plan.get("compare"))
+    for i, key in enumerate(ids):
+        a = Decimal(str(left[i]))
+        b = Decimal(str(right[i])) if right else Decimal(plan.get("cutoff", 0))
+        require(a.is_finite() and b.is_finite())
+        x, y = totals.get(key, (0, 0))
+        if reduction == "matches":
+            totals[key] = x + int(test(a, b)), 0
+        else:
+            if reduction == "rate":
+                require(0 <= a <= b and int(a) == a and int(b) == b)
+            totals[key] = x + a, b if plan.get("budget_basis") == "entity" else y + b
+    n = len(totals)
+    amount = sum(x for x, _ in totals.values())
+    if plan["kind"] == "entity_mean":
+        return dict(entities=n, amount=float(amount), value=float(amount / n))
+    threshold = Decimal(plan["threshold"])
+    if plan["kind"] == "entity_count":
+        return dict(entities=n, amount=float(amount), value=sum(test(x, threshold) for x, _ in totals.values()))
+    if reduction == "matches":
+        qualified = sum(x >= threshold for x, _ in totals.values())
+        evidence = dict(matching_rows=amount)
+    else:
+        evidence = dict(left_total=float(amount), right_total=float(sum(y for _, y in totals.values())))
+        if reduction == "difference":
+            gaps = [x - y for x, y in totals.values() if test(x - y, threshold)]
+            qualified = len(gaps)
+            evidence["qualified_difference"] = float(sum(gaps))
+        else:
+            require(reduction == "rate" and all(y > 0 for _, y in totals.values()))
+            qualified = sum(test(100 * x, threshold * y) for x, y in totals.values())
+    evidence.update(entities=n, qualified=qualified)
+    if plan["output"] == "share":
+        evidence.update(_fraction(qualified, n))
+    elif plan["output"] == "excess":
+        evidence["value"] = evidence["qualified_difference"]
+    else:
+        require(plan["output"] == "count")
+        evidence["value"] = qualified
+    return evidence
+
+
+def _business(plan, left, right, ids):
+    kind = plan["kind"]
+    if kind in {"entity_analysis", "entity_mean", "entity_count"}:
+        return _entities(plan, ids, left, right)
+    a, b = list(map(float, left)), list(map(float, right))
+    require(all(map(isfinite, a)) and all(map(isfinite, b)))
+    if kind in {"unit_cost", "rate"}:
+        require(all(x >= 0 and y >= 0 and (kind != "rate" or x <= y) for x, y in zip(a, b)))
+        return _fraction(fsum(a), fsum(b), 100 if kind == "rate" else 1)
+    if kind == "dedup_sum":
+        return dict(value=fsum(a))
+    if kind == "percentile":
+        return dict(value=_percentile(a, plan["percentile"]))
+    if kind in {"comparison_count", "comparison_share"}:
+        hits = sum(_COMPARE[plan["compare"]](x, y) for x, y in zip(a, b))
+        return dict(value=hits, count=hits) if kind == "comparison_count" else _fraction(hits, len(a))
+    combine = {"add": operator.add, "subtract": operator.sub}[kind]
+    amounts = [combine(Decimal(str(x)), Decimal(str(y))) for x, y in zip(left, right)]
+    aggregate = {"sum": sum, "mean": lambda xs: sum(xs) / len(xs), "median": median, "max": max, "min": min}
+    return dict(value=float(aggregate[plan["aggregate"]](amounts)))
+
+
+def _group_result(plan, left, right, ids, hits, overall):
+    op = plan["operation"]
+    if op == "business":
+        return _business(plan, left, right, ids)
+    if op == "distinct":
+        return dict(value=len(set(left)))
+    if op == "count":
+        return dict(value=sum(hits), count=sum(hits))
+    if op == "percentile":
+        return dict(value=_percentile(left, plan["percentile"]))
+    if op in _SIMPLE:
+        return dict(value=_SIMPLE[op](left))
+    if op == "row_share":
+        return _fraction(sum(hits), len(hits))
+    if op == "row_distribution":
+        return _fraction(sum(hits), overall)
+    require(all(x >= 0 for x in left))
+    if op == "group_share":
+        return _fraction(fsum(left), overall)
+    if op == "value_share":
+        return _fraction(fsum(x for x, keep in zip(left, hits) if keep), fsum(left))
+    right = list(map(float, right))
+    require(op == "ratio_of_totals" and all(x <= y for x, y in zip(left, right)))
+    return _fraction(fsum(left), fsum(right))
+
+
+def _reference(frame, plan):
+    op, group = plan["operation"], plan["group"]
+    business = op == "business"
+    positions = _selection(frame, range(len(frame)), plan.get("filters", []))
+    require(len(positions))
+    meta = dict(plan, total=len(frame), matched=len(positions))
+    selected = set(_selection(frame, positions, plan["predicate"], strict=True)) if plan.get("predicate") else None
+    labels = frame[group].tolist() if group else None
+    other = plan.get("other") or plan.get("denominator_column")
+    right = frame[other].tolist() if other else None
+    keys = frame[plan["key"]].tolist() if plan.get("key") else None
+    exams = frame[plan["exam_id"]].tolist() if plan.get("exam_id") else None
+    grain = frame[plan["grain"]].tolist() if plan.get("grain") else None
+    left = None
+    text_ids = False
+    if op not in ROW_METRICS:
+        column = frame[plan["measure"]]
+        if plan.get("calendar_days"):
+            column = as_times(column).dt.date
+        elif op == "distinct":
+            text_ids = not pd.api.types.is_numeric_dtype(column)
+        left = column.tolist()
+    if plan.get("skip_score") or plan.get("skip"):
+        meta["skipped"] = 0
+    if plan.get("kind") == "dedup_sum":
+        meta["duplicates"] = 0
+    groups = defaultdict(list)
+    seen, unique = {}, set()
+    for i in positions:
+        raw = left[i] if left is not None else None
+        label = labels[i] if group else ""
+        if grain:
+            key = _label(grain[i])
+            require(key not in unique)
+            unique.add(key)
+        if business:
+            if "skipped" in meta and (pd.isna(raw) or (plan.get("skip") and pd.isna(right[i]))):
+                meta["skipped"] += 1
+                continue
+            label = _label(label) if group else ""
+            if exams:
+                exam = (label, _label(keys[i]), _label(exams[i]))
+                require(exam not in unique)
+                unique.add(exam)
+            if "duplicates" in meta or plan.get("budget_basis") == "entity":
+                key = _label(keys[i])
+                record = (label, raw if "duplicates" in meta else right[i])
+                if key in seen:
+                    require(seen[key] == record)
+                    if "duplicates" in meta:
+                        meta["duplicates"] += 1
+                        continue
+                seen[key] = record
+            if plan["kind"] in {"add", "subtract"} and plan.get("compare"):
+                if not _COMPARE[plan["compare"]](float(raw), float(right[i])):
+                    continue
+        else:
+            if group and (pd.isna(label) or not str(label).strip()):
+                require(op in _SIMPLE)
+                continue
+            if op in METRICS:
+                groups[label]  # A group with no valid observations must not disappear.
+            if op == "distinct":
+                if pd.isna(raw) or not str(raw).strip():
+                    continue
+                left[i] = str(raw).strip() if text_ids else raw
+            elif left is not None:
+                left[i] = _number(raw)
+                if left[i] is None:
+                    require(op not in SHARES)
+                    continue
+        groups[label].append(i)
+    require(groups and all(groups.values()))
+    overall = None
+    if op == "group_share":
+        overall = fsum(left[i] for indices in groups.values() for i in indices)
+    if op == "row_distribution":
+        overall = len(positions)
+    rows = []
+    for label, indices in groups.items():
+        evidence = _group_result(
+            plan, [left[i] for i in indices] if left else [], [right[i] for i in indices] if right else [],
+            [_label(keys[i]) for i in indices] if keys else [],
+            [selected is None or i in selected for i in indices] if selected is not None or op in ROW_METRICS else [],
+            overall)
+        rows.append({"label": str(label), "count": len(indices), **evidence})
+    if group and op in _SIMPLE:
+        require(len(rows) >= 2 and max(r["count"] for r in rows) > 1)
+    # Grouped arithmetic uses lexical tie order, other reducers retain first appearance.
+    if business and not plan["kind"].startswith("entity_"):
+        rows.sort(key=lambda row: row["label"])
+    rows.sort(key=lambda row: row["value"], reverse=not plan.get("ascending"))
+    n = min(len(rows), plan.get("limit") or len(rows))
+    boundary = rows[n - 1]["value"]
+    while n < len(rows) and isclose(rows[n]["value"], boundary, rel_tol=1e-14 if op in _SIMPLE else 0):
+        n += 1
+    return dict(meta, used=sum(row["count"] for row in rows), group_count=len(rows),
+                selected_count=n, rows=rows[:min(n, 10)])
+
+
+def verify_calculation(frame, plan, candidate):
+    """Return normally only when the complete answer reconciles, including unseen group counts."""
+    with localcontext() as context:
+        context.prec = 64
+        compare(candidate, _reference(frame, plan))

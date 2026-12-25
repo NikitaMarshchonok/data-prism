@@ -1267,6 +1267,7 @@
  "Weekly SaaS review": "Еженедельный обзор SaaS",
  "Multi-step calculations": "Расчёты в несколько шагов",
  "Undo last answer": "Отменить последний ответ",
+ "Calculation checked against the source rows.": "Расчёт перепроверен по исходным строкам.",
  "Review the question and select a current option.": "Проверьте вопрос и выберите один из доступных вариантов.",
  "Use one table, question and answer.": "Используйте одну таблицу, один вопрос и один ответ.",
  "Original question — {question}": "Исходный вопрос — {question}",

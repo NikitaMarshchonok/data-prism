@@ -17,14 +17,19 @@ from src.column_semantics import conflicting_currencies, currency_columns, measu
 from src.core.domain_pack import safe_apply_domain
 from src.question_check import CONTRACT, safe_check_question
 from src.question_metrics import METRICS, ROW_METRICS
+from src.revenue_verification import verify_revenue
 
 from .data_profile import safe_profile_data
-from .direct_answers import add_calculation
+from .direct_answers import add_calculation, verify_before_release
 from .revenue_change import revenue_change, revenue_scenario
 from .task_router import safe_route_task
 from . import two_level_report_ru as _ru
 
 MESSAGES = {
+    "calculation_mismatch": ("The calculation did not match a separate check of the source rows. The result has been withheld. Review the filters, units and row meaning.",
+                             "При повторном расчёте по исходным строкам получился другой результат. Ответ скрыт. Проверьте фильтры, единицы измерения и смысл строки."),
+    "verification_unavailable": ("The calculation could not be checked against the source rows. The result has been withheld.",
+                                 "Не удалось перепроверить расчёт по исходным строкам. Ответ скрыт."),
     "budget_grain": ("Does each row have its own budget? “{budget}” repeats within “{key}”. "
                      "If the amounts add up, ask “Count {key} with total {cost} > total {budget}”. "
                      "Otherwise provide one row per project with its total cost and budget.",
@@ -223,6 +228,8 @@ def describe(check: Optional[Mapping[str, Any]], language: str = "en") -> Dict[s
              if isinstance(item, Mapping)]
     out = {"contract": check.get("contract", CONTRACT), "status": status, "codes": list(check.get("codes") or []),
            "items": items, "language": language}
+    if check.get("rechecked") and check.get("direct_answer") and status in {"answer", "limit"}:
+        out["rechecked"] = True
     if status in TITLES:
         out["title"] = TITLES[status][1 if russian else 0]
         out["headline"] = items[0]["message"] if items else out["title"]
@@ -249,12 +256,13 @@ def check_upload(frame: pd.DataFrame, question: str, *, profile: Optional[Mappin
         domain = safe_apply_domain(frame, profile, question)
     if route is None:
         route = safe_route_task(profile, question, domain=domain)
-    if route.get("revenue_scenario"):
-        return revenue_scenario(frame, question, profile, domain, profiles)
-    if route.get("task") == "change_drivers":
-        comparison = revenue_change(frame, question, profile, domain, profiles)
-        if comparison is not None:
-            return comparison
+    if route.get("revenue_scenario") or route.get("task") == "change_drivers":
+        compute = revenue_scenario if route.get("revenue_scenario") else revenue_change
+        result = compute(frame, question, profile, domain, profiles)
+        if result is not None:
+            if "direct_answer" in result:
+                verify_before_release(result, verify_revenue, frame, question, result["direct_answer"])
+            return result
     if route.get("calculation") and profiles:
         profile = dict(profile, units={str(k): v.get("unit") for k, v in profiles.items()})
     check = safe_check_question(question, frame, profile, route)
