@@ -317,6 +317,22 @@ def _entity_wording(answer, ru, key, left, right, note):
                      f" Assumed one {event} per row.")
         note += (f" Для каждого {key} подсчитаны подходящие события, включая нулевые результаты." if ru else
                  f" Counted matches for each {key} in scope, including IDs with zero matches.")
+        if metric := answer.get("event_metric"):
+            mean = metric["aggregation"] == "mean"
+            name = ("среднее" if mean else "сумма") if ru else ("average" if mean else "total")
+            unit = "$" if answer.get("usd") else ""
+            quantity = f"{name} {left} {metric['compare']} {unit}{metric['threshold']}"
+            if event == "record":
+                test = quantity
+            else:
+                test += (" и " if ru else " and ") + quantity
+            note += (f" Для каждого {key} по подходящим строкам вычисляем {name} для {left}." if ru else
+                     f" Calculated the {name} of {left} separately for each {key} using only matching rows.")
+            if event != "record":
+                note += (" Без подходящих событий объект не проходит проверку." if ru else
+                         " IDs with no matching events cannot pass the value check.")
+            if mean:
+                note += (" Среднее сравнивалось без округления." if ru else " Compared the unrounded average.")
     elif answer["reduction"] == "rate":
         test = f"Σ{left} / Σ{right} {op} {threshold}%"
         note += (f" Для каждого {key} сумма {left} разделена на сумму {right}. Порог применён к каждой доле."
@@ -349,6 +365,10 @@ def _entity_wording(answer, ru, key, left, right, note):
         if "matching_rows" in row:
             hits = int(row["matching_rows"])
             note += f" Подходящих строк — {hits}." if ru else f" {hits} rows matched."
+            if "frequency_qualified" in row and answer["event"] != "record":
+                n = int(row["frequency_qualified"])
+                note += (f" Условие по числу событий выполнили {n}." if ru else
+                         f" {n} met the frequency condition before the value check.")
         else:
             a, b = (_number(row[k], ru, answer["input_unit"]) for k in ("left_total", "right_total"))
             note += (f" Сумма {left} — {a}. Сумма {right} — {b}." if ru else
