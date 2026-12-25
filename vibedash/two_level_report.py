@@ -37,7 +37,7 @@ from src.core.domain_pack import directions as _directions
 
 from . import two_level_report_ru as _ru
 from .question_gate import describe as describe_gate
-from .direct_answers import change_table, filter_note, scenario_view, wording
+from .direct_answers import change_table, direct_finding, filter_note, scenario_view, wording
 
 REPORT_CONTRACT = "two-level-report-v1"
 LANGUAGES = ("en", "ru")
@@ -697,7 +697,7 @@ def _names(columns: Sequence[str]) -> str:
 def _scope_note(asked: Sequence[str], answer: Sequence[Finding], numeric_groups: Sequence[str],
                 named_groups: Sequence[str] = (), language: str = "en") -> str:
     """Say so when the answer leaves out a column the question names, and why when we know."""
-    if not asked or not answer:
+    if not asked:
         return ""
     missing = [column for column in asked if not any(column in finding.subject for finding in answer)]
     groups = [column for column in named_groups if column not in asked
@@ -714,7 +714,7 @@ def _scope_note(asked: Sequence[str], answer: Sequence[Finding], numeric_groups:
     one = len(missing) == 1
     if len(missing) == len(asked):
         text = (f"The question asks about {_names(missing)}, but this check has no result about "
-                f"{'it' if one else 'them'}; the answer below is about other columns.")
+                f"{'it' if one else 'them'}.")
     else:
         text = f"This check has no result about {_names(missing)}."
     numbers = [column for column in missing if column in set(numeric_groups)]
@@ -753,9 +753,10 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
 
     plain = {index: plain_view(findings[index])["headline"] for index in order}
     asked, named_groups = _question_columns(context, task)
-    candidates = [index for index in order if task and findings[index].task == task]
-    about = [index for index in candidates if set(asked) & set(findings[index].subject)]
-    if about:
+    candidates = [index for index in order if task and findings[index].task == task
+                  and findings[index].kind != "direct_answer"]
+    if asked:
+        about = [index for index in candidates if set(asked) & set(findings[index].subject)]
         # Most of what the question names first (revenue by channel before revenue alone), then the
         # order the question names it in, then the usual rank (``order`` is stable underneath).
         position = {column: rank for rank, column in enumerate(asked)}
@@ -766,11 +767,22 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
                     min(position.get(column, len(asked)) for column in subject))
 
         candidates = sorted(about, key=closeness)
-    direct = (gate or {}).get("direct_answer")
-    if direct and not held:
-        candidates = [index for index in order if findings[index].kind == "direct_answer"]
+    direct = None if held else (gate or {}).get("direct_answer")
+    plan = (gate or {}).get("calculation") or {}
+    if direct:
+        # Compare against the bound plan, whose field names and filters have
+        # already been resolved. The raw question may still contain aliases.
+        # A result for a subset must also fail when the request has no filters.
+        matches = (not (route or {}).get("calculation") or bool(plan)) and all(
+            direct.get(key) == plan.get(key) for key in (*plan, "filters", "predicate")
+        )
+        expected = direct_finding(direct) if matches else None
+        candidates = [index for index in order if findings[index] == expected]
         asked = [direct["measure"]]
         named_groups = [direct["group"]] if direct["group"] and direct["operation"] != "revenue_scenario" else []
+    elif (route or {}).get("calculation") or (route or {}).get("revenue_scenario") or plan:
+        # Even a finding on the same column cannot stand in for a missing calculation.
+        candidates = []
     answer: List[int] = []
     for index in candidates:  # the same sentence twice (a readout and its primary metric) is shown once
         if len(answer) < MAX_ANSWER and plain[index] not in {plain[i] for i in answer}:
@@ -787,6 +799,7 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     # A general test of a column the question's own design already answered would repeat it, less precisely.
     answered_columns = {column for index in answer for column in findings[index].subject}
     highlights = [i for i in order if i not in used and findings[i].status == "answered"
+                  and findings[i].kind != "direct_answer"
                   and findings[i].verdict in CLAIMS and not answered_columns & set(findings[i].subject)][:MAX_HIGHLIGHTS]
     used |= set(highlights)
     blocked = [i for i in order if i not in used and findings[i].status in {"withheld", "blocked", "error"}]
@@ -800,7 +813,7 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
     refs = {index: f"E{position + 1}" for position, index in enumerate(sequence)}
     views = {index: two_levels(findings[index], refs[index],
                                good.get(findings[index].subject[0]) if findings[index].subject else None, language,
-                               direct=direct)
+                               direct=direct if index in answer else None)
              for index in sequence}
 
     counts: Dict[str, int] = {}
@@ -842,6 +855,8 @@ def build_two_level_report(bundle: Mapping[str, Any], route: Optional[Mapping[st
         title = "Сценарий выручки" if russian else "Revenue scenario"
     shown = [views[i] for i in data_checks + answer + highlights + blocked + ([data] if data is not None else [])]
     gate_view = _gate_view(gate, language)
+    if not answer:
+        gate_view.pop("rechecked", None)
     if held:
         headline = gate_view.get("headline") or headline
     elif gate_view.get("status") == "limit":

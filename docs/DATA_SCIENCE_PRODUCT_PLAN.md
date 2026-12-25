@@ -140,10 +140,18 @@ probe. Two questions about drivers received unrelated seat statistics.
 On 15 paired tasks, explicit wording passed 14 times and natural wording
 never passed. This set now serves as a regression benchmark.
 
-Prioritize preventing unrelated answers to entity counts, then improve
-how the service identifies the requested quantity, grouping, units and
-conditions in natural questions. Use new unseen tasks for the next
-generalization claim.
+Stage 15 keeps count requests on the calculation path and checks the
+evidence selected for the answer. On the same 150 questions, both unrelated
+seat statistics became requests to clarify the driver count. The score
+stayed at 88/150. All 62 unanswered numerical requests still count as
+misses. The separately reworded driver questions returned 23 and 21.
+See [how the report selects evidence](NATURAL_BUSINESS_QUESTIONS.md#how-the-report-selects-evidence).
+
+Next, improve how the service identifies the requested quantity, grouping,
+units and conditions in natural questions. Start with the event that
+qualifies an entity and the minimum number of qualifying events per ID.
+Track first-turn answers separately from answers after clarification.
+Use unseen tasks for the next generalization claim.
 
 The intended product accepts a company's supported task and data, evaluates
 candidate methods honestly, delivers a usable result, and eventually checks

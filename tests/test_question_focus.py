@@ -55,7 +55,10 @@ class AnswerFollowsTheQuestionTest(unittest.TestCase):
     def test_a_named_column_without_a_result_is_said_plainly(self):
         bundle = _bundle(_change("ticket_price", 0.4))
         report = build_two_level_report(bundle, ROUTE, context=_context(["goals"], ["goals"], ["goals"]))
-        self.assertEqual(report["answer"][0]["expert"]["subject"], ["ticket_price"])
+        self.assertEqual(report["answer"], [])
+        self.assertNotIn("ticket_price", report["headline"])
+        self.assertEqual(report["appendix"][0]["expert"]["subject"], ["ticket_price"])
+        self.assertNotIn("answer below", report["caution"])
         self.assertIn("asks about “goals”, but this check has no result about it", report["caution"])
         self.assertIn("mark it as a measure in the data check", report["caution"])
         missing = build_two_level_report(bundle, ROUTE, context=_context(["revenue"]))

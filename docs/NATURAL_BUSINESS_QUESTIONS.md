@@ -44,6 +44,36 @@ customer” needs an explicit formula and period. Name columns directly when
 the service asks for clarification. Check what a row represents before
 interpreting a sum, especially for snapshots or repeated transactions.
 
+## How the report selects evidence
+
+The router keeps a recognized calculation together with its conditions.
+In `Total Hours where Team = Control`, the word “Control” selects rows.
+In `Count distinct technicians`, the service can use `TechnicianID` if
+the reviewed schema identifies it as the only matching key and there is
+no competing field. This rule covers simple English plurals ending in
+“s”. Use the exact column name for other forms or ambiguous keys.
+
+If the question describes an event the service cannot map to rows, it
+asks for the count criteria. Check the meaning of a row before rephrasing.
+For example, with one trip per row and delays recorded in minutes, these
+two requests count different populations.
+
+| Question | What qualifies a driver |
+|---|---|
+| Count distinct drivers where Route = Express in April 2026 | At least one Express trip in April 2026 |
+| Count DriverID with at least 2 rows where DelayMinutes > 15 | At least two trips with a delay strictly above 15 minutes |
+
+When several rows can describe one trip, the second request counts
+qualifying rows per driver. Deduplicate trips before using it as a trip
+count. These examples require the user to restate the conditions manually.
+
+The report checks direct evidence against the resolved calculation and
+its result. For other tasks, if a measure was identified, the answer must
+cover at least one requested measure. A scope note identifies missing
+measures. Other findings remain available separately under **Other
+findings and checks** and in the expert appendix. An empty answer has
+no calculation verification notice.
+
 ## Guided clarification
 
 For a single upload in **Descriptive evidence**, enter a question and

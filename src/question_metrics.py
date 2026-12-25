@@ -149,7 +149,7 @@ def parse_metric(text):
             return plan("group_share", measure, scope)
         return plan("value_share", body, invalid=True)
     # An unknown object in a count is not permission to report an association.
-    return plan("count", "rows", invalid_count=True)
+    return plan("count", "rows", invalid_count=True, object_phrase=body)
 
 
 def _key(name):
@@ -211,6 +211,24 @@ def _entity_id(entity, roles):
     return keys(_BUYERS)
 
 
+def _plural_id(noun, roles):
+    """Only infer a regular plural when a single reviewed ID has no competing field."""
+    if not re.fullmatch(r"[a-z]+s", noun, re.I) or business_columns(noun, roles):
+        return None
+    singular = noun[:-1].casefold()
+    ids = _entity_id(singular, roles)
+    if len(ids) == 1 and roles[ids[0]] == "identifier" and not business_columns(singular, roles):
+        return ids[0]
+    return None
+
+
+def _count_issue(phrase, roles, default="count_scope"):
+    # A leading entity is useful for clarification only. Never drop the rest
+    # of a predicate in order to execute an unconditional distinct count.
+    key = _plural_id(phrase.partition(" ")[0], roles)
+    return FilterIssue("count_scope", identifier=key) if key else FilterIssue(default)
+
+
 def _event_filter(event, frame, roles):
     """Bind an action only to a unique event label. Never infer purchases from positive amounts."""
     matches = []
@@ -242,7 +260,8 @@ def _check_grain(entity, frame, roles):
 def bind_metric(plan, frame, roles, units):
     op, measure = plan["operation"], plan["measure"]
     if plan.pop("invalid_count", False):
-        raise FilterIssue("count_scope")
+        phrase = plan.get("object_phrase", "")
+        raise _count_issue(phrase, roles)
     if plan.pop("invalid", False) or plan.get("percentile", 0) > 100:
         raise FilterIssue("metric_scope")
     if plan["group"]:
@@ -266,7 +285,14 @@ def bind_metric(plan, frame, roles, units):
                 raise FilterIssue("filter_date")
             plan.update(measure=dates[0], calendar_days=True)
         elif not literal and measure.casefold().endswith("s") and not named_columns(measure, roles):
-            plan["measure"] = _field(measure[:-1], roles, kind="category")
+            if key := _plural_id(measure, roles):
+                plan["measure"] = key
+            elif _entity_id(measure[:-1].casefold(), roles):
+                raise FilterIssue("metric_column")
+            else:
+                plan["measure"] = _field(measure[:-1], roles, kind="category")
+        elif not literal and " " in measure and not business_columns(measure, roles):
+            raise _count_issue(measure, roles, default="metric_column")
         else:
             plan["measure"] = _field(measure, roles)
         if plan.pop("at_location", False):
