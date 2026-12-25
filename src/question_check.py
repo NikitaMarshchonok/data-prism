@@ -435,6 +435,10 @@ def _route_items(route: Mapping[str, Any], profile: Mapping[str, Any], frame: pd
     if status == "needs_clarification":
         reasons = " ".join(str(reason) for reason in route.get("reasons") or [])
         if "several things" in reasons:
+            # Generic task templates would replace the requested calculation
+            # with an overview and could drop its filters.
+            if route.get("includes_calculation"):
+                return [_item("several_tasks", {"tasks": list(route.get("alternatives") or [])})]
             return [_item("several_tasks", {"tasks": list(route.get("alternatives") or [])},
                           [ask_for(name) for name in route.get("alternatives") or []])]
         if task == "change_effect":
@@ -589,6 +593,8 @@ def check_question(question: str, frame: pd.DataFrame, profile: Mapping[str, Any
     if not question or frame is None or frame.empty:
         return result
     roles = {str(column): str(role) for column, role in (profile.get("roles") or {}).items()}
+    if (route or {}).get("unresolved_count"):
+        return _checked(result, [_item("count_scope")])
     if (route or {}).get("calculation"):
         # A four-digit threshold is not a year. Calendar filters check the chosen date column.
         items = _resolve_calculation(question, route["calculation"], roles, frame, result, profile.get("units") or {})
@@ -623,11 +629,12 @@ def _checked(result: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, A
 
 def safe_check_question(question: str, frame: pd.DataFrame, profile: Mapping[str, Any],
                         route: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    """``check_question`` that never breaks an upload: a failure lets the question through, and says so."""
+    """Keep the upload available, but withhold an answer if the question check fails."""
     try:
         return check_question(question, frame, profile, route)
     except Exception as error:  # noqa: BLE001 - the dashboard must still render
-        if (route or {}).get("calculation"):
-            return _checked({"contract": CONTRACT, "language": language_of(question)}, [_item("calculation_scope")])
+        if question and question.strip():
+            code = "calculation_scope" if (route or {}).get("calculation") else "unclear_task"
+            return _checked({"contract": CONTRACT, "language": language_of(question)}, [_item(code)])
         return {"contract": CONTRACT, "status": "answer", "language": language_of(question), "codes": [], "items": [],
                 "error": f"{type(error).__name__}: {error}"}

@@ -73,7 +73,9 @@ CUES = {
         r"\bподня", r"\bповыс", r"\bсниз", r"\bуменьш", r"\bдал[аио]?\b",
     ),
     "drivers": _cues(
-        r"\bwhy\b", r"\bdr(?:o|i)ve", r"\bdriver", r"\bcaused?\b", r"\bexplain", r"\breason", r"\bbehind\b", r"\bresponsible\s+for", r"\baccount\s+for", r"\bcontribut",
+        r"\bwhy\b", r"\b(?:drove|drives?|driven|driving)\b", r"\bdrivers?\s+(?:of|behind)\b",
+        r"\b(?:key|main|primary|revenue|sales|cost|growth)\s+drivers?\b",
+        r"\bcaused?\b", r"\bexplain", r"\breason", r"\bbehind\b", r"\bresponsible\s+for", r"\baccount\s+for", r"\bcontribut",
         r"\bпочему", r"\bиз-за\s+чего", r"\bпричин", r"\bобъясни",
         r"\bвклад\w*\b.*\b(?:паден|снижен|изменен|рост)", r"\b(?:паден|снижен|изменен|рост)\w*\b.*\bвклад",
         r"\b(?:break\s*down|разложи|разбери)\b.*\b(?:drop|decline|fall|паден|снижен)",
@@ -141,6 +143,11 @@ _AFTER_DATE = _cues(
 )
 # Tasks that answer the main question; two of them in one question need a choice.
 HEADLINE = ("forecast", "predict", "experiment", "change_effect", "drivers")
+_SECOND_REQUEST = _cues(
+    r"\b(?:and|then|и|затем)\s+(?:also\s+)?(?:forecast|predict|explain|why|"
+    r"спрогнозируй|предскажи|объясни|почему)\b",
+)
+_COUNT_REQUEST = _cues(r"\bhow\s+many\b", r"\bсколько\b")
 SECONDARY = ("group_gaps", "anomalies", "data_readiness", "trends", "associations", "describe")
 _INTENT_TASK = {"drivers": "change_drivers"}
 TIME_TASKS = {"trends", "change_drivers", "group_gaps", "forecast_series", "forecast_panel", "change_effect"}
@@ -318,6 +325,25 @@ def route_task(profile: Mapping[str, Any], question: str = "", *, task: Optional
         intents = _intents(cue_text, profile)
         result["cues"] = intents
         headline = [name for name in HEADLINE if name in intents]
+        # A full calculation still needs its operands and filters validated. A word
+        # like "control" or "model" in that request cannot authorize a different task.
+        if headline and calculation and (calculation.get("operation") or calculation.get("limit")
+                                         or named_columns(calculation["measure"], profile.get("roles") or {})):
+            # "Team = Tomorrow" is a filter. The filter parser must resolve it in full.
+            predicate = any("=" in calculation.get(key, "") for key in ("scope", "condition"))
+            if _SECOND_REQUEST.search(cue_text):
+                headline.insert(0, "describe")
+                result["includes_calculation"] = True
+            elif predicate or not _HORIZON.search(cue_text):
+                headline = []
+        elif not calculation and (count := _COUNT_REQUEST.search(question)) and not _HORIZON.search(question):
+            # An unsupported preamble may carry important scope. Do not strip
+            # it and count everything, or let "different" request a correlation.
+            prefix = question[:count.start()]
+            if not any(CUES[name].search(prefix) for name in HEADLINE):
+                return result | {"status": "needs_clarification", "source": "question",
+                                 "unresolved_count": True, "reasons": ["The count scope is unclear."],
+                                 "questions": ["What should be counted and under which conditions?"]}
         if len(headline) > 1:
             return result | {"status": "needs_clarification", "source": "question",
                              "reasons": ["The question asks for several things: " + ", ".join(headline) + "."],

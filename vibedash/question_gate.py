@@ -195,6 +195,11 @@ def message(item: Mapping[str, Any], language: str = "en") -> str:
     code = str(item.get("code"))
     template = MESSAGES.get(code, ("Check the question.", "Проверьте вопрос."))[1 if russian else 0]
     values = dict(item.get("values") or {})
+    if code == "count_scope" and values.get("identifier"):
+        template = ("Считать уникальные значения «{identifier}»? Укажите условия отбора строк "
+                    "и сколько таких строк нужно для каждого идентификатора." if russian else
+                    "Should I count distinct “{identifier}” values? Specify which rows qualify "
+                    "and how many qualifying rows each ID needs.")
     if code == "column_role" and russian:
         values["role"] = "показатель" if values.get("role") == "measure" else "категория"
     if code in {"ambiguous_measure", "filter_ambiguous"}:

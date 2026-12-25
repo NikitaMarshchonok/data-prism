@@ -491,7 +491,7 @@ def scope_note(asked: Sequence[str], missing: Sequence[str], groups: Sequence[st
     one = len(missing) == 1
     if len(missing) == len(asked):
         text = (f"Вопрос касается {names(missing)}, но у этой проверки нет результата по "
-                f"{'этому столбцу' if one else 'этим столбцам'}; ответ ниже — про другие столбцы.")
+                f"{'этому столбцу' if one else 'этим столбцам'}.")
     else:
         text = f"У этой проверки нет результата по {names(missing)}."
     if numbers:

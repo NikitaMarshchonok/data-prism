@@ -94,9 +94,10 @@
         </article>
         {%- endmacro %}
         <section class="dashboard-section decision-section two-level-answer" aria-labelledby="answer-heading">
-            <div class="section-heading"><div><h2 id="answer-heading">{% if levels.question_task %}{{ _('Answer') }}{% else %}{{ _('What stands out') }}{% endif %}</h2></div><p>{{ _('Plain words first; open “For experts” for the numbers behind each one.') }}</p></div>
             {% set gate = levels.gate or {} %}
-            {% if gate.status in ['ask', 'stop'] %}
+            {% set held = gate.status in ['ask', 'stop'] %}
+            <div class="section-heading"><div><h2 id="answer-heading">{% if held %}{{ _('Your question') }}{% elif levels.question_task %}{{ _('Answer') }}{% else %}{{ _('What stands out') }}{% endif %}</h2></div><p>{{ _('Plain words first; open “For experts” for the numbers behind each one.') }}</p></div>
+            {% if held %}
             <div class="question-gate question-gate-{{ gate.status }}" role="alert">
                 <small>{{ gate.title }}</small>
                 {% for item in gate['items'] %}
@@ -187,9 +188,16 @@
             </div>
             {% endif %}
             <div class="decision-grid">
-                {% for item in (levels.data_checks or []) + levels.answer + levels.highlights + levels.not_checked %}{{ level_card(item) }}{% endfor %}
+                {% for item in (levels.data_checks or []) + levels.answer %}{{ level_card(item) }}{% endfor %}
                 {% if levels.data %}{{ level_card(levels.data) }}{% endif %}
             </div>
+            {% if levels.highlights or levels.not_checked %}
+            {% if held or levels.question_task %}<details class="expert-detail"><summary>{{ _('Other findings and checks') }}</summary>{% endif %}
+            <div class="decision-grid">
+                {% for item in levels.highlights + levels.not_checked %}{{ level_card(item) }}{% endfor %}
+            </div>
+            {% if held or levels.question_task %}</details>{% endif %}
+            {% endif %}
             {% if levels.also_checked.text %}<p class="guardrail">{{ levels.also_checked.text }}</p>{% endif %}
             {% if levels.domain %}
             <div class="domain-reading">
