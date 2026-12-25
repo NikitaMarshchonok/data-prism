@@ -175,11 +175,25 @@ def _group_result(plan, left, right, ids, hits, overall):
     op = plan["operation"]
     if plan.get("reduction") == "events":
         counts = dict.fromkeys(ids, 0)
-        for key, match in zip(ids, hits, strict=True):
+        metric = plan.get("event_metric")
+        sums = defaultdict(Decimal)
+        for i, (key, match) in enumerate(zip(ids, hits, strict=True)):
             counts[key] += int(match)
+            if metric and match:
+                amount = Decimal(str(left[i]).strip())
+                require(amount.is_finite())
+                sums[key] += amount
         check = _COMPARE[plan["compare"]]
-        qualified = sum(check(n, int(plan["threshold"])) for n in counts.values())
-        result = dict(entities=len(counts), qualified=qualified, matching_rows=sum(counts.values()))
+        passing = [key for key, n in counts.items() if check(n, int(plan["threshold"]))]
+        result = dict(entities=len(counts), matching_rows=sum(counts.values()))
+        if metric:
+            result.update(frequency_qualified=len(passing), matching_total=float(sum(sums.values())))
+            require(metric["aggregation"] in {"mean", "sum"})
+            threshold = Decimal(metric["threshold"])
+            test = _COMPARE[metric["compare"]]
+            passing = [key for key in passing if counts[key] and
+                       test(sums[key], threshold * (counts[key] if metric["aggregation"] == "mean" else 1))]
+        qualified = result["qualified"] = len(passing)
         if plan["output"] == "share":
             return dict(result, **_fraction(qualified, len(counts)))
         require(plan["output"] == "count")
@@ -311,7 +325,7 @@ def _reference(frame, plan):
     while n < len(rows) and isclose(rows[n]["value"], boundary, rel_tol=1e-14 if op in _SIMPLE else 0):
         n += 1
     used = sum(row["count"] for row in rows)
-    if (plan.get("reduction") == "events" and plan["output"] == "count" and not group
+    if (plan.get("reduction") == "events" and "event_metric" not in plan and plan["output"] == "count" and not group
             and plan["compare"] == ">=" and plan["threshold"] == "1" and selected is not None):
         used = len(selected)
     return dict(meta, used=used, group_count=len(rows),
