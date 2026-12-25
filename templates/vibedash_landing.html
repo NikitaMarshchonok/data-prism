@@ -262,8 +262,13 @@
                             {% endfor %}
                         </div>
                     </details>
+                    <div id="question-history" class="question-history" hidden>
+                        <p id="question-original"></p>
+                        <ol id="question-replies"></ol>
+                        <button type="button" id="question-undo">{{ _('Undo last answer') }}</button>
+                    </div>
                     <div class="question-check" id="question-check" role="status" aria-live="polite" hidden>
-                        <strong id="question-check-title"></strong>
+                        <strong id="question-check-title" tabindex="-1"></strong>
                         <ul id="question-check-items"></ul>
                         <p class="question-check-note" id="question-check-note"></p>
                     </div>
@@ -536,6 +541,10 @@
         const questionCheckItems = document.getElementById('question-check-items');
         const questionCheckNote = document.getElementById('question-check-note');
         let questionCheckRequest = null;
+        let awaitingChoice = false;
+        const replies = [];
+        const historyPanel = document.getElementById('question-history');
+        const undoReply = document.getElementById('question-undo');
         const comparisonJobsUrl = {{ url_for('vibedash.create_period_comparison_job')|tojson }};
         const comparisonReadinessUrl = {{ url_for('vibedash.comparison_readiness')|tojson }};
         const comparisonForm = document.getElementById('period-comparison-form');
@@ -679,6 +688,8 @@
         });
 
         fileInput.addEventListener('change', async (event) => {
+            if (replies.length) prompt.value = replies[0].before;
+            resetConversation();
             // A file chosen by hand has no receipt: the result must not name a database for it.
             if (!fileFromSource) sourceReceipts.replaceChildren();
             fileFromSource = false;
@@ -693,9 +704,6 @@
             grainChosen = false;
             if (readinessRequest) readinessRequest.abort();
             readinessRequest = null;
-            if (questionCheckRequest) questionCheckRequest.abort();
-            questionCheckRequest = null;
-            hideQuestionCheck();
             showTableGrain(null);
             if (selectedFiles.length > MAX_DATA_FILES) {
                 renderReadinessError(t('Upload at most {limit} related files at once.', {limit: MAX_DATA_FILES}));
@@ -774,6 +782,7 @@
 
         document.querySelectorAll('[data-prompt]').forEach((button) => {
             button.addEventListener('click', () => {
+                resetConversation();
                 prompt.value = button.dataset.prompt;
                 invalidateTaskConfirmation(true);
                 prompt.focus();
@@ -781,17 +790,84 @@
             });
         });
 
-        // Before the run: does the question fit the table?  If not, ask (with the question rewritten
-        // for each column that could be meant) or say why the data cannot answer it.
-        prompt.addEventListener('change', () => checkQuestion());
+        // Keep earlier wording in this page only. The form contains the resolved question.
+        function showReplies() {
+            historyPanel.hidden = !replies.length;
+            document.getElementById('question-original').textContent = replies.length
+                ? t('Original question — {question}', {question: replies[0].before}) : '';
+            const list = document.getElementById('question-replies');
+            list.replaceChildren();
+            replies.forEach((reply) => {
+                const step = document.createElement('li');
+                step.textContent = reply.answer;
+                step.title = reply.prompt;
+                list.append(step);
+            });
+        }
+
+        function resetConversation() {
+            if (questionCheckRequest) questionCheckRequest.abort();
+            questionCheckRequest = null;
+            questionCheckBox.removeAttribute('aria-busy');
+            replies.length = 0;
+            showReplies();
+            hideQuestionCheck();
+            updateAnalysisSubmitState();
+        }
+
+        undoReply.addEventListener('click', () => {
+            if (!replies.length || questionCheckRequest || analysisBusy) return;
+            prompt.value = replies.pop().before;
+            showReplies();
+            invalidateTaskConfirmation(true);
+            checkQuestion();
+        });
+        prompt.addEventListener('input', resetConversation);
+        // Blurring the field to click a choice can also fire change after file selection.
+        // An actual edit already cleared the old choices on input.
+        prompt.addEventListener('change', () => {
+            if (questionCheckBox.hidden && !questionCheckRequest) checkQuestion();
+        });
 
         function hideQuestionCheck() {
+            awaitingChoice = false;
             cutoff.required = false;
             questionCheckBox.hidden = true;
             questionCheckItems.replaceChildren();
         }
 
-        function renderQuestionCheck(check) {
+        function renderQuestionCheck(check, followUp, preview) {
+            awaitingChoice = Boolean(followUp);
+            if (followUp || preview) {
+                questionCheckBox.hidden = false;
+                questionCheckBox.className = preview ? 'question-check question-preview' : 'question-check';
+                questionCheckTitle.textContent = preview ? preview.headline : followUp.prompt;
+                questionCheckItems.replaceChildren();
+                const entry = document.createElement('li');
+                if (preview) {
+                    entry.textContent = preview.detail;
+                } else {
+                    entry.className = 'question-check-options';
+                    followUp.choices.forEach((choice) => {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.textContent = choice.label;
+                        button.title = choice.question;
+                        button.addEventListener('click', () => {
+                            if (!questionCheckRequest && !analysisBusy && button.isConnected) {
+                                checkQuestion({code: followUp.code, answer: choice.label});
+                            }
+                        });
+                        entry.append(button);
+                    });
+                }
+                questionCheckItems.append(entry);
+                questionCheckNote.hidden = false;
+                questionCheckNote.textContent = preview
+                    ? t('Calculation preview. Review the updated question and column meanings before creating the dashboard.')
+                    : t('Choose an answer to continue the calculation, or edit your question.');
+                return;
+            }
             if (!check || !['ask', 'stop'].includes(check.status)) {
                 hideQuestionCheck();
                 return;
@@ -814,6 +890,7 @@
                         button.textContent = option.question;
                         button.title = option.label;
                         button.addEventListener('click', () => {
+                            resetConversation();
                             prompt.value = option.question;
                             invalidateTaskConfirmation(true);
                             checkQuestion();
@@ -830,7 +907,7 @@
                 : t('Rewrite the question or upload data that covers it. If you run it as it is, you get an overview of the data, not an answer.');
         }
 
-        async function checkQuestion() {
+        async function checkQuestion(reply = null) {
             if (questionCheckRequest) questionCheckRequest.abort();
             questionCheckRequest = null;
             if (!fileInput.files.length || readinessState !== 'allowed' || !prompt.value.trim()) {
@@ -839,22 +916,49 @@
             }
             const controller = new AbortController();
             questionCheckRequest = controller;
+            const before = prompt.value;
+            const file = fileInput.files[0];
             const formData = readinessFormData();
             formData.set('prompt', prompt.value);
+            const interactive = fileInput.files.length === 1 && analysisMode.value === 'evidence';
+            if (interactive) {
+                formData.set('clarification', reply ? JSON.stringify(reply) : '');
+                if (semanticProposal) formData.set('semantic_contract', JSON.stringify({
+                    ...serializeSemanticContract(), confirmed: semanticConfirmed.checked,
+                }));
+            }
+            if (reply) questionCheckNote.textContent = t('Checking your answer…');
+            questionCheckBox.setAttribute('aria-busy', 'true');
+            updateAnalysisSubmitState();
             try {
                 const response = await fetch(questionCheckUrl, {
                     method: 'POST', body: formData, headers: {'Accept': 'application/json'},
                     credentials: 'same-origin', signal: controller.signal,
                 });
                 const payload = await readResponse(response);
-                if (questionCheckRequest !== controller) return;
-                const check = response.ok ? payload.question_check : null;
+                if (questionCheckRequest !== controller || prompt.value !== before || file !== fileInput.files[0]) return;
+                if (!response.ok || (reply && !payload.resolved_question)) throw new Error();
+                if (reply) {
+                    replies.push({before, answer: reply.answer, prompt: questionCheckTitle.textContent});
+                    prompt.value = payload.resolved_question;
+                    showReplies();
+                    invalidateTaskConfirmation(true);
+                }
+                const check = payload.question_check;
                 cutoff.required = Boolean(check?.codes?.includes('cutoff_required'));
-                renderQuestionCheck(check);
+                renderQuestionCheck(check, payload.follow_up, payload.preview);
+                if (reply && !questionCheckBox.hidden) questionCheckTitle.focus();
             } catch (error) {
-                if (error.name !== 'AbortError') hideQuestionCheck();
+                if (error.name !== 'AbortError' && questionCheckRequest === controller) {
+                    if (reply) questionCheckNote.textContent = t('Could not apply this answer. Retry or edit your question.');
+                    else hideQuestionCheck();
+                }
             } finally {
-                if (questionCheckRequest === controller) questionCheckRequest = null;
+                if (questionCheckRequest === controller) {
+                    questionCheckRequest = null;
+                    questionCheckBox.removeAttribute('aria-busy');
+                    updateAnalysisSubmitState();
+                }
             }
         }
 
@@ -891,6 +995,7 @@
         function updateAnalysisSubmitState() {
             submitButton.disabled = !(
                 !analysisBusy
+                && !questionCheckRequest
                 &&
                 readinessState === 'allowed'
                 && semanticProposal
@@ -1157,6 +1262,12 @@
             }
             if (event.target !== semanticConfirmed) {
                 syncSemanticDependencies();
+                if (event.target === analysisMode || semanticColumns.contains(event.target)
+                    || event.target === semanticTarget || event.target === semanticTime) {
+                    if (replies.length) prompt.value = replies[0].before;
+                    resetConversation();
+                    checkQuestion();
+                }
                 semanticConfirmed.checked = false;
                 semanticContractValue.value = '';
                 semanticStatus.textContent = t('Review changed');
@@ -1235,14 +1346,13 @@
         }
 
         async function checkDatasetReadiness(file) {
+            if (replies.length) prompt.value = replies[0].before;
+            resetConversation();
             if (readinessRequest) readinessRequest.abort();
-            if (questionCheckRequest) questionCheckRequest.abort();
-            questionCheckRequest = null;
             snapshotConfirmed.checked = false;
             snapshotConfirmed.disabled = true;
             snapshotConfirmation.hidden = true;
             tableReview.value = '';
-            hideQuestionCheck();
             const controller = new AbortController();
             readinessRequest = controller;
             readinessState = 'checking';
@@ -1329,7 +1439,11 @@
 
         analysisForm.addEventListener('submit', async (event) => {
             event.preventDefault();
-            if (analysisBusy) return;
+            if (analysisBusy || questionCheckRequest) return;
+            if (awaitingChoice) {
+                questionCheckTitle.focus();
+                return;
+            }
             const selectedFile = fileInput.files[0];
             if (!selectedFile) return;
             if (readinessState !== 'allowed') {

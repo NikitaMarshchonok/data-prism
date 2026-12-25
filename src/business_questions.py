@@ -205,6 +205,14 @@ def parse_business(text, columns):
     """Consume all conditions. Never execute a prefix of an unsupported formula."""
     if len(text) > 700:
         return None
+    policy = re.search(r" (using one budget per ID|using a budget per row|бюджет один на ID|бюджет на каждую строку)$",
+                       text, re.I)
+    if policy:
+        plan = _entity_analysis(text[:policy.start()])
+        if not plan or not plan.get("implied_budget"):
+            return _invalid()
+        plan["budget_basis"] = "entity" if policy[1].lower().endswith("id") else "row"
+        return plan
     if plan := _entity_analysis(text):
         return plan
     if re.match(r"(?:how many|count|сколько) ", text, re.I):

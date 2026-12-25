@@ -41,6 +41,8 @@ def _filters(plan, frame, roles, units):
         dates = [c for c in roles if roles[c] == "temporal"]
         if date:
             dates = [_field(date, roles, "temporal")]
+        if len(dates) > 1 and period[2]:
+            raise FilterIssue("filter_date", columns=dates[:6], clause=scope[period.start(1):])
         if len(dates) != 1:
             raise FilterIssue("filter_date")
         year = period[2]
@@ -234,10 +236,18 @@ def _entity_analysis(frame, plan, labels, answer):
         qualifies = hits >= int(plan["threshold"])
         evidence = {"matching_rows": hits}
     else:
-        if plan.get("implied_budget") and keys.duplicated().any() and b.groupby(keys).nunique().max() == 1:
-            # A single project budget repeated on every line is not necessarily additive.
-            raise FilterIssue("budget_grain", key=plan["key"], budget=right, cost=left)
-        amounts, bases = (values.groupby(index, sort=False, observed=True).sum() for values in (a, b))
+        amounts = a.groupby(index, sort=False, observed=True).sum()
+        basis = plan.get("budget_basis")
+        if basis == "entity":
+            # Never allocate a single budget across segments or select an arbitrary revision.
+            if b.groupby(keys).nunique().max() > 1 or labels.groupby(keys).nunique().max() > 1:
+                raise FilterIssue("duplicate_conflict", column=plan["key"])
+            bases = b.groupby(index, sort=False, observed=True).first()
+        else:
+            if (plan.get("implied_budget") and not basis and keys.duplicated().any()
+                    and b.groupby(keys).nunique().max() == 1):
+                raise FilterIssue("budget_grain", key=plan["key"], budget=right, cost=left)
+            bases = b.groupby(index, sort=False, observed=True).sum()
         threshold = Decimal(plan["threshold"])
         evidence = {"left_total": amounts, "right_total": bases}
         if plan["reduction"] == "difference":

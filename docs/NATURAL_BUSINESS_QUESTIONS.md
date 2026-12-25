@@ -44,6 +44,52 @@ customer” needs an explicit formula and period. Name columns directly when
 the service asks for clarification. Check what a row represents before
 interpreting a sum, especially for snapshots or repeated transactions.
 
+## Guided clarification
+
+For a single upload in **Descriptive evidence**, enter a question and
+leave the question field. If several interpretations fit a supported
+calculation, choose one of the answers below the question. Each choice
+updates the request and runs the checks again. The last choice produces
+a calculation preview as soon as the inputs support an answer.
+
+For example, suppose `Pro` occurs in both Plan and Channel, and both
+NetMetric and GrossMetric are available. Ask `Metric by Region for Pro`.
+
+| What needs clarification | Your choice | Updated question |
+|---|---|---|
+| Which field contains Pro? | Plan | Metric by Region for Plan = Pro |
+| Which measure? | NetMetric | NetMetric by Region for Plan = Pro |
+| How should the groups be compared? | average | average NetMetric by Region for Plan = Pro |
+
+The original question and answers remain visible in the page. Use **Undo
+last answer** to try another interpretation. Editing the question starts
+a new chain. A new file or a change to the column roles or units clears
+the choices and rechecks the original wording. The preview uses the current
+column selections. Review and confirm the final question, row meaning and
+column meanings to create the full dashboard.
+
+Choices cover measures, grouping fields, aggregations, exact category
+labels found in multiple columns, individual periods with several date
+axes, and repeated budgets. For a repeated budget, the service can charge
+the amount once per ID or once per row. A single budget per ID requires
+one consistent amount and one segment per ID in scope. A project split
+across regions needs an allocation rule before it can use a single budget.
+
+The page sends the file and current question to `POST /vibedash/question-check`
+on each turn. An empty `clarification` field requests options. A reply is
+a JSON object such as `{"code":"filter_ambiguous","answer":"Plan"}`. The
+server rebuilds choices from the current upload, checks that only the
+requested part of the calculation changed, and returns the revised wording
+and the next question or a preview. A reply outside the current choices
+returns HTTP 422. This flow starts no job and stores no conversation on
+the server. The normal analysis and retention rules apply when the user
+submits the resolved question for a dashboard.
+
+Unsupported wording, missing data, unsafe operations and conflicting
+units can still require manual changes. Questions involving several files
+and forecast reviews retain their existing workflows. Run the dialogue
+tests with `python -m unittest discover -s tests -p 'test_clarification.py' -v`.
+
 ## Regression evidence
 
 Each of 12 direct questions has two alternative wordings on synthetic
