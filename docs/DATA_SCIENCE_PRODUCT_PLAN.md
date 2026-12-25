@@ -147,9 +147,16 @@ stayed at 88/150. All 62 unanswered numerical requests still count as
 misses. The separately reworded driver questions returned 23 and 21.
 See [how the report selects evidence](NATURAL_BUSINESS_QUESTIONS.md#how-the-report-selects-evidence).
 
-Next, improve how the service identifies the requested quantity, grouping,
-units and conditions in natural questions. Start with the event that
-qualifies an entity and the minimum number of qualifying events per ID.
+Stage 16 separates the period and eligible population from the condition
+on each event and the required event count per ID. The same 150 questions
+now yield 94 correct first answers and 56 misses. All 88 previously correct
+answers remain correct. Six of 60 natural questions pass, including both
+original driver questions. Direct questions score 58/60 and controls 30/30.
+The six gains cover coworking, recycling, transit, water and fundraising.
+This replay measures progress on known questions.
+
+Next, distinguish thresholds on individual events from thresholds on
+totals across events, especially when the same column supports both.
 Track first-turn answers separately from answers after clarification.
 Use unseen tasks for the next generalization claim.
 

@@ -302,7 +302,22 @@ def _entity_wording(answer, ru, key, left, right, note):
     if answer["group"]:
         note += " Расчёт выполнен отдельно для каждой группы." if ru else " Evaluated each group separately."
     note += "\n"
-    if answer["reduction"] == "rate":
+    if answer["reduction"] == "events":
+        event = answer["event"]
+        comparison = {">=": "at least", "<=": "at most", "=": "exactly", ">": "more than", "<": "fewer than"}
+        plural = "deliveries" if event == "delivery" else event + "s"
+        test = (f"число событий {op} {threshold}" if ru else
+                f"{comparison[op]} {threshold} {event if threshold == '1' else plural}")
+        if answer.get("event_id"):
+            field = answer["event_id"]
+            note += (f" Для каждого {key} проверена уникальность «{field}»." if ru else
+                     f" Checked that “{field}” is unique within each {key}.")
+        else:
+            note += (" Каждая строка считается одним событием." if ru else
+                     f" Assumed one {event} per row.")
+        note += (f" Для каждого {key} подсчитаны подходящие события, включая нулевые результаты." if ru else
+                 f" Counted matches for each {key} in scope, including IDs with zero matches.")
+    elif answer["reduction"] == "rate":
         test = f"Σ{left} / Σ{right} {op} {threshold}%"
         note += (f" Для каждого {key} сумма {left} разделена на сумму {right}. Порог применён к каждой доле."
                  if ru else f" Divided total {left} by total {right} for each {key}, then tested each rate.")
@@ -355,6 +370,8 @@ def _entity_wording(answer, ru, key, left, right, note):
         label = "Доля" if ru else "Share of"
     else:
         label = "Количество" if ru else "Count of"
+    if answer["reduction"] == "events" and not ru:
+        return label, f"{key} with {test}", note
     return label, f"{key} ({test})", note
 
 

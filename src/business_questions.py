@@ -4,6 +4,7 @@ import re
 
 from src.answer_filters import split_scope
 from src.column_semantics import business_columns, named_columns
+from src.event_questions import parse_event
 
 
 _FIELD = r"[\w-]+"
@@ -215,6 +216,8 @@ def parse_business(text, columns):
         return plan
     if plan := _entity_analysis(text):
         return plan
+    if event := parse_event(text):
+        return _plan("entity_analysis", "", **event)
     if re.match(r"(?:how many|count|сколько) ", text, re.I):
         base, group = _group(text)
         if match := _COUNT.fullmatch(base):

@@ -122,11 +122,15 @@ class AnswerAlignmentTests(unittest.TestCase):
         ):
             question = QUESTIONS["transit"][index][1]
             with self.subTest(question=question):
-                held = observe(raw, question)
-                self.assertEqual((held["preflight"], held["status"]), ("ask", "ask"))
-                self.assertIn("DriverID", held["headline"])
-                self.assertNotIn("Seats", held["headline"])
-                self.assertFalse(held["answered"] or held["direct"] or held["rechecked"] or held["notice"])
-                answer = observe(raw, explicit)
-                self.assertTrue(answer["answered"] and answer["rechecked"] and answer["notice"])
-                self.assertEqual(answer["direct"]["rows"][0]["value"], expected)
+                for wording in (question, explicit):
+                    answer = observe(raw, wording)
+                    self.assertEqual((answer["preflight"], answer["status"]), ("answer", "answer"))
+                    self.assertIn("DriverID", answer["headline"])
+                    self.assertNotIn("Seats", answer["headline"])
+                    self.assertTrue(answer["answered"] and answer["rechecked"] and answer["notice"])
+                    self.assertEqual(answer["direct"]["rows"][0]["value"], expected)
+        held = observe(raw, "How many different drivers had an unusually bad shift?")
+        self.assertEqual((held["preflight"], held["status"]), ("ask", "ask"))
+        self.assertIn("DriverID", held["headline"])
+        self.assertNotIn("Seats", held["headline"])
+        self.assertFalse(held["answered"] or held["direct"] or held["rechecked"] or held["notice"])
