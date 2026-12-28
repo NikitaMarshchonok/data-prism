@@ -1,0 +1,1189 @@
+{
+  "lock": "2a916fd35ce2c79d2d0b833ce94767203e3b5da0c145efbbcfe5e54c2687343c",
+  "same_sources": true,
+  "results": [
+    {
+      "name": "mining_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Total “Revenue” — 4,955.",
+        "direct": {
+          "measure": "Revenue",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Mine",
+              "op": "in",
+              "values": [
+                "Slate"
+              ]
+            },
+            {
+              "column": "Ore",
+              "op": "in",
+              "values": [
+                "Zinc"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 4955.0,
+              "count": 15
+            }
+          ],
+          "used": 15,
+          "total": 140,
+          "matched": 15,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "PitID": "identifier",
+          "Mine": "category",
+          "Ore": "category",
+          "BlastDate": "temporal",
+          "MillDate": "temporal",
+          "Tonnes": "measure",
+          "Revenue": "measure",
+          "Cost": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "Сколько выручки принесла цинковая руда (Zinc) с рудника Slate?",
+      "explicit": "Сумма Revenue для Mine = Slate и Ore = Zinc",
+      "original": "miss"
+    },
+    {
+      "name": "forestry_01",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Total “Logs” by “Forest”, highest first — “Moss” (4,188), “Vale” (3,873), “Birch” (2,933).",
+        "direct": {
+          "measure": "Logs",
+          "group": "Forest",
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Moss",
+              "value": 4188.0,
+              "count": 51
+            },
+            {
+              "label": "Vale",
+              "value": 3873.0,
+              "count": 50
+            },
+            {
+              "label": "Birch",
+              "value": 2933.0,
+              "count": 39
+            }
+          ],
+          "used": 140,
+          "total": 140,
+          "matched": 140,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "number"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "PlotID": "identifier",
+          "Forest": "category",
+          "Species": "category",
+          "CutDate": "temporal",
+          "ShipDate": "temporal",
+          "Logs": "measure",
+          "Revenue": "measure",
+          "Cost": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How many logs came out of each forest in all?",
+      "explicit": "Total Logs by Forest",
+      "original": "miss"
+    },
+    {
+      "name": "brewing_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Total “Revenue” — 6,539.",
+        "direct": {
+          "measure": "Revenue",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Brewery",
+              "op": "in",
+              "values": [
+                "Frost"
+              ]
+            },
+            {
+              "column": "Style",
+              "op": "in",
+              "values": [
+                "Stout"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 6539.0,
+              "count": 17
+            }
+          ],
+          "used": 17,
+          "total": 140,
+          "matched": 17,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "VatID": "identifier",
+          "Brewery": "category",
+          "Style": "category",
+          "BrewDate": "temporal",
+          "PackDate": "temporal",
+          "Liters": "measure",
+          "Revenue": "measure",
+          "Cost": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "What did Frost earn in stout revenue?",
+      "explicit": "Total Revenue for Brewery = Frost and Style = Stout",
+      "original": "miss"
+    },
+    {
+      "name": "printing_01",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Total “Sheets” by “Plant”, highest first — “Crest” (3,873), “Gate” (3,746), “Dock” (3,690).",
+        "direct": {
+          "measure": "Sheets",
+          "group": "Plant",
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Crest",
+              "value": 3873.0,
+              "count": 52
+            },
+            {
+              "label": "Gate",
+              "value": 3746.0,
+              "count": 45
+            },
+            {
+              "label": "Dock",
+              "value": 3690.0,
+              "count": 43
+            }
+          ],
+          "used": 140,
+          "total": 140,
+          "matched": 140,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "number"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "PressID": "identifier",
+          "Plant": "category",
+          "Format": "category",
+          "OrderDate": "temporal",
+          "PrintDate": "temporal",
+          "Sheets": "measure",
+          "Revenue": "measure",
+          "Cost": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "Give me the number of sheets printed at each plant, summed over orders.",
+      "explicit": "Sum Sheets by Plant",
+      "original": "miss"
+    },
+    {
+      "name": "aquaculture_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Total “Revenue” — 5,138.",
+        "direct": {
+          "measure": "Revenue",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Hatchery",
+              "op": "in",
+              "values": [
+                "Fen"
+              ]
+            },
+            {
+              "column": "Fish",
+              "op": "in",
+              "values": [
+                "Trout"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 5138.0,
+              "count": 16
+            }
+          ],
+          "used": 16,
+          "total": 140,
+          "matched": 16,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "PondID": "identifier",
+          "Hatchery": "category",
+          "Fish": "category",
+          "CatchDate": "temporal",
+          "SaleDate": "temporal",
+          "CatchKg": "measure",
+          "Revenue": "measure",
+          "Cost": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How much revenue did Fen earn from trout?",
+      "explicit": "Total Revenue for Hatchery = Fen and Fish = Trout",
+      "original": "miss"
+    },
+    {
+      "name": "theatre_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Total “SeatRevenue” — 12,278.",
+        "direct": {
+          "measure": "SeatRevenue",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Stage",
+              "op": "in",
+              "values": [
+                "Rose"
+              ]
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2026-08-01",
+              "end": "2026-08-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 12278.0,
+              "count": 22
+            }
+          ],
+          "used": 22,
+          "total": 140,
+          "matched": 22,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShowID": "identifier",
+          "Stage": "category",
+          "SeatRevenue": "measure",
+          "BarRevenue": "measure",
+          "SoldSeats": "measure",
+          "Seats": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How much did seat sales at Rose bring in during August 2026?",
+      "explicit": "Total SeatRevenue for Stage = Rose in August 2026",
+      "original": "miss"
+    },
+    {
+      "name": "cruises_01",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Average “TourRevenue” by “Port”, highest first — “Oslo” (134.43), “Riga” (131.80), “Cork” (112.22).",
+        "direct": {
+          "measure": "TourRevenue",
+          "group": "Port",
+          "operation": "mean",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Oslo",
+              "value": 134.4255319148936,
+              "count": 47
+            },
+            {
+              "label": "Riga",
+              "value": 131.79545454545453,
+              "count": 44
+            },
+            {
+              "label": "Cork",
+              "value": 112.22448979591837,
+              "count": 49
+            }
+          ],
+          "used": 140,
+          "total": 140,
+          "matched": 140,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "ShipID": "identifier",
+          "Port": "category",
+          "CabinRevenue": "measure",
+          "TourRevenue": "measure",
+          "BookedCabins": "measure",
+          "Cabins": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How much tour revenue did the average sailing generate at each port?",
+      "explicit": "Average TourRevenue by Port",
+      "original": "miss"
+    },
+    {
+      "name": "childcare_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Total “CareRevenue” — 14,015.",
+        "direct": {
+          "measure": "CareRevenue",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Center",
+              "op": "in",
+              "values": [
+                "Acorn"
+              ]
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2026-08-01",
+              "end": "2026-08-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 14015.0,
+              "count": 21
+            }
+          ],
+          "used": 21,
+          "total": 140,
+          "matched": 21,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "ClassID": "identifier",
+          "Center": "category",
+          "CareRevenue": "measure",
+          "MealRevenue": "measure",
+          "Attendance": "measure",
+          "Places": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "What was Acorn's total childcare revenue excluding meals during August 2026?",
+      "explicit": "Total CareRevenue for Center = Acorn in August 2026",
+      "original": "miss"
+    },
+    {
+      "name": "gaming_01",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Average “ItemRevenue” by “Platform”, highest first — “Mobile” (142.05), “Console” (126.87), “Desktop” (124.92).",
+        "direct": {
+          "measure": "ItemRevenue",
+          "group": "Platform",
+          "operation": "mean",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Mobile",
+              "value": 142.05,
+              "count": 40
+            },
+            {
+              "label": "Console",
+              "value": 126.86538461538461,
+              "count": 52
+            },
+            {
+              "label": "Desktop",
+              "value": 124.91666666666667,
+              "count": 48
+            }
+          ],
+          "used": 140,
+          "total": 140,
+          "matched": 140,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "GameID": "identifier",
+          "Platform": "category",
+          "PassRevenue": "measure",
+          "ItemRevenue": "measure",
+          "Wins": "measure",
+          "Matches": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How much did in-game items earn on average per record on each platform?",
+      "explicit": "Average ItemRevenue by Platform",
+      "original": "miss"
+    },
+    {
+      "name": "self_storage_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Total “RentRevenue” — 10,929.",
+        "direct": {
+          "measure": "RentRevenue",
+          "group": null,
+          "operation": "sum",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Zone",
+              "op": "in",
+              "values": [
+                "Outer"
+              ]
+            },
+            {
+              "column": "Date",
+              "op": "dates",
+              "start": "2026-08-01",
+              "end": "2026-08-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 10929.0,
+              "count": 17
+            }
+          ],
+          "used": 17,
+          "total": 140,
+          "matched": 17,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "FacilityID": "identifier",
+          "Zone": "category",
+          "RentRevenue": "measure",
+          "LockRevenue": "measure",
+          "LeasedUnits": "measure",
+          "Units": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "Сколько за аренду в сумме получили во внешней зоне Outer в августе 2026 года?",
+      "explicit": "Сумма RentRevenue для Zone = Outer в августе 2026",
+      "original": "miss"
+    },
+    {
+      "name": "security_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Median “Cost” — 115.",
+        "direct": {
+          "measure": "Cost",
+          "group": null,
+          "operation": "median",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Patrol",
+              "op": "in",
+              "values": [
+                "Mall"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 115.0,
+              "count": 49
+            }
+          ],
+          "used": 49,
+          "total": 140,
+          "matched": 49,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "GuardID": "identifier",
+          "District": "category",
+          "Patrol": "category",
+          "PatrolMinutes": "measure",
+          "Amount": "measure",
+          "Cost": "measure",
+          "TaxRate": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "What was the median cost of patrolling the mall?",
+      "explicit": "Median Cost for Patrol = Mall",
+      "original": "miss"
+    },
+    {
+      "name": "translation_01",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Maximum “Words” by “Team”, highest first — “Lima” (255), “Red” (248), “Blue” (246).",
+        "direct": {
+          "measure": "Words",
+          "group": "Team",
+          "operation": "max",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Lima",
+              "value": 255.0,
+              "count": 52
+            },
+            {
+              "label": "Red",
+              "value": 248.0,
+              "count": 47
+            },
+            {
+              "label": "Blue",
+              "value": 246.0,
+              "count": 41
+            }
+          ],
+          "used": 140,
+          "total": 140,
+          "matched": 140,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "number"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "TranslatorID": "identifier",
+          "Office": "category",
+          "Team": "category",
+          "Words": "measure",
+          "Amount": "measure",
+          "Cost": "measure",
+          "TaxRate": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How many words were in the largest assignment for each team?",
+      "explicit": "Maximum Words by Team",
+      "original": "miss"
+    },
+    {
+      "name": "catering_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Median “Cost” — 150.",
+        "direct": {
+          "measure": "Cost",
+          "group": null,
+          "operation": "median",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Menu",
+              "op": "in",
+              "values": [
+                "Banquet"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 150.0,
+              "count": 46
+            }
+          ],
+          "used": 46,
+          "total": 140,
+          "matched": 46,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "VenueID": "identifier",
+          "Kitchen": "category",
+          "Menu": "category",
+          "Guests": "measure",
+          "Amount": "measure",
+          "Cost": "measure",
+          "TaxRate": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "Какова медианная себестоимость банкета (Banquet)?",
+      "explicit": "Медиана Cost для Menu = Banquet",
+      "original": "miss"
+    },
+    {
+      "name": "towing_01",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Maximum “DistanceKm” by “Route”, highest first — “Rural” (252), “River” (252), “City” (248).",
+        "direct": {
+          "measure": "DistanceKm",
+          "group": "Route",
+          "operation": "max",
+          "ascending": false,
+          "limit": null,
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "Rural",
+              "value": 252.0,
+              "count": 45
+            },
+            {
+              "label": "River",
+              "value": 252.0,
+              "count": 51
+            },
+            {
+              "label": "City",
+              "value": 248.0,
+              "count": 44
+            }
+          ],
+          "used": 140,
+          "total": 140,
+          "matched": 140,
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "number"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "TruckID": "identifier",
+          "Depot": "category",
+          "Route": "category",
+          "DistanceKm": "measure",
+          "Amount": "measure",
+          "Cost": "measure",
+          "TaxRate": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "What was the longest tow in kilometers on each route?",
+      "explicit": "Max DistanceKm by Route",
+      "original": "miss"
+    },
+    {
+      "name": "photography_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Median “Cost” — 125.",
+        "direct": {
+          "measure": "Cost",
+          "group": null,
+          "operation": "median",
+          "ascending": false,
+          "limit": null,
+          "filters": [
+            {
+              "column": "Package",
+              "op": "in",
+              "values": [
+                "Wedding"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "rows": [
+            {
+              "label": "",
+              "value": 125.0,
+              "count": 39
+            }
+          ],
+          "used": 39,
+          "total": 140,
+          "matched": 39,
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "currency"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "Date": "temporal",
+          "StudioID": "identifier",
+          "Branch": "category",
+          "Package": "category",
+          "Images": "measure",
+          "Amount": "measure",
+          "Cost": "measure",
+          "TaxRate": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How much did a wedding shoot cost us at the median?",
+      "explicit": "Median Cost where Package = Wedding",
+      "original": "miss"
+    },
+    {
+      "name": "music_streaming_02",
+      "observed": {
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "answered": false,
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "direct": null,
+        "rechecked": false,
+        "notice": false,
+        "proposed_roles": {
+          "EventID": "identifier",
+          "ListenerID": "identifier",
+          "EventType": "category",
+          "EventDate": "temporal",
+          "Device": "category",
+          "Source": "category",
+          "ProductID": "identifier",
+          "Amount": "measure",
+          "FeeRate": "measure"
+        }
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld",
+      "prompt": "Сколько разных слушателей оформили подписку (Subscribe) в августе 2026 года?",
+      "explicit": "Число уникальных ListenerID для EventType = Subscribe в августе 2026",
+      "original": "miss"
+    },
+    {
+      "name": "real_estate_01",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Matching rows (EventType = “Viewing”) by “Agency”, highest first — “Reef” (25), “Rock” (15), “Fern” (14).",
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": "Agency",
+          "limit": null,
+          "ascending": false,
+          "entity": "rows",
+          "predicate": [
+            {
+              "column": "EventType",
+              "op": "in",
+              "values": [
+                "Viewing"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 196,
+          "matched": 196,
+          "used": 54,
+          "rows": [
+            {
+              "label": "Reef",
+              "count": 25,
+              "value": 25.0
+            },
+            {
+              "label": "Rock",
+              "count": 15,
+              "value": 15.0
+            },
+            {
+              "label": "Fern",
+              "count": 14,
+              "value": 14.0
+            }
+          ],
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "count"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "EventID": "identifier",
+          "LeadID": "identifier",
+          "EventType": "category",
+          "EventDate": "temporal",
+          "Agency": "category",
+          "Source": "category",
+          "ProductID": "identifier",
+          "Amount": "measure",
+          "FeeRate": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How many viewings did each agency handle?",
+      "explicit": "Count rows where EventType = Viewing by Agency",
+      "original": "miss"
+    },
+    {
+      "name": "clinical_research_02",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Distinct values of “SubjectID” — 37.",
+        "direct": {
+          "operation": "distinct",
+          "measure": "SubjectID",
+          "group": null,
+          "limit": null,
+          "ascending": false,
+          "filters": [
+            {
+              "column": "EventType",
+              "op": "in",
+              "values": [
+                "Enrollment"
+              ]
+            },
+            {
+              "column": "EventDate",
+              "op": "dates",
+              "start": "2026-08-01",
+              "end": "2026-08-31"
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 168,
+          "matched": 73,
+          "used": 73,
+          "rows": [
+            {
+              "label": "",
+              "count": 73,
+              "value": 37.0
+            }
+          ],
+          "group_count": 1,
+          "selected_count": 1,
+          "unit": "count"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "EventID": "identifier",
+          "SubjectID": "identifier",
+          "EventType": "category",
+          "EventDate": "temporal",
+          "Site": "category",
+          "Source": "category",
+          "ProductID": "identifier",
+          "Amount": "measure",
+          "FeeRate": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How many different subjects enrolled in August 2026?",
+      "explicit": "Count distinct SubjectID for EventType = Enrollment in August 2026",
+      "original": "miss"
+    },
+    {
+      "name": "floristry_02",
+      "observed": {
+        "preflight": "ask",
+        "preflight_codes": [
+          "unclear_task"
+        ],
+        "status": "ask",
+        "codes": [
+          "unclear_task"
+        ],
+        "answered": false,
+        "headline": "It is not clear what result you need. Pick one, or rewrite the question.",
+        "direct": null,
+        "rechecked": false,
+        "notice": false,
+        "proposed_roles": {
+          "EventID": "identifier",
+          "CustomerID": "identifier",
+          "EventType": "category",
+          "EventDate": "temporal",
+          "Region": "category",
+          "Source": "category",
+          "ProductID": "identifier",
+          "Amount": "measure",
+          "FeeRate": "measure"
+        }
+      },
+      "outcome": "miss",
+      "note": "requested calculation withheld",
+      "prompt": "Сколько разных клиентов покупали цветы в августе 2026 года?",
+      "explicit": "Число уникальных CustomerID для EventType = Purchase в августе 2026",
+      "original": "miss"
+    },
+    {
+      "name": "sportswear_01",
+      "observed": {
+        "preflight": "answer",
+        "preflight_codes": [],
+        "status": "answer",
+        "codes": [],
+        "answered": true,
+        "headline": "Matching rows (EventType = “Signup”) by “Channel”, highest first — “App” (19), “Web” (18), “Store” (17).",
+        "direct": {
+          "operation": "count",
+          "measure": "rows",
+          "group": "Channel",
+          "limit": null,
+          "ascending": false,
+          "entity": "rows",
+          "predicate": [
+            {
+              "column": "EventType",
+              "op": "in",
+              "values": [
+                "Signup"
+              ]
+            }
+          ],
+          "operation_source": "explicit",
+          "total": 207,
+          "matched": 207,
+          "used": 54,
+          "rows": [
+            {
+              "label": "App",
+              "count": 19,
+              "value": 19.0
+            },
+            {
+              "label": "Web",
+              "count": 18,
+              "value": 18.0
+            },
+            {
+              "label": "Store",
+              "count": 17,
+              "value": 17.0
+            }
+          ],
+          "group_count": 3,
+          "selected_count": 3,
+          "unit": "count"
+        },
+        "rechecked": true,
+        "notice": true,
+        "proposed_roles": {
+          "EventID": "identifier",
+          "CustomerID": "identifier",
+          "EventType": "category",
+          "EventDate": "temporal",
+          "Channel": "category",
+          "Source": "category",
+          "ProductID": "identifier",
+          "Amount": "measure",
+          "FeeRate": "measure"
+        }
+      },
+      "outcome": "correct",
+      "note": "",
+      "prompt": "How many people signed up through each channel?",
+      "explicit": "Count rows where EventType = Signup by Channel",
+      "original": "miss"
+    }
+  ]
+}
