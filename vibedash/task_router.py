@@ -325,6 +325,13 @@ def route_task(profile: Mapping[str, Any], question: str = "", *, task: Optional
         intents = _intents(cue_text, profile)
         result["cues"] = intents
         headline = [name for name in HEADLINE if name in intents]
+        if headline and not calculation and (second := _SECOND_REQUEST.search(question)):
+            # A complete first request can be hidden by a trailing forecast or explanation.
+            # Inspect the prefix only to request clarification. Never execute it alone.
+            first = parse_calculation(question[:second.start()].rstrip(" ,"), columns=profile.get("roles") or {})
+            if first and (first.get("operation") or first.get("limit")):
+                headline.insert(0, "describe")
+                result["includes_calculation"] = True
         # A full calculation still needs its operands and filters validated. A word
         # like "control" or "model" in that request cannot authorize a different task.
         if headline and calculation and (calculation.get("operation") or calculation.get("limit")
