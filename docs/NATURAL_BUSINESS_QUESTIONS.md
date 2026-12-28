@@ -37,6 +37,31 @@ changes which branch wins. In the call table, 50 dropped calls out of 400
 give 12.5%. The six records carry different call volumes, so averaging the
 individual rates would give a different answer.
 
+## Who belongs in the denominator?
+
+The [example event log](../tests/test_audience_questions.py) contains
+six customers. Four made a purchase and two purchased at least twice.
+The first two questions below count the same two people.
+
+| Question | Result |
+|---|---|
+| What percentage of all customers made a repeat purchase? | 2 of 6 (33.33%) |
+| What share of buyers made a repeat purchase? | 2 of 4 (50%) |
+| What percentage of customers who registered in January 2026 made a purchase in February 2026? | 2 of 4 (50%) |
+| What percentage of active buyers spent over $1,000 in the last three months? | 2 of 3 (66.67%) |
+| How many customers purchased and then made a return? | 2 |
+| How many customers bought a product and then returned it? | 1 |
+
+For other kinds of events, use the actual labels from your table.
+For example, “Among users with a Trial event in January 2026, what
+percentage had an Upgrade event in February 2026?” uses every January
+trial user, including those absent from February. Add `by Region` to
+group by the region in the trial records.
+
+These questions require an event log. People missing from the whole file
+cannot enter the denominator. See [audience rules](BUSINESS_CALCULATIONS.md#audiences-and-follow-up-events)
+for date windows, active status and the treatment of returns.
+
 ## How the service decides
 
 1. The [question parser](../src/natural_questions.py) recognizes a limited

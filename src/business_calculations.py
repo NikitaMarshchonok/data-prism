@@ -7,6 +7,7 @@ import re
 import pandas as pd
 
 from src.answer_filters import FilterIssue, _MONTHS, _OPS, filter_mask, resolve_filters
+from src.audience_questions import bind_audience
 from src.change_effect import as_times
 from src.column_semantics import (
     business_columns, column_terms, compatible_scales, conflicting_currencies, currency_columns,
@@ -93,6 +94,9 @@ def bind_business(plan, frame, roles, units):
     _filters(plan, frame, roles, units)
     if plan["group"]:
         plan["group"] = _field(plan["group"], roles, "category", plural=True)
+    if kind == "entity_audience":
+        bind_audience(plan, frame, roles, units)
+        return
     for key in ("key", "grain"):
         if plan.get(key):
             plan[key] = _field(plan[key], roles, "identifier")
@@ -339,6 +343,83 @@ def _entity_analysis(frame, plan, labels, answer):
     return dict(answer, **result)
 
 
+def _audience(frame, plan, answer):
+    """Anchor membership first. A later event may occur in a different segment."""
+    ids = _labels(frame, plan["key"])
+    events = _labels(frame, plan["event_field"])
+    if plan.get("event_id"):
+        keys = _labels(frame, plan["event_id"])
+        if pd.MultiIndex.from_arrays([ids, keys]).has_duplicates:
+            raise FilterIssue("metric_grain")
+    target = events.eq(plan["target_event"])
+    if plan.get("order_key"):
+        orders = _labels(frame.loc[target], plan["order_key"])
+        if pd.MultiIndex.from_arrays([ids[target], orders]).has_duplicates:
+            raise FilterIssue("metric_grain")
+    scope = pd.Series(True, index=frame.index)
+    if plan.get("date"):
+        dates = as_times(frame[plan["date"]])
+    if plan.get("period"):
+        scope = dates.dt.strftime("%Y-%m").eq(plan["period"])
+    outcome = plan["outcome"]
+    if outcome == "spend":
+        state = _labels(frame, plan["status"])
+        if state.groupby(ids).nunique().gt(1).any():
+            raise FilterIssue("audience_active")
+        scope = dates.dt.normalize().between(plan["start"], plan["end"])
+    if outcome == "conversion":
+        anchor = events.eq(plan["entry_event"]) & dates.dt.strftime("%Y-%m").eq(plan["entry_period"])
+    else:
+        anchor = target & scope if plan["base"] == "buyers" else scope.copy()
+    if outcome == "spend":
+        anchor &= state.eq(plan["active"])
+    population = ids[anchor].drop_duplicates()
+    if population.empty:
+        raise FilterIssue("filter_empty")
+    eligible = ids.isin(population)
+    if plan["group"]:
+        segments = _labels(frame.loc[anchor], plan["group"]).groupby(ids[anchor], sort=False)
+        if segments.nunique().gt(1).any():
+            raise FilterIssue("audience_segment")
+        labels = segments.first()
+    else:
+        labels = pd.Series("", index=population)
+    matches = eligible & target & scope
+    if outcome == "return":
+        returned = events.eq(plan["returned"])
+        pairs = [ids]
+        if plan.get("item"):
+            pairs.append(_labels(frame.loc[target | returned], plan["item"]).reindex(frame.index))
+        first = dates.where(target).groupby(pairs, sort=False).transform("min")
+        matches = eligible & returned & dates.gt(first)
+    hits = matches.groupby(ids, sort=False).sum().reindex(labels.index)
+    if outcome == "spend":
+        metric = plan["event_metric"]
+        selected = frame.loc[matches]
+        if not selected.empty and conflicting_currencies(
+                selected, currency_columns(frame.columns), plan["measure"], "USD" if plan["usd"] else None):
+            raise FilterIssue("mixed_currency")
+        _numbers(selected, plan["measure"])
+        values = selected[plan["measure"]].map(lambda value: Decimal(str(value).strip()))
+        if values.lt(0).any():
+            raise FilterIssue("net_sign")
+        amounts = values.groupby(ids[matches]).sum().reindex(labels.index, fill_value=Decimal(0))
+        passing = _OPS[metric["compare"]](amounts, Decimal(metric["threshold"]))
+    else:
+        passing = hits.ge(2 if outcome == "repeat" else 1)
+    groups = passing.groupby(labels, sort=True)
+    qualified, entities = groups.sum(), groups.size()
+    matched = hits.groupby(labels).sum()
+    counts = ids[eligible].map(labels).value_counts()
+    share = plan["output"] == "share"
+    result = _rank(plan, qualified / entities * 100 if share else qualified, counts,
+                   (qualified, entities) if share else None)
+    for row in result["rows"]:
+        label = row["label"]
+        row.update(entities=int(entities[label]), qualified=int(qualified[label]), matching_rows=int(matched[label]))
+    return dict(answer, used=int(eligible.sum()), **result)
+
+
 def calculate_business(frame, plan, total):
     """Apply scope, check grain, derive row values, aggregate, then compare or rank."""
     frame = frame.reset_index(drop=True)
@@ -346,6 +427,10 @@ def calculate_business(frame, plan, total):
         raise FilterIssue("filter_empty")
     kind, measure = plan["kind"], plan["measure"]
     answer = dict(plan, total=total, matched=len(frame))
+    if kind == "entity_audience":
+        with localcontext() as context:
+            context.prec = 64
+            return _audience(frame, plan, answer)
     if plan["input_unit"] == "currency" and conflicting_currencies(
         frame, plan["currencies"], measure, plan.get("other"), "USD" if plan.get("usd") else None,
     ):
