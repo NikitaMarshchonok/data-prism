@@ -155,8 +155,17 @@ original driver questions. Direct questions score 58/60 and controls 30/30.
 The six gains cover coworking, recycling, transit, water and fundraising.
 This replay measures progress on known questions.
 
-Next, distinguish thresholds on individual events from thresholds on
-totals across events, especially when the same column supports both.
+Stage 17 separates a threshold on each event from a threshold on the
+sum or mean for each ID. A frequency requirement and an average can
+apply to the same subset of events. The [worked example](BUSINESS_CALCULATIONS.md#per-event-and-per-entity-thresholds)
+shows why filtering out small orders first would inflate the average.
+The same 150 questions yield 97 correct first answers and 53 misses.
+All 94 previous successes hold. Natural questions reach 9/60, direct
+questions 58/60 and controls 30/30. The three additional answers cover
+harvest weight, training time and donations. These are known cases.
+
+Next, test questions where the population and the qualifying subset
+have different conditions. Make the denominator explicit in the answer.
 Track first-turn answers separately from answers after clarification.
 Use unseen tasks for the next generalization claim.
 

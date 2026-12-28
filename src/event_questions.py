@@ -4,6 +4,8 @@ import re
 
 from src.answer_filters import FilterIssue, resolve_filters
 from src.column_semantics import column_terms, currency_codes, named_columns
+from src.event_aggregates import COMPARISON as _COMPARISON, NUMBER as _NUMBER
+from src.event_aggregates import aggregate_request, aggregate_tail, bind_aggregate
 from src.question_metrics import _event_filter
 from src.semantic_contract import infer_column_unit
 
@@ -21,17 +23,18 @@ _NUMBERS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
 _INTEGER = rf"(?:\d{{1,6}}|{'|'.join(_NUMBERS)})"
 _FREQUENCY = re.compile(
     r"(?:(?:who )?(?:had|made|placed|ran|(?P<completed>completed)|delivered)|with|совершили|выполнили|с) "
-    rf"(?:(?P<op>{'|'.join(_COUNTS)}) (?P<n>{_INTEGER})|(?P<count>{_INTEGER}) or (?P<direction>more|fewer)) "
+    rf"(?:(?P<op>{'|'.join(_COUNTS)}) (?P<n>{_INTEGER}) |(?P<count>{_INTEGER}) or (?P<direction>more|fewer) |"
+    r"(?P<single>an? |одну |один |(?=заказ |покупку )))"
     r"(?:(?P<status>failed|paid|cancelled|canceled|successful|refunded|completed) )?"
     r"(?P<event>trips?|orders?|purchases?|returns?|payments?|deliveries|delivery|loads?|transactions?|shipments?|"
-    r"visits?|bookings?|sessions?|calls?|tickets?|incidents?|поездок|поездки|рейсов|заказов|заказа)"
+    r"visits?|bookings?|sessions?|calls?|tickets?|incidents?|donations?|поездок|поездки|рейсов|заказов|заказа|"
+    r"заказ|покупку|покупки|покупок)"
     r"(?: (?P<test>.+))?", re.I)
-_NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-_COMPARISON = r"(?:more than|over|above|at least|at most|less than|under|более|больше|свыше|не менее|>|>=|<|<=|=)"
 _PERIOD = re.compile(r" ((?:in|during|в|за) (?:[a-zа-яё]+ )?\d{4}(?:-\d{2}){0,2})$", re.I)
 _GROUP = re.compile(r" (?:by|по) ([\w-]+)$", re.I)
 _NOUN = {"companies": "company", "водителей": "driver", "водители": "driver", "поездок": "trip",
-         "рейсов": "trip", "поездки": "trip", "заказов": "order", "заказа": "order", "deliveries": "delivery"}
+         "рейсов": "trip", "поездки": "trip", "заказов": "order", "заказа": "order", "заказ": "order",
+         "покупку": "purchase", "покупки": "purchase", "покупок": "purchase", "deliveries": "delivery"}
 # These fields supply evidence for a domain noun when there is no event key.
 _CONTEXT = {"trip": ("Route", "TripType"), "order": ("OrderAmount", "OrderStatus", "OrderValue"),
             "payment": ("PaymentStatus", "PaymentAmount"), "load": ("LoadKg", "LoadWeightKg"),
@@ -47,7 +50,8 @@ def _singular(word):
 def _event_condition(event, test):
     if not test:
         return {}
-    if match := re.fullmatch(rf"(?:worth |of )?({_COMPARISON}) (\$?)({_NUMBER})( USD)?", test, re.I):
+    if match := re.fullmatch(rf"(?:worth |of |на сумму )?({_COMPARISON}) (\$?)({_NUMBER})"
+                             r"( USD| dollars?| доллар(?:ов|а)?)?(?: each)?", test, re.I):
         return dict(fields=[event + "Amount", event + "Value", "Amount"], op=match[1], number=match[3],
                     money=True, usd=bool(match[2] or match[4]))
     if match := re.fullmatch(
@@ -99,17 +103,25 @@ def parse_event(text):
             scope, body = part[1], body[:part.start()]
         else:
             break
+    metric = None
     if match := _FREQUENCY.fullmatch(body):
         event = _singular(match["event"])
-        condition = _event_condition(event, match["test"])
+        if match["single"] is not None and not match["test"] and not match["status"]:
+            return None  # Leave plain actions to the distinct-count grammar.
+        metric = aggregate_tail(event, match["test"])
+        condition = {} if metric else _event_condition(event, match["test"])
         if condition is None or (match["completed"] and match["status"]):
             return None
         if status := match["completed"] or match["status"]:
             condition["status"] = status
-        raw = (match["n"] or match["count"]).lower()
+        raw = (match["n"] or match["count"] or "1").lower()
         threshold = int(raw) if raw.isdecimal() else _NUMBERS[raw]
-        comparison = (_COUNTS[match["op"].lower()] if match["op"] else
-                      ">=" if match["direction"].lower() == "more" else "<=")
+        comparison = _COUNTS.get((match["op"] or "").lower(), ">=")
+        if (match["direction"] or "").lower() == "fewer":
+            comparison = "<="
+    elif aggregate := aggregate_request(body):
+        event, metric = aggregate
+        condition, comparison, threshold = {}, ">=", 1
     elif action := _action(body):
         event, condition, population = action
         scope = " ".join(x for x in (population, scope) if x)
@@ -118,9 +130,12 @@ def parse_event(text):
         return None
     key = (dict(key=entity) if entity.lower().endswith(("id", "key")) else
            dict(entity=_NOUN.get(entity.lower(), entity.lower())))
-    return dict(reduction="events", output="count" if request["count"] else "share", event=event,
+    plan = dict(reduction="events", output="count" if request["count"] else "share", event=event,
                 event_test=condition, compare=comparison, threshold=str(threshold), group=group,
                 scope=scope, **key)
+    if metric:
+        plan["event_metric"] = metric
+    return plan
 
 
 def _choices(fields, roles):
@@ -130,22 +145,42 @@ def _choices(fields, roles):
 def _event_type(plan, frame, roles):
     """Validate the event key and select its type in a mixed event log."""
     event = plan["event"]
-    if event == "record":
+    if event == "record" and "event_metric" not in plan:
         return []
     types = _choices(["EventType", "EventKind", "Event"], roles)
     transaction = event in {"purchase", "return"}
-    keys = [event, "transaction"] if transaction else [event]
+    if event == "record":
+        metric = plan["event_metric"]
+        # A total over unspecified records cannot choose a subset of a mixed log.
+        for field in types | _choices(["TransactionType", "Kind", "TransactionKind"], roles):
+            values = frame[field].astype("string").str.strip()
+            if values.isna().any() or values.eq("").any() or values.nunique() != 1:
+                raise FilterIssue("event_column")
+            if metric.get("money") and values.str.casefold().isin({"refund", "return", "возврат"}).any():
+                raise FilterIssue("event_column")
+        if metric.get("money"):
+            keys = ["Transaction", "Order", "Purchase", "Donation", "Payment"]
+        elif metric.get("time_scale"):
+            keys = ["Session", "Visit"]
+        else:
+            keys = ["Load", "Shipment", "Delivery"]
+    else:
+        keys = [event, "transaction"] if transaction else [event]
+        plural = "deliveries" if event == "delivery" else event + "s"
+        if _choices([event + "Count", plural, "Total" + plural, "NumberOf" + plural], roles):
+            raise FilterIssue("metric_grain")
     ids = _choices([key + suffix for key in keys for suffix in ("ID", "Key", "Number")], roles)
-    plural = "deliveries" if event == "delivery" else event + "s"
-    if _choices([event + "Count", plural, "Total" + plural, "NumberOf" + plural], roles):
-        raise FilterIssue("metric_grain")
     specific_key = bool(ids)
     if not ids:
         ids = _choices(["EventID", "EventKey", "EventNumber"], roles)
+    if not ids and event == "purchase":
+        ids = _choices(["OrderID", "OrderKey", "OrderNumber"], roles)
     if ids:
         if len(ids) != 1 or roles[next(iter(ids))] != "identifier" or plan["key"] in ids:
             raise FilterIssue("metric_grain")
         plan["event_id"] = ids.pop()
+    if event == "record":
+        return []
     if transaction:
         return [_event_filter("sale" if event == "purchase" else "return", frame, roles)]
     if types:
@@ -178,7 +213,7 @@ def bind_event(plan, frame, roles, units):
                 raise FilterIssue("metric_column")
             if spec.get("money"):
                 plan["usd"] = spec["usd"]
-            op = {"более": ">", "свыше": ">"}.get(spec["op"].lower(), spec["op"])
+            op = {"более": ">", "свыше": ">", "дороже": ">"}.get(spec["op"].lower(), spec["op"])
             expression = f"{field} {op} {spec['number'].replace(',', '')}"
     else:
         expression = spec.get("expression")
@@ -206,3 +241,5 @@ def bind_event(plan, frame, roles, units):
         plan["predicate"] = tests
     plan.update(measure=tests[0]["column"] if tests else plan["key"], input_unit="count",
                 unit="percent" if plan["output"] == "share" else "count")
+    if "event_metric" in plan:
+        bind_aggregate(plan, frame, roles, units)

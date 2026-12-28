@@ -218,14 +218,14 @@ def _entity_totals(frame, plan, labels, answer):
     return dict(answer, used=len(frame), **result)
 
 
-def _event_hits(frame, plan, index):
-    """Retain zero-hit IDs. Reject a repeated event key even across segments."""
+def _event_mask(frame, plan, keys):
+    """Check event identity before filtering, even across segments."""
     if plan.get("money_fields") and conflicting_currencies(
             frame, currency_columns(frame.columns), *plan["money_fields"], "USD" if plan.get("usd") else None):
         raise FilterIssue("mixed_currency")
     if plan.get("event_id"):
         events = _labels(frame, plan["event_id"])
-        if pd.MultiIndex.from_arrays([index[1], events]).has_duplicates:
+        if pd.MultiIndex.from_arrays([keys, events]).has_duplicates:
             raise FilterIssue("metric_grain")
     tests = plan.get("predicate", [])
     for rule in tests:
@@ -233,7 +233,30 @@ def _event_hits(frame, plan, index):
             _labels(frame, rule["column"])
         else:
             _numbers(frame, rule["column"])
-    return filter_mask(frame, tests).groupby(index, sort=False, observed=True).sum()
+    return filter_mask(frame, tests)
+
+
+def _event_hits(frame, plan, index):
+    """Retain zero-hit IDs in every segment."""
+    return _event_mask(frame, plan, index[1]).groupby(index, sort=False, observed=True).sum()
+
+
+def _event_aggregates(frame, plan, index):
+    """Compute both conditions on the same set of events for each ID."""
+    metric = plan["event_metric"]
+    mask = _event_mask(frame, plan, index[1])
+    hits = mask.groupby(index, sort=False, observed=True).sum()
+    frequency = _OPS[plan["compare"]](hits, int(plan["threshold"]))
+    measure = plan["measure"]
+    _numbers(frame.loc[mask], measure)
+    values = frame[measure].astype(object).where(mask, 0).map(lambda x: Decimal(str(x).strip()))
+    sums = values.groupby(index, sort=False, observed=True).sum()
+    bound = Decimal(metric["threshold"])
+    # Compare the products directly. A rounded mean can change a strict result.
+    if metric["aggregation"] == "mean":
+        bound = hits.astype(object) * bound
+    qualifies = frequency & hits.gt(0) & _OPS[metric["compare"]](sums, bound)
+    return qualifies, dict(matching_rows=hits, matching_total=sums, frequency_qualified=frequency)
 
 
 def _entity_analysis(frame, plan, labels, answer):
@@ -247,7 +270,9 @@ def _entity_analysis(frame, plan, labels, answer):
     def amounts_in(column):
         return frame[column].map(lambda x: Decimal(str(x).strip()))
 
-    if plan["reduction"] == "events":
+    if "event_metric" in plan:
+        qualifies, evidence = _event_aggregates(frame, plan, index)
+    elif plan["reduction"] == "events":
         hits = _event_hits(frame, plan, index)
         qualifies = comparison(hits, int(plan["threshold"]))
         evidence = {"matching_rows": hits}
@@ -347,9 +372,18 @@ def calculate_business(frame, plan, total):
         answer["skipped"] = answer["matched"] - len(frame)
         if frame.empty:
             raise FilterIssue("metric_incomplete")
-    if plan.get("reduction") == "events":
+    if kind == "entity_analysis":
         labels = _labels(frame, plan["group"]) if plan["group"] else pd.Series("", index=frame.index)
-        return _entity_analysis(frame, plan, labels, answer)
+        if plan["reduction"] != "events":
+            _numbers(frame, measure)
+            if "other" in plan:
+                _numbers(frame, plan["other"])
+        try:
+            with localcontext() as context:
+                context.prec = 64
+                return _entity_analysis(frame, plan, labels, answer)
+        except (DecimalException, OverflowError) as error:
+            raise FilterIssue("metric_incomplete") from error
     left = _numbers(frame, measure)
     if plan.get("event_column"):
         events = _labels(frame, plan["event_column"]).str.lower()
@@ -360,15 +394,6 @@ def calculate_business(frame, plan, total):
     labels = _labels(frame, group) if group else pd.Series("", index=frame.index)
     if kind in {"entity_mean", "entity_count"}:
         return _entity_totals(frame, plan, labels, answer)
-    if kind == "entity_analysis":
-        if "other" in plan:
-            _numbers(frame, plan["other"])
-        try:
-            with localcontext() as context:
-                context.prec = 64
-                return _entity_analysis(frame, plan, labels, answer)
-        except (DecimalException, OverflowError) as error:
-            raise FilterIssue("metric_incomplete") from error
     parts = None
     if "other" in plan:
         right = _numbers(frame, plan["other"])

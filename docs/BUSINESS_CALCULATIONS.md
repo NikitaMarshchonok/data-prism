@@ -87,10 +87,37 @@ Use one row per event. When a recognized key such as TripID is available,
 a missing key or a repeated pair of DriverID and TripID in scope blocks
 the calculation, even if the route differs. Without a key the report
 states the one-event-per-row assumption. Purchases and returns require
-an explicit transaction label. A time threshold needs a field with the
-requested scale, such as DelayMinutes. The service does no time conversion.
+an explicit transaction label. A single-event time threshold needs a
+field with the requested scale, such as DelayMinutes.
 An independent pass over the source rows verifies counts and denominators
 before display. It cannot verify what a row represents in the source system.
+
+### Per-event and per-entity thresholds
+
+Suppose a customer placed three paid orders for $800, $400 and $400.
+One order exceeded $500. Together they total $1,600 and average $533.33
+for display. The following conditions therefore have different outcomes.
+
+| Condition | Calculation | This customer |
+|---|---|---|
+| At least three paid orders worth over $500 each | Count paid orders with Amount > 500 | Fails with one match |
+| At least three paid orders worth over $500 in total | Count all paid orders and compare their sum with 500 | Passes |
+| At least three paid orders averaging over $500 | Count all paid orders and compare their sum with 500 times that count | Passes |
+
+The calculation applies the period first, then works within each segment
+and ID. The frequency and aggregate use the same matching rows. A share
+includes every ID observed in the selected segment and period in its
+denominator. An ID with no matching events cannot qualify for an amount
+or average test. It can still qualify for a simple zero-event count.
+
+The verifier independently reconstructs each ID's event count and sum.
+It checks the number meeting the frequency requirement, the number
+meeting both conditions, the intermediate totals and the final result.
+Repeated recognized event keys, missing amounts on included events,
+ambiguous amount columns and conflicting currencies block the calculation.
+For an aggregate duration expressed in hours, the service can convert
+the threshold to minutes when the only compatible field uses minutes.
+The report shows the threshold in the field's units.
 
 ## Reading the result
 
@@ -171,6 +198,10 @@ questions against SQLite on 20 seeded tables (77123 through 77142).
 Run `python -m unittest discover -s tests -p 'test_event_questions.py' -v`
 to compare individual driver counts and route shares with SQLite and
 check paid orders by channel on ten seeded tables (16200 through 16209).
+
+Run `python -m unittest discover -s tests -p 'test_event_aggregates.py' -v`
+to check event and entity thresholds in the web preview, including
+SQLite comparisons for sums and averages on seeds 17200 through 17209.
 
 Run `python -m unittest discover -s tests -p 'test_business_calculations.py' -v`
 for independent fixtures and web regressions. The [exam](BUSINESS_EXAM.md)

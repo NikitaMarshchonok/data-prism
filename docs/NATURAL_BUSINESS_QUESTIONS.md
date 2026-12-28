@@ -16,6 +16,20 @@ contains several measures of revenue.
 | What fraction of calls were dropped, weighted by call volume? | Rate of Dropped / Calls |
 | How many records had at least 80 calls and latency below 50 ms? | Count rows where Calls >= 80 and LatencyMs < 50 |
 
+To specify which values must exceed a threshold, use **each**, **in total**
+or **on average**. In the [order example](../tests/test_event_aggregates.py),
+the same five customers give three different answers.
+
+| Question | Customers |
+|---|---:|
+| How many customers placed an order worth over $500? | 2 |
+| How many customers spent more than $500 in total? | 3 |
+| How many customers placed at least three orders with an average value over $500? | 1 |
+
+For a subset, name it explicitly. For example, “What percentage of customers
+placed at least three paid orders averaging over $500 by Channel?” uses
+paid orders for both tests. See [how these conditions work](BUSINESS_CALCULATIONS.md#per-event-and-per-entity-thresholds).
+
 In the [test data](../tests/test_natural_questions.py), Cedar leads March
 revenue with 110 across three records. Lake leads average revenue with 50
 per record across two records. Replacing “in total” with “on average”
