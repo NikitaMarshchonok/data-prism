@@ -23,14 +23,15 @@ _CURRENCY_TERMS = {
     "revenue", "sales", "spend", "fee", "fees",
     "costs", "expenses", "commission", "commissions", "payout", "payouts",
     "royalty", "royalties", "budget", "salary", "wages", "earnings",
-    "выручка", "продажи", "сумма", "цена", "доход", "прибыль", "расходы",
+    "выручка", "продажи", "сумма", "цена", "доход", "прибыль", "расходы", "затраты",
     "выплата", "выплаты", "комиссия", "бюджет", "стоимость",
 }
 _MONEY_NAMES = {
     "reserve", "claim_reserve", "loss_reserve", "cash_reserve", "резерв",
     "mrr", "arr", "arpu", "aov", "gmv", "order_value", "average_order_value",
     "avg_order_value", "average_check", "avg_check", "средний_чек", "monthly_charges",
-    "hourly_rate", "daily_rate", "room_rate",
+    "hourly_rate", "daily_rate", "room_rate", "cogs", "cost_of_goods_sold",
+    "gross_merchandise_value", "average_revenue_per_user", "billings", "top_line",
 }
 _PERCENT_POINTS = {"percentage", "percent", "pct", "процент", "процентов"}
 _PERCENT_TERMS = _PERCENT_POINTS | {"rate", "ratio", "share", "доля"}
@@ -46,7 +47,7 @@ _SCALES = {
     "wh": {"wh", "втч"}, "kwh": {"kwh", "квтч"}, "mwh": {"mwh", "мвтч"},
     "kw": {"kw", "квт"}, "mw": {"mw", "мвт"},
     "kg": {"kg", "кг", "kilograms"}, "g": {"grams"},
-    "km": {"km", "км", "kilometers"}, "m": {"meters", "metres"},
+    "km": {"km", "км", "kilometers", "kilometres"}, "m": {"meters", "metres"},
 }
 _SCALE_BY_TERM = {alias: scale for scale, aliases in _SCALES.items() for alias in aliases}
 _ADDITIVE_TERMS = {
@@ -114,14 +115,28 @@ def named_columns(phrase: str, columns: Iterable[str]) -> list[str]:
 # Whole concepts only. Qualifiers such as net, gross, paid and monthly matter.
 _CONCEPTS = (
     ("revenue", "sales revenue", "top line", "выручка", "выручку", "выручки"),
+    ("gross revenue", "gross sales revenue", "валовая выручка", "валовой выручки"),
+    ("net revenue", "net sales revenue", "чистая выручка", "чистой выручки"),
+    ("gross profit", "валовая прибыль", "валовой прибыли"),
+    ("net profit", "чистая прибыль", "чистой прибыли"),
+    ("operating profit", "операционная прибыль", "операционной прибыли"),
+    ("billings", "amount billed", "billed amount", "invoiced amount", "сумма выставленных счетов"),
+    ("cost of goods sold", "cogs", "себестоимость продаж", "себестоимости продаж"),
+    ("gross merchandise value", "gmv"),
+    ("average revenue per user", "arpu", "средняя выручка на пользователя"),
     ("cost", "costs", "затраты", "затрат"),
     ("calls", "call volume", "number of calls", "call count", "звонков", "звонки"),
     ("orders", "order count", "number of orders", "заказы", "заказов"),
     ("visits", "visit count", "number of visits", "визиты", "визитов"),
     ("units sold", "quantity sold", "items sold", "продано единиц"),
     ("average order value", "avg order value", "aov", "средний чек"),
-    ("monthly recurring revenue", "mrr"),
-    ("annual recurring revenue", "arr"),
+    ("monthly recurring revenue", "mrr", "ежемесячная регулярная выручка", "ежемесячной регулярной выручки"),
+    ("annual recurring revenue", "arr", "годовая регулярная выручка", "годовой регулярной выручки"),
+    ("words", "word count", "number of words", "слов", "количество слов"),
+    ("guests", "guest count", "number of guests", "гостей", "количество гостей"),
+    ("images", "image count", "number of images", "изображений", "количество изображений"),
+    ("distance km", "distance kilometers", "distance kilometres", "distance in kilometers",
+     "distance in kilometres", "distance in km", "kilometres", "kilometers", "расстояние в км"),
     ("branch", "филиал", "филиала", "филиале", "филиалу", "филиалам"),
     ("district", "район", "района", "районе", "району", "районам"),
     ("crew", "бригада", "бригады", "бригадам"),
@@ -136,18 +151,39 @@ def _concept_key(phrase):
     return _normalized_name(phrase).replace("_", "")
 
 
-_ALIASES = {_concept_key(term): frozenset(map(_concept_key, group)) for group in _CONCEPTS for term in group}
+_ALIASES = {_concept_key(term): group[0] for group in _CONCEPTS for term in group}
+
+
+def _business_key(phrase: str):
+    """Preserve the entire component and denomination when matching a KPI."""
+    name = _normalized_name(phrase)
+    base, _, suffix = name.rpartition("_")
+    currency = ""
+    if base and suffix in _CURRENCIES:
+        name, currency = base, suffix
+    concept = _ALIASES.get(_concept_key(name))
+    if concept:
+        return concept, currency
+    # Only inflect the component of a named measure. Never drop a modifier
+    # or treat a bare component, a rate or an ID as a monetary field.
+    component = re.fullmatch(r"([a-z]{3,})_(revenue|costs?)", name)
+    if component:
+        noun, metric = component.groups()
+        if noun.endswith("s") and not noun.endswith(("ss", "us", "is")) and noun != "sales":
+            noun = noun[:-1]
+        return f"{noun} {metric.removesuffix('s')}", currency
+    return None
 
 
 def business_columns(phrase: str, columns: Iterable[str]) -> list[str]:
     """Keep exact names ahead of synonyms and return all competing candidates."""
     columns = list(columns)
     exact = named_columns(phrase, columns)
-    aliases = _ALIASES.get(_concept_key(phrase))
     if exact:
         return exact
-    if aliases:
-        return [column for column in columns if _concept_key(column) in aliases]
+    key = _business_key(phrase)
+    if key:
+        return [column for column in columns if _business_key(column) == key]
     duration = re.fullmatch(r"(.+) in (ms|milliseconds?|seconds?|minutes?|hours?)", phrase, re.I)
     if duration:
         scale = measurement_scales(duration[2])
@@ -176,6 +212,7 @@ _EVENT_COUNTS = {
     "parcels", "packages", "shipments", "deliveries", "tickets", "requests", "calls",
     "produced", "defects", "failures", "incidents", "errors", "repairs", "complaints", "returns", "inspected", "rejected",
     "clicks", "impressions", "signups", "registrations", "admissions", "goals", "cnt", "count",
+    "words", "guests", "images", "слов", "гостей", "изображений", "attendance", "places", "matches", "wins", "batches",
     "посылки", "посылок", "отправления", "доставки", "заявки", "заявок", "обращения",
     "дефекты", "дефектов", "поломки", "ошибки", "инциденты", "клики", "показы",
 }
@@ -272,6 +309,13 @@ def conflicting_currencies(frame: pd.DataFrame, columns: Iterable[Any], *amounts
 def measurement_scales(column: Any) -> set[str]:
     """Physical labels provide compatibility checks within the generic number unit."""
     return {_SCALE_BY_TERM[word] for word in column_terms(column) if word in _SCALE_BY_TERM}
+
+
+def is_additive_quantity(column: str) -> bool:
+    """A physical unit alone is insufficient. Speed, latency and targets can carry units too."""
+    return len(measurement_scales(column)) == 1 and bool(re.fullmatch(
+        r"distance(?:km|meters|metres)|(?:distance)?(?:kilometers|kilometres)|weight(?:kg|grams|kilograms)|"
+        r"energy(?:wh|kwh|mwh)|duration(?:ms|seconds|minutes|hours)", _concept_key(column)))
 
 
 def compatible_scales(first: Any, second: Any) -> bool:

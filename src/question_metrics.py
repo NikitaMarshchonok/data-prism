@@ -102,8 +102,13 @@ def parse_metric(text):
         denominator, scope = split_scope(tail)
         return plan("ratio_of_totals", ratio[1], scope, denominator_column=denominator,
                     invalid=not share and ":" not in text)
-    if percentile:
-        level, rest = percentile.groups()[:2] if percentile[1] else percentile.groups()[2:]
+    quartile = re.fullmatch(r"(lower|upper|first|third) quartile of (.+)", text, re.I)
+    if quartile or percentile:
+        if quartile:
+            level = 25 if quartile[1].lower() in {"lower", "first"} else 75
+            rest = quartile[2]
+        else:
+            level, rest = percentile.groups()[:2] if percentile[1] else percentile.groups()[2:]
         rest, group, trailing = _group(rest)
         measure, scope = split_scope(rest)
         return plan("percentile", measure, scope, percentile=float(level))
@@ -387,8 +392,18 @@ def bind_metric(plan, frame, roles, units):
         for key in ("measure", "denominator_column"):
             if key not in plan:
                 continue
-            column = plan[key] = _field(plan[key], roles, kind="measure")
+            name = plan[key]
+            if op == "percentile" and not named_columns(name, roles):
+                name = re.sub(r" per (?:observation|row|record)$", "", name, flags=re.I)
+            count = op == "percentile" and re.fullmatch(r"(?:the )?number of (.+)", name, re.I)
+            if count and not named_columns(name, roles):
+                name = re.sub(r"^the ", "", name, flags=re.I)
+                if not business_columns(name, roles):
+                    name = count[1]
+            column = plan[key] = _field(name, roles, kind="measure")
             unit = units.get(column) or infer_column_unit(frame, column, {"role": "measure", "is_numeric": True})
+            if count and unit != "count":
+                raise FilterIssue("business_units")
             if op in SHARES and (unit in {"ratio", "percent"} or is_rate_name(column)):
                 raise FilterIssue("sum_rate")
             source_units.append(unit)

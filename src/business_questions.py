@@ -74,15 +74,30 @@ def _threshold(match):
 
 def _ratio(text, scope):
     """Use totals for both sides. A monetary cost per unit is not a percentage."""
+    # The numerator must actually name a cost. Other bare fractions can
+    # mean a rate, a multiple or a share and still need an explicit intent.
+    totals = re.fullmatch(r"(?:total|sum(?: of)?|сумма) (costs?|spend|затрат) "
+                          r"(?:/|divided by|делить на) (?:total|sum(?: of)?|сумма) "
+                          r"([\w-]+(?: [\w-]+){0,2})", text, re.I)
+    if totals:
+        return _plan("unit_cost", totals[1], other=totals[2], scope=scope)
     explicit = re.fullmatch(rf"(?:unit cost|cost per unit|затраты на единицу) (?:of )?(?:total )?"
                             rf"({_FIELD}) (?:/|divided by|на) (?:total )?({_FIELD})", text, re.I)
     if explicit:
         return _plan("unit_cost", explicit[1], other=explicit[2], scope=scope)
+    spread = re.fullmatch(r"(?:how much did we spend|cost) per ([a-z]+) "
+                          r"(?:if we spread|using|based on) (?:all|total) (costs?|spend) "
+                          r"(?:across|and|divided by) (?:all|the|total) \1s", text, re.I)
+    if spread:
+        return _plan("unit_cost", spread[2], other=spread[1] + "s", scope=scope)
     cost = re.fullmatch(rf"cost per ({_FIELD})", text, re.I)
     if cost:
         return _plan("unit_cost", "Spend", other=cost[1], plural=True, implied=True, scope=scope)
     if re.fullmatch(r"(?:overall |weighted )?(?:click[- ]through rate|ctr)", text, re.I):
         return _plan("rate", "Clicks", other="Impressions", scope=scope)
+    overall = re.fullmatch(rf"overall ({_FIELD}) / ({_FIELD}) as a percentage", text, re.I)
+    if overall:
+        return _plan("rate", overall[1], other=overall[2], scope=scope, nonnegative=True)
     ratio = re.fullmatch(rf"(?:overall |weighted )?(?:rate|доля) (?:of )?(?:total )?({_FIELD}) "
                          rf"(?:/|over|к|divided by) (?:total )?({_FIELD})", text, re.I)
     if ratio:
