@@ -11,7 +11,7 @@ import pandas as pd
 from src.answer_filters import filter_rows, split_scope
 from src.business_calculations import calculate_business
 from src.business_questions import parse_business
-from src.column_semantics import column_terms, is_count_name, is_rate_name, named_columns
+from src.column_semantics import business_columns, column_terms, is_count_name, is_rate_name
 from src.natural_questions import normalize_question
 from src.question_metrics import METRICS, calculate_metric, parse_metric
 
@@ -82,7 +82,7 @@ def parse_calculation(question: str, *, columns: Iterable[str] = ()) -> dict | N
             text = text[prefix.end():]
             break
     # "Sales per hour" may be a single measured rate. Split only if no such field exists.
-    if group is None and re.search(r" per ", text, re.I) and not named_columns(text, columns):
+    if group is None and re.search(r" per ", text, re.I) and not business_columns(text, columns):
         text, group = re.split(r" per ", text, maxsplit=1, flags=re.I)
     if not operation and not rank and not (group and re.fullmatch(r"[\w-]+", text)):
         return None

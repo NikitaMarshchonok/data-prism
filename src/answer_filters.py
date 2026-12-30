@@ -17,7 +17,8 @@ from src.semantic_contract import infer_column_unit
 
 _LEAD = r"for|in|on|during|where|with|from|between|за|в|для|где|с|при|между"
 # A physical unit belongs to the measure, unlike a place or period.
-_START = re.compile(rf"\s+(?!(?:in (?:milliseconds?|seconds?|minutes?|hours?|ms)|в миллисекундах)\b)"
+_START = re.compile(r"\s+(?!(?:in (?:milliseconds?|seconds?|minutes?|hours?|ms|km|kilometers|kilometres)"
+                    r"|в (?:миллисекундах|км))\b)"
                     rf"(?=(?:{_LEAD})(?: |$))", re.I)
 _NEXT = re.compile(rf"\s+(?=(?:and|и|{_LEAD})(?: |$))", re.I)
 _ROWS = r"tickets?|shipments?|invoices?|transactions?|rows?|orders?|records?|заявок|заказов|строк"

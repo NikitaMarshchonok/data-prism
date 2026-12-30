@@ -21,6 +21,11 @@ _EACH = re.compile(r" (?:at|in|on|across|through|from) (?:each|every) ([\w-]+)$"
 
 def _derived(text, columns):
     """Keep both operands of explicit differences, sums and ratios of totals."""
+    if m := re.fullmatch(r"what (?:percent|percentage|fraction) of (?:all )?([a-z]+) were ([a-z]+) "
+                         r"(?:on|in|at|for) each ([\w-]+)[?.] give every ([a-z]+) equal weight", text, re.I):
+        # Weight by the named population, never by records or by a different noun.
+        if m[1].lower() in {m[4].lower() + "s", m[4].lower() + "es"}:
+            return f"overall {m[2]} / {m[1]} as a percentage by {m[3]}"
     if m := re.fullmatch(r"how much ([\w-]+) (?:was left|remained) after (?:deducting|subtracting) "
                          r"([\w-]+(?: [\w-]+)?)", text, re.I):
         return f"total {m[1]} minus {m[2]}"
@@ -38,8 +43,13 @@ def _derived(text, columns):
     if m := re.fullmatch(r"how much did (?:each|every) ([\w-]+) (?:earn|generate|bring in) "
                          r"from ([\w-]+) and ([\w-]+) (?:combined|together)", text, re.I):
         left, right = m[2] + " revenue", m[3] + " revenue"
-        if named_columns(left, columns) and named_columns(right, columns):
+        if business_columns(left, columns) and business_columns(right, columns):
             return f"total {left} plus {right} by {m[1]}"
+    if m := re.fullmatch(r"(?:what (?:was|were|is|are) )?(?:the )?combined (revenue|costs?) "
+                         r"from ([\w-]+) and ([\w-]+)", text, re.I):
+        left, right = f"{m[2]} {m[1]}", f"{m[3]} {m[1]}"
+        if business_columns(left, columns) and business_columns(right, columns):
+            return f"total {left} plus {right}"
     if m := re.fullmatch(r"(?:what (?:percentage|percent|share) of (?:the )?total|какой процент от суммы) "
                          r"([\w-]+) (?:is|was|составляет) (?:the total|сумма) ([\w-]+)", text, re.I):
         return f"rate of {m[2]} / {m[1]}"
@@ -94,11 +104,11 @@ def _aggregate(text, columns):
     if m := re.fullmatch(rf"how much ({_FIELD}) did (we|[\w-]+) (?:{_EARN}) "
                          rf"(?:from|on) ([\w-]+){_PERIOD}", text, re.I):
         subject = "" if m[2].lower() == "we" else f" for {m[2]}"
-        if business_columns(m[1], columns) and not named_columns(m[3] + " " + m[1], columns):
+        if business_columns(m[1], columns) and not business_columns(m[3] + " " + m[1], columns):
             return f"total {m[1]}{subject} for {m[3]}{m[4]}"
     if m := re.fullmatch(rf"what did ([\w-]+) (?:earn|generate|bring in) in ([\w-]+) revenue{_PERIOD}", text, re.I):
         # A dedicated component and a category of general revenue can compete.
-        if named_columns("revenue", columns) and not named_columns(m[2] + " revenue", columns):
+        if named_columns("revenue", columns) and not business_columns(m[2] + " revenue", columns):
             return f"total revenue for {m[1]} for {m[2]}{m[3]}"
     if m := re.fullmatch(rf"how much did ({_FIELD}) (?:at|in|from) ([\w-]+) (?:{_EARN}){_PERIOD}", text, re.I):
         measure = m[1]
@@ -127,7 +137,7 @@ def _aggregate(text, columns):
         if _single_row(m[2], columns) and business_columns(m[1], columns):
             return f"average {m[1]}"
     if m := re.fullmatch(rf"how much did ({_FIELD}) (?:{_EARN}) on average per (?:row|record)", text, re.I):
-        if named_columns(m[1] + " revenue", columns):
+        if business_columns(m[1] + " revenue", columns):
             return f"average {m[1]} revenue"
     if m := re.fullmatch(rf"(?:what was|what is|what's) (?:the )?(median|average|total) "
                          rf"(cost|revenue|amount|profit) (?:at|from) ([\w-]+){_PERIOD}", text, re.I):

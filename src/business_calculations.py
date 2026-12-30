@@ -11,7 +11,7 @@ from src.audience_questions import bind_audience
 from src.change_effect import as_times
 from src.column_semantics import (
     business_columns, column_terms, compatible_scales, conflicting_currencies, currency_columns,
-    is_rate_name, measurement_scales, named_columns, profile_dataframe_columns,
+    is_additive_quantity, is_rate_name, measurement_scales, named_columns, profile_dataframe_columns,
 )
 from src.event_questions import bind_event
 from src.semantic_contract import infer_column_unit
@@ -22,7 +22,7 @@ def _field(name, roles, role, *, plural=False):
     matches = resolve(name, roles)
     if not matches and plural:
         alternate = name[:-1] if name.lower().endswith("s") else name + "s"
-        matches = named_columns(alternate, roles)
+        matches = resolve(alternate, roles)
     if len(matches) != 1:
         raise FilterIssue("metric_column")
     column = matches[0]
@@ -117,8 +117,8 @@ def bind_business(plan, frame, roles, units):
             plan["assume_paid"] = True
         elif plan["other"].lower() == "seats" and named_columns("TotalSeats", roles):
             plan["other"] = "TotalSeats"
-    if plan.get("implied") and kind == "unit_cost" and named_columns("Cost", roles):
-        if named_columns("Spend", roles):
+    if plan.get("implied") and kind == "unit_cost" and business_columns("Cost", roles):
+        if business_columns("Spend", roles):
             raise FilterIssue("metric_column")
         plan["measure"] = "Cost"
     if plan.get("implied") and plan.get("signed") and any(
@@ -139,7 +139,8 @@ def bind_business(plan, frame, roles, units):
     if plan.get("money") and inputs[0] != "currency":
         raise FilterIssue("business_units")
     if kind == "unit_cost":
-        if inputs != ["currency", "count"]:
+        quantity = inputs[1] == "number" and is_additive_quantity(plan["other"])
+        if inputs[0] != "currency" or (inputs[1] != "count" and not quantity):
             raise FilterIssue("business_units")
     elif len(inputs) == 2:
         if inputs[0] != inputs[1] or not compatible_scales(plan["measure"], plan["other"]):
