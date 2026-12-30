@@ -151,14 +151,16 @@ def _event_type(plan, frame, roles):
     transaction = event in {"purchase", "return"}
     if event == "record":
         metric = plan["event_metric"]
+        monetary = metric.get("money") or any(
+            column_terms(field) & {"amount", "revenue", "cost", "spend"} for field in metric["fields"])
         # A total over unspecified records cannot choose a subset of a mixed log.
         for field in types | _choices(["TransactionType", "Kind", "TransactionKind"], roles):
             values = frame[field].astype("string").str.strip()
             if values.isna().any() or values.eq("").any() or values.nunique() != 1:
                 raise FilterIssue("event_column")
-            if metric.get("money") and values.str.casefold().isin({"refund", "return", "возврат"}).any():
+            if monetary and values.str.casefold().isin({"refund", "return", "возврат"}).any():
                 raise FilterIssue("event_column")
-        if metric.get("money"):
+        if monetary:
             keys = ["Transaction", "Order", "Purchase", "Donation", "Payment"]
         elif metric.get("time_scale"):
             keys = ["Session", "Visit"]

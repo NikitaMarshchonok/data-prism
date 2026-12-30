@@ -72,12 +72,23 @@ def _entity_fields(plan, roles):
 
     if entity := plan.pop("entity", None):
         nouns = {"проектов": "project", "проекты": "project", "студентов": "student",
-                 "студенты": "student", "клиентов": "customer", "policies": "policy"}
+                 "студенты": "student", "клиентов": "customer", "policies": "policy",
+                 "branches": "branch", "филиалов": "branch", "presses": "press", "facilities": "facility",
+                 "грузовиков": "truck"}
         noun = nouns.get(entity, entity.removesuffix("s"))
         plan["key"] = unique(noun + suffix for suffix in ("ID", "Key", "Number"))
     if plan.get("implied_budget"):
         plan["measure"] = unique(("Cost", "Costs", "ActualCost", "ActualSpend", "Spend", "Expenses"))
         plan["other"] = unique(("Budget", "PlannedBudget", "BudgetAmount"))
+    if plan.get("occupancy"):
+        # One consistent capacity pair is required. Do not average stored percentages.
+        pairs = []
+        for noun in ("Rooms", "Beds", "Seats"):
+            if named_columns("Occupied" + noun, roles):
+                pairs.append((unique(["Occupied" + noun]), unique([noun, "Total" + noun])))
+        if len(pairs) != 1:
+            raise FilterIssue("metric_column")
+        plan["measure"], plan["other"] = pairs[0]
     if plan.get("both_campuses"):
         plan["campus"] = _field("Campus", roles, "category")
     if plan.get("exams") and named_columns("ExamID", roles):
@@ -407,7 +418,7 @@ def _audience(frame, plan, answer):
         amounts = values.groupby(ids[matches]).sum().reindex(labels.index, fill_value=Decimal(0))
         passing = _OPS[metric["compare"]](amounts, Decimal(metric["threshold"]))
     else:
-        passing = hits.ge(2 if outcome == "repeat" else 1)
+        passing = hits.ge(plan.get("minimum", 2 if outcome == "repeat" else 1))
     groups = passing.groupby(labels, sort=True)
     qualified, entities = groups.sum(), groups.size()
     matched = hits.groupby(labels).sum()

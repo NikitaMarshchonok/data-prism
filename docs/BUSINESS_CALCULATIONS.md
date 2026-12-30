@@ -28,6 +28,10 @@ joins and arbitrary instructions are outside the current plan.
 
 ## Conditions on individual entities
 
+See [thresholds and cohorts](ENTITY_THRESHOLDS.md) for worked examples
+of a record minimum combined with an average, pooled occupancy and
+repeat purchases after registration.
+
 The service chooses when to test the condition from the question. It
 first limits the rows to the requested period and filters. Within each
 requested segment it then applies one of the following plans.

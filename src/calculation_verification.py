@@ -281,6 +281,10 @@ def _audience_reference(frame, plan):
             metric = plan["event_metric"]
             amount = sum(Decimal(str(frame[plan["measure"]].iat[i])) for i in purchases)
             passed = _COMPARE[metric["compare"]](amount, Decimal(metric["threshold"]))
+        elif "minimum" in plan:
+            require(outcome in {"conversion", "frequency"})
+            require(isinstance(plan["minimum"], int) and plan["minimum"] > 0)
+            passed = hits >= plan["minimum"]
         else:
             passed = hits >= (2 if outcome == "repeat" else 1)
         groups[label].append((len(history), hits, passed))

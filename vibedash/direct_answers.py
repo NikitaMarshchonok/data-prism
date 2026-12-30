@@ -322,7 +322,7 @@ def _entity_wording(answer, ru, key, left, right, note):
             name = ("среднее" if mean else "сумма") if ru else ("average" if mean else "total")
             unit = "$" if answer.get("usd") else ""
             quantity = f"{name} {left} {metric['compare']} {unit}{metric['threshold']}"
-            if event == "record":
+            if event == "record" and threshold == "1":
                 test = quantity
             else:
                 test += (" и " if ru else " and ") + quantity
@@ -365,7 +365,7 @@ def _entity_wording(answer, ru, key, left, right, note):
         if "matching_rows" in row:
             hits = int(row["matching_rows"])
             note += f" Подходящих строк — {hits}." if ru else f" {hits} rows matched."
-            if "frequency_qualified" in row and answer["event"] != "record":
+            if "frequency_qualified" in row and (answer["event"] != "record" or threshold != "1"):
                 n = int(row["frequency_qualified"])
                 note += (f" Условие по числу событий выполнили {n}." if ru else
                          f" {n} met the frequency condition before the value check.")
@@ -405,8 +405,17 @@ def _audience_wording(answer, ru, key):
         first = answer["entry_period"]
         audience = f"{answer['entry_event']} ({first})"
         condition = f"{answer['target_event']} ({period})"
-    elif outcome == "repeat":
-        condition = "минимум две покупки" if ru else "at least two purchases"
+        if minimum := answer.get("minimum"):
+            event = answer["target_event"]
+            condition = (f"минимум {minimum} событий «{event}» ({period})" if ru else
+                         f"at least {minimum} “{event}” event{'s' if minimum != 1 else ''} ({period})")
+    elif outcome in {"repeat", "frequency"}:
+        if outcome == "frequency":
+            minimum = answer["minimum"]
+            condition = (f"минимум {minimum} событий «{answer['target_event']}»" if ru else
+                         f"at least {minimum} “{answer['target_event']}” event" + ("s" if minimum != 1 else ""))
+        else:
+            condition = "минимум две покупки" if ru else "at least two purchases"
         if period:
             audience += f" ({period})"
     elif outcome == "return":

@@ -11,9 +11,10 @@ from src.event_aggregates import aggregate_request, bind_aggregate
 
 
 _REQUEST = re.compile(
-    r"(?:(?P<count>how many|count|сколько)|(?:what )?(?:share|percentage|percent|fraction|proportion) of|"
+    r"(?:(?P<count>how many|count|сколько|число)|(?:what )?(?:share|percentage|percent|fraction|proportion) of|"
     r"(?:какая )?доля|(?:какой )?процент) (?:all |distinct |unique |всех )?"
-    r"(?P<active>active |активных )?(?P<entity>customers|users|buyers|clients|клиентов|пользователей|покупателей|[\w-]+ID)"
+    r"(?P<active>active |активных )?(?P<entity>customers|users|buyers|clients|клиентов|пользователей|покупателей|"
+    r"listeners|слушателей|subscribers|leads|subjects|[\w-]+ID)"
     r",? (?P<body>.+)", re.I)
 _MONTH = r"(?:[a-zа-яё]+(?: \d{4})?|\d{4}-\d{2})"
 _BUY = r"(?:purchased|bought(?: something)?|made a purchase|совершил[аи]? покупку|купил[аи]?)"
@@ -25,6 +26,21 @@ _COHORT = re.compile(
 _PAIR = re.compile(
     rf"(?:who had|with) (?:an? )?([\w-]+) event in ({_MONTH}),? "
     rf"(?:then )?had (?:an? )?([\w-]+) event in ({_MONTH})", re.I)
+_ANCHORED_PAIR = re.compile(
+    rf"with ([a-z]+) in ({_MONTH}) and a subsequent ([a-z]+) in ({_MONTH}) among \2 \1s", re.I)
+_NUMBERS = {"one": 1, "two": 2, "three": 3, "два": 2, "две": 2, "двух": 2, "три": 3, "трех": 3, "трёх": 3}
+_MINIMUM = rf"(?:at least|no fewer than|не менее|как минимум|минимум) (\d{{1,6}}|{'|'.join(_NUMBERS)})"
+_ENTRY = re.compile(
+    rf"(?:who |with |которые )?(started a trial|signed up|registered|зарегистрировались|зарегистрированных|"
+    rf"начали пробный период) (?:in|в) ({_MONTH}),? (?:then |затем )?"
+    rf"(?:(subscribed|made a purchase|bought something|оформили подписку|совершил[аи]? покупку)|"
+    rf"(?:made|placed|совершил[аи]?) {_MINIMUM} (?:purchases|покупки|покупок)) (?:in|в) ({_MONTH})", re.I)
+_EVENTS = re.compile(
+    rf"(?:with|had|с) {_MINIMUM} (?:([\w-]+) events?|events? where (EventType|EventKind|Action|Event) = ([\w-]+))"
+    rf"(?: (?:in|during|в|за) ({_MONTH}))?", re.I)
+_SUBSCRIBED = re.compile(
+    rf"(?:subscribed|оформили подписку) (?:at least twice|{_MINIMUM} (?:times?|раз|раза))"
+    rf"(?: (?:in|during|в) ({_MONTH})| за весь период)?", re.I)
 _REPEAT = re.compile(
     rf"(?:made (?:a )?repeat purchases?|purchased (?:again|more than once|at least twice)|"
     rf"bought (?:again|more than once)|совершил[аи]? повторную покупку|купил[аи]? повторно)"
@@ -35,14 +51,20 @@ _RETURN = re.compile(
 _LABELS = {
     "purchase": {"sale", "sold", "purchase", "продажа", "покупка"},
     "registration": {"registration", "registered", "signup", "signedup", "регистрация"},
+    "trial": {"trial", "trialstart", "trialstarted"},
+    "subscription": {"subscribe", "subscription", "subscribed", "подписка"},
     "return": {"return", "returned", "возврат"},
 }
 _ENTITY = {"customers": "Customer", "клиентов": "Customer", "users": "User", "пользователей": "User",
-           "clients": "Client", "buyers": "Buyer", "покупателей": "Buyer"}
+           "clients": "Client", "buyers": "Buyer", "покупателей": "Buyer", "listeners": "Listener",
+           "слушателей": "Listener", "subscribers": "Subscriber", "leads": "Lead", "subjects": "Subject"}
 
 
 def parse_audience(text):
-    front = re.fullmatch(r"among (.+), (what (?:percentage|share|fraction|percent)) (.+)", text, re.I)
+    if match := re.fullmatch(rf"((?:какой )?процент|(?:какая )?доля) зарегистрировавшихся в ({_MONTH}) "
+                             r"(клиентов|пользователей) (.+)", text, re.I):
+        text = f"{match[1]} {match[3]} зарегистрировались в {match[2]} {match[4]}"
+    front = re.fullmatch(r"(?:among|of) (?:the )?(.+), (what (?:percentage|share|fraction|percent)) (.+)", text, re.I)
     if front:
         text = f"{front[2]} of {front[1]} {front[3]}"
     text, *group = re.split(r" (?:by|по) (?=[\w-]+$)", text, flags=re.I)
@@ -65,6 +87,26 @@ def parse_audience(text):
                 or result[0] not in {"record", "purchase"} or not result[1].get("money")):
             return None
         return dict(plan, outcome="spend", event_metric=result[1])
+    if match := _EVENTS.fullmatch(body):
+        raw, event, field, literal, period = match.groups()
+        target = event or literal
+        if buyers and target.lower() != "purchase":
+            return None
+        return _frequency(plan, raw, period, target_name=target, requested_field=field)
+    if not buyers and (match := _SUBSCRIBED.fullmatch(body)):
+        return _frequency(plan, match[1] or "2", match[2], target_action="subscription")
+    if not buyers and (match := _ENTRY.fullmatch(body)):
+        start, first, action, raw, last = match.groups()
+        trial = start.lower() in {"started a trial", "начали пробный период"}
+        subscription = (action or "").lower() in {"subscribed", "оформили подписку"}
+        if raw:
+            minimum = _number(raw)
+            if not minimum:
+                return None
+            plan["minimum"] = minimum
+        return dict(plan, base="events" if trial else "registered", outcome="conversion",
+                    entry_action="trial" if trial else "registration", entry_period=first, period=last,
+                    target_action="subscription" if subscription else "purchase")
     if match := _REPEAT.fullmatch(body):
         return dict(plan, outcome="repeat", period=match[1])
     if match := _COHORT.fullmatch(body):
@@ -74,15 +116,27 @@ def parse_audience(text):
         if match["again"] and plan["base"] == "registered":
             return None
         return dict(plan, outcome="conversion", entry_period=match["first"], period=match["last"])
-    if not buyers and (pair := _PAIR.fullmatch(body)):
+    if not buyers and (pair := _PAIR.fullmatch(body) or _ANCHORED_PAIR.fullmatch(body)):
         return dict(plan, base="events", outcome="conversion", entry_name=pair[1], entry_period=pair[2],
                     target_name=pair[3], period=pair[4])
+    if re.fullmatch(r"with a purchase followed by a return for the same (?:ProductID|ItemID|SKU)", body, re.I):
+        return dict(plan, outcome="return", same_item=True, requested_item=body.split()[-1])
     if _RETURN.fullmatch(body):
         return dict(plan, outcome="return", same_item=True)
     if re.fullmatch(r"(?:first )?(?:purchased|made a purchase) and (?:then|later) "
                     r"(?:made a return|returned something)", body, re.I):
         return dict(plan, outcome="return", same_item=False)
     return None
+
+
+def _number(raw):
+    return int(raw) if raw.isdecimal() else _NUMBERS[raw.lower()]
+
+
+def _frequency(plan, raw, period, **options):
+    minimum = _number(raw)
+    if minimum:
+        return dict(plan, outcome="frequency", minimum=minimum, period=period, **options)
 
 
 def _one(roles, names, role, code="metric_column", optional=False):
@@ -125,17 +179,21 @@ def bind_audience(plan, frame, roles, units):
     names = [entity] if entity.lower().endswith("id") else [
         stem + suffix for stem in stems for suffix in ("ID", "Key", "Number")]
     plan["key"] = _one(roles, names, {"identifier"})
-    field = plan["measure"] = _one(roles, ["EventType", "Event", "EventKind", "TransactionType", "Kind", "Action"],
-                                   {"category"}, "event_column")
+    requested = plan.pop("requested_field", None)
+    names = [requested] if requested else ["EventType", "Event", "EventKind", "TransactionType", "Kind", "Action"]
+    field = plan["measure"] = _one(roles, names, {"category"}, "event_column")
     values = frame[field].dropna().astype(str).str.strip().unique()
-    plan["target_event"] = _label(values, "purchase", plan.pop("target_name", None))
+    target = plan.pop("target_action", "purchase")
+    literal = plan.pop("target_name", None)
+    plan["target_event"] = _label(values, target, literal)
     plan["event_field"] = field
     event_id = _one(roles, ["EventID", "TransactionID", "EventKey"], {"identifier"}, "metric_grain", optional=True)
     if event_id:
         if event_id == plan["key"]:
             raise FilterIssue("metric_grain")
         plan["event_id"] = event_id
-    if plan["base"] != "events":
+    purchase = literal.casefold() == "purchase" if literal else target == "purchase"
+    if purchase:
         order = _one(roles, ["OrderID", "OrderKey", "PurchaseID"], {"identifier"}, "metric_grain", optional=True)
         if order and order == plan["key"]:
             raise FilterIssue("metric_grain")
@@ -146,11 +204,13 @@ def bind_audience(plan, frame, roles, units):
     if outcome == "return":
         plan["returned"] = _label(values, "return")
         if plan["same_item"]:
-            plan["item"] = _one(roles, ["ProductID", "ItemID", "SKU"], {"identifier", "category"}, "audience_item")
+            requested = plan.pop("requested_item", None)
+            fields = [requested] if requested else ["ProductID", "ItemID", "SKU"]
+            plan["item"] = _one(roles, fields, {"identifier", "category"}, "audience_item")
     if outcome == "conversion":
-        action = "registration" if plan["base"] == "registered" else "purchase"
+        action = plan.pop("entry_action", "registration" if plan["base"] == "registered" else "purchase")
         plan["entry_event"] = _label(values, action, plan.pop("entry_name", None))
-    if outcome == "repeat" and not plan.get("period"):
+    if outcome in {"repeat", "frequency"} and not plan.get("period"):
         return
     date = plan["date"] = _one(roles, ["Date", "EventDate", "EventTime", "Timestamp", "TransactionDate",
                                       "OccurredAt", "EventTimestamp"], {"temporal"}, "filter_date")
