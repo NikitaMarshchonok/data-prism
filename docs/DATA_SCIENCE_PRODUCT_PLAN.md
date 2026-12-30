@@ -164,8 +164,18 @@ All 94 previous successes hold. Natural questions reach 9/60, direct
 questions 58/60 and controls 30/30. The three additional answers cover
 harvest weight, training time and donations. These are known cases.
 
-Next, test questions where the population and the qualifying subset
-have different conditions. Make the denominator explicit in the answer.
+Stage 18 selects an [audience](BUSINESS_CALCULATIONS.md#audiences-and-follow-up-events)
+by ID before testing follow-up events. The report gives both counts
+for a share. The same two repeat customers represent 2/6 of all observed
+customers and 2/4 of buyers in the test log. Separate checks cover
+month-to-month conversions, active buyers and subsequent returns.
+The existing 150-question replay remains at 97 correct and 53 misses,
+including 9/60 correct natural questions. This benchmark does not establish
+how well the new event questions generalize.
+
+Next, freeze unfamiliar questions and expected populations before
+changing the parser again. Include close pairs where only the denominator,
+event order, time window or segment definition differs.
 Track first-turn answers separately from answers after clarification.
 Use unseen tasks for the next generalization claim.
 

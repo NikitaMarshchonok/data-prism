@@ -395,6 +395,56 @@ def _entity_wording(answer, ru, key, left, right, note):
     return label, f"{key} ({test})", note
 
 
+def _audience_wording(answer, ru, key):
+    """Name the population and the outcome separately in the visible result."""
+    outcome, base = answer["outcome"], answer["base"]
+    audience = ("покупателей" if ru else "buyers") if base == "buyers" else (
+        "всех объектов в данных" if ru else "all observed IDs")
+    period = answer.get("period")
+    if outcome == "conversion":
+        first = answer["entry_period"]
+        audience = f"{answer['entry_event']} ({first})"
+        condition = f"{answer['target_event']} ({period})"
+    elif outcome == "repeat":
+        condition = "минимум две покупки" if ru else "at least two purchases"
+        if period:
+            audience += f" ({period})"
+    elif outcome == "return":
+        condition = ("возврат после покупки" if ru else "return after purchase")
+        if answer.get("item"):
+            condition += (" того же товара" if ru else " of the same item") + f" ({answer['item']})"
+    else:
+        test = answer["event_metric"]
+        audience = ("активных покупателей" if ru else "active buyers") if base == "buyers" else (
+            "активных клиентов" if ru else "active customers")
+        amount = ("$" if answer.get("usd") else "") + test["threshold"]
+        condition = ("сумма покупок" if ru else "purchase total") + f" {test['compare']} {amount}"
+        condition += f" ({answer['start']} – {answer['end']})"
+    label = ("Доля" if ru else "Share of") if answer["output"] == "share" else ("Количество" if ru else "Count of")
+    note = (f"Каждый {key} учтён один раз по событиям из {answer['event_field']}. " if ru else
+            f"Each eligible {key} counts once. Used observed events in {answer['event_field']}. ")
+    if answer.get("date"):
+        span = f"{answer['date']} ({answer['observed_from']} – {answer['observed_to']})"
+        note += (f"Даты в таблице — {span}. Полнота журнала не подтверждена. " if ru else
+                 f"Observed dates in {span}. The log may have gaps. ")
+    if outcome == "spend":
+        note += (f"Статус по {answer['status']}. Три месяца до последней даты в таблице включительно. " if ru else
+                 f"Used {answer['status']} and the three months ending on the latest observed date. ")
+    if outcome == "return":
+        note += ("Совпадающие отметки времени не доказывают порядок. " if ru else
+                 "Only strictly later returns count. Tied timestamps do not establish order. ")
+    if answer.get("group"):
+        note += ("Группа определяется при отборе аудитории. " if ru else "Groups use the entry segment. ")
+    if not answer.get("event_id"):
+        note += ("Каждая строка считается отдельным событием. " if ru else "Assumed one event per row. ")
+    for row in answer["rows"]:
+        if row["label"]:
+            note += f" {row['label']} — "
+        n, d = row["qualified"], row["entities"]
+        note += f"Условие выполнили {n} из {d}. " if ru else f"{n} of {d} qualified. "
+    return label, f"{audience} ({key}) — {condition}", note.strip()
+
+
 def _business_wording(answer, ru):
     """Explain the order of operations from the same aggregates as the answer."""
     kind = answer["kind"]
@@ -406,6 +456,8 @@ def _business_wording(answer, ru):
     other = quote("other") if answer.get("other") else ""
     used, matched = answer["used"], answer["matched"]
     note = f"Учтено строк {used} из {matched}." if ru else f"Used {used} of {matched} rows in scope."
+    if kind == "entity_audience":
+        return _audience_wording(answer, ru, key)
     if kind == "entity_analysis":
         return _entity_wording(answer, ru, key, metric, other, note)
     if kind in {"entity_mean", "entity_count"}:

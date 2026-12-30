@@ -222,7 +222,83 @@ def _group_result(plan, left, right, ids, hits, overall):
     return _fraction(fsum(left), fsum(right))
 
 
+def _audience_reference(frame, plan):
+    """Rebuild each history by position, independent of the vectorized masks."""
+    histories = defaultdict(list)
+    for i, key in enumerate(frame[plan["key"]]):
+        histories[_label(key)].append(i)
+    events = [_label(v) for v in frame[plan["event_field"]]]
+    dates = as_times(frame[plan["date"]]).tolist() if plan.get("date") else None
+    if dates:
+        require(min(dates).date().isoformat() == plan["observed_from"])
+        require(max(dates).date().isoformat() == plan["observed_to"])
+    groups = defaultdict(list)
+    outcome = plan["outcome"]
+    for history in histories.values():
+        if plan.get("event_id"):
+            require(len({_label(frame[plan["event_id"]].iat[i]) for i in history}) == len(history))
+        if plan.get("order_key"):
+            orders = [_label(frame[plan["order_key"]].iat[i]) for i in history if events[i] == plan["target_event"]]
+            require(len(set(orders)) == len(orders))
+        if outcome == "spend":
+            states = {_label(frame[plan["status"]].iat[i]) for i in history}
+            require(len(states) == 1)
+            if plan["active"] not in states:
+                continue
+        members, purchases = [], []
+        for i in history:
+            if outcome == "spend" and not plan["start"] <= dates[i].date().isoformat() <= plan["end"]:
+                continue
+            month = dates[i].strftime("%Y-%m") if dates else None
+            if outcome == "conversion":
+                if month == plan["entry_period"] and events[i] == plan["entry_event"]:
+                    members.append(i)
+            elif not plan.get("period") or month == plan["period"]:
+                if plan["base"] == "all" or events[i] == plan["target_event"]:
+                    members.append(i)
+            if events[i] == plan["target_event"] and (not plan.get("period") or month == plan["period"]):
+                purchases.append(i)
+        if not members:
+            continue
+        label = ""
+        if plan["group"]:
+            labels = {_label(frame[plan["group"]].iat[i]) for i in members}
+            require(len(labels) == 1)
+            label = labels.pop()
+        hits = len(purchases)
+        if outcome == "return":
+            seen, hits = set(), 0
+            # Process tied returns before purchases. An equal timestamp proves no order.
+            for i in sorted(history, key=lambda i: (dates[i], events[i] == plan["target_event"])):
+                if events[i] not in {plan["returned"], plan["target_event"]}:
+                    continue
+                item = _label(frame[plan["item"]].iat[i]) if plan.get("item") else None
+                if events[i] == plan["target_event"]:
+                    seen.add(item)
+                elif item in seen:
+                    hits += 1
+        if outcome == "spend":
+            metric = plan["event_metric"]
+            amount = sum(Decimal(str(frame[plan["measure"]].iat[i])) for i in purchases)
+            passed = _COMPARE[metric["compare"]](amount, Decimal(metric["threshold"]))
+        else:
+            passed = hits >= (2 if outcome == "repeat" else 1)
+        groups[label].append((len(history), hits, passed))
+    require(groups)
+    rows = []
+    for label, records in sorted(groups.items()):
+        counts, hits, passed = zip(*records)
+        n, d = sum(passed), len(records)
+        result = _fraction(n, d) if plan["output"] == "share" else dict(value=n)
+        rows.append(dict(result, label=label, count=sum(counts), matching_rows=sum(hits), qualified=n, entities=d))
+    rows.sort(key=lambda row: row["value"], reverse=True)
+    return dict(plan, total=len(frame), matched=len(frame), used=sum(row["count"] for row in rows),
+                group_count=len(rows), selected_count=len(rows), rows=rows[:10])
+
+
 def _reference(frame, plan):
+    if plan.get("kind") == "entity_audience":
+        return _audience_reference(frame, plan)
     op, group = plan["operation"], plan["group"]
     business = op == "business"
     positions = _selection(frame, range(len(frame)), plan.get("filters", []))

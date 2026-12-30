@@ -3,7 +3,7 @@
 import re
 
 from src.answer_filters import split_scope
-from src.column_semantics import business_columns, is_count_name, measurement_scales
+from src.column_semantics import business_columns, is_count_name, measurement_scales, named_columns
 
 
 _FIELD = r"[\w-]+(?: [\w-]+){0,4}"
@@ -15,10 +15,140 @@ _VOLUME = re.compile(rf"how many ({_FIELD}) did we (?:handle|receive|process){_T
 _FRONT = re.compile(r"((?:in|for|at|during|за|для|в) [\w-]+(?: [\w-]+){0,2}), ([^?!]+)", re.I)
 _GROUP = re.compile(r"(?:for each|for every|по каждому|по каждой) ([\w-]+), (.+)", re.I)
 _EXTREME = re.compile(rf"(?:what (?:was|is) (?:the )?)?(longest|shortest) ({_FIELD})", re.I)
+_PERIOD = r"((?: (?:in|during|в|за) (?:[a-zа-яё]+ )?\d{4}(?:-\d{2}){0,2})?)"
+_EACH = re.compile(r" (?:at|in|on|across|through|from) (?:each|every) ([\w-]+)$", re.I)
+
+
+def _derived(text, columns):
+    """Keep both operands of explicit differences, sums and ratios of totals."""
+    if m := re.fullmatch(r"how much ([\w-]+) (?:was left|remained) after (?:deducting|subtracting) "
+                         r"([\w-]+(?: [\w-]+)?)", text, re.I):
+        return f"total {m[1]} minus {m[2]}"
+    if m := re.fullmatch(r"(?:how much|what) (?:was |is )?(?:left|remained) (?:of|from) "
+                         r"(?:the )?(?:total )?([\w-]+) after (?:deducting |subtracting )?([\w-]+)", text, re.I):
+        return f"total {m[1]} minus {m[2]}"
+    if m := re.fullmatch(r"(?:what (?:was|is) )?(?:the )?(?:total )?([\w-]+) "
+                         r"(?:net of|after deducting) ([\w-]+)", text, re.I):
+        return f"total {m[1]} minus {m[2]}"
+    if m := re.fullmatch(r"(?:сколько осталось от|остаток от) ([\w-]+) после вычета ([\w-]+)", text, re.I):
+        return f"сумма {m[1]} минус {m[2]}"
+    if m := re.fullmatch(r"(?:what (?:is|was) )?(?:the )?combined (?:total|sum) of "
+                         r"([\w-]+) and ([\w-]+)", text, re.I):
+        return f"total {m[1]} plus {m[2]}"
+    if m := re.fullmatch(r"how much did (?:each|every) ([\w-]+) (?:earn|generate|bring in) "
+                         r"from ([\w-]+) and ([\w-]+) (?:combined|together)", text, re.I):
+        left, right = m[2] + " revenue", m[3] + " revenue"
+        if named_columns(left, columns) and named_columns(right, columns):
+            return f"total {left} plus {right} by {m[1]}"
+    if m := re.fullmatch(r"(?:what (?:percentage|percent|share) of (?:the )?total|какой процент от суммы) "
+                         r"([\w-]+) (?:is|was|составляет) (?:the total|сумма) ([\w-]+)", text, re.I):
+        return f"rate of {m[2]} / {m[1]}"
+    return None
+
+
+def _repeat(text):
+    """A buyer denominator always requires a purchase. Observed customers need not buy."""
+    if m := re.fullmatch(r"(?:what )?(percentage|share|fraction|percent) of (all customers|buyers) "
+                         r"(?:made at least two purchases|purchased at least twice|bought at least twice|"
+                         r"made a second purchase)(?: during the entire period)?", text, re.I):
+        return f"what {m[1]} of {m[2]} made a repeat purchase"
+    if m := re.fullmatch(r"among (?:customers who (?:bought (?:anything|something)|made a purchase)|buyers), "
+                         r"what (percent|percentage|share) (?:came back for a second purchase|purchased again|"
+                         r"bought at least twice)", text, re.I):
+        return f"what {m[1]} of buyers made a repeat purchase"
+    if m := re.fullmatch(r"(?:какой процент|какая доля) (всех клиентов|покупателей) "
+                         r"(?:совершил[аи]?|сделал[аи]?) (?:не менее|как минимум|хотя бы) две покупки", text, re.I):
+        return f"какой процент {m[1]} совершил повторную покупку"
+    if m := re.fullmatch(r"how many (customers|users|clients) (?:bought|purchased) (a product|an item) "
+                         r"and (?:then|later) returned that same (product|item)", text, re.I):
+        return f"how many {m[1]} bought a product and then returned it"
+    return None
+
+
+def _aggregate(text, columns):
+    """Capture the operation and all its arguments. Do not splice CSV headers into a question."""
+    if m := re.fullmatch(rf"how much ({_FIELD}) did (?:each|every) ([\w-]+) (?:{_EARN})"
+                         rf"( on average| in total| altogether)?{_PERIOD}", text, re.I):
+        op = "average" if (m[3] or "").lower() == " on average" else "total"
+        if business_columns(m[1], columns):
+            return f"{op} {m[1]} by {m[2]}{m[4]}"
+    if m := re.fullmatch(rf"сколько (выручки|дохода) (?:прин[её]с(?:ла|ло)?|дал[ао]?) "
+                         rf"кажд(?:ый|ая|ое) ([\w-]+)( в среднем| в сумме)?{_PERIOD}", text, re.I):
+        op = "average" if (m[3] or "").lower() == " в среднем" else "total"
+        return f"{op} {m[1]} by {m[2]}{m[4]}"
+    # A named volume is different from counting objects or qualifying events.
+    volume = re.fullmatch(r"how many ([\w-]+) (?:came out of|were recorded in|were there in) "
+                          r"(?:each|every) ([\w-]+) (?:in all|in total|altogether)", text, re.I)
+    if volume and named_columns(volume[1], columns) and _single_row(volume[1].removesuffix("s"), columns):
+        return f"total {volume[1]} by {volume[2]}"
+    summed = re.fullmatch(r"(?:give me |show me )?(?:the )?number of ([\w-]+) "
+                          r"(printed|processed|recorded|sold|delivered) (?:at|by|in) each ([\w-]+), "
+                          r"summed over (?:records|orders|rows|jobs)", text, re.I)
+    if summed:
+        qualified = f"{summed[1]} {summed[2]}"
+        if named_columns(qualified, columns):
+            return f"total {qualified} by {summed[3]}"
+        if summed[2].lower() == "recorded" and named_columns(summed[1], columns):
+            return f"total {summed[1]} by {summed[3]}"
+
+    if m := re.fullmatch(rf"how much ({_FIELD}) did (we|[\w-]+) (?:{_EARN}) "
+                         rf"(?:from|on) ([\w-]+){_PERIOD}", text, re.I):
+        subject = "" if m[2].lower() == "we" else f" for {m[2]}"
+        if business_columns(m[1], columns) and not named_columns(m[3] + " " + m[1], columns):
+            return f"total {m[1]}{subject} for {m[3]}{m[4]}"
+    if m := re.fullmatch(rf"what did ([\w-]+) (?:earn|generate|bring in) in ([\w-]+) revenue{_PERIOD}", text, re.I):
+        # A dedicated component and a category of general revenue can compete.
+        if named_columns("revenue", columns) and not named_columns(m[2] + " revenue", columns):
+            return f"total revenue for {m[1]} for {m[2]}{m[3]}"
+    if m := re.fullmatch(rf"how much did ({_FIELD}) (?:at|in|from) ([\w-]+) (?:{_EARN}){_PERIOD}", text, re.I):
+        measure = m[1]
+        if measure.lower().endswith(" sales") and not named_columns(measure, columns):
+            measure = measure[:-6] + " revenue"
+        if named_columns(measure, columns) and measure.lower().endswith("revenue"):
+            return f"total {measure} for {m[2]}{m[3]}"
+    if m := re.fullmatch(rf"сколько (выручки|дохода) (?:прин[её]с(?:ла|ли|ло)?|дал[аои]?) "
+                         rf"([\w-]+)(?: (?:в|из|для) ([\w-]+))?{_PERIOD}", text, re.I):
+        second = f" for {m[3]}" if m[3] else ""
+        return f"total {m[1]} for {m[2]}{second}{m[4]}"
+    if m := re.fullmatch(rf"(?:сколько составил[аи]?|чему равн[аы]?) "
+                         rf"(выручка|затраты|сумма) (?:в|для) ([\w-]+){_PERIOD}", text, re.I):
+        return f"total {m[1]} for {m[2]}{m[3]}"
+    if m := re.fullmatch(rf"сколько (выручки|затрат) (?:приходится|пришлось) на кажд(?:ый|ую) ([\w-]+)"
+                         rf"{_PERIOD}", text, re.I):
+        return f"total {m[1]} by {m[2]}{m[3]}"
+
+    if m := re.fullmatch(rf"how (?:many|much) ({_FIELD}) (?:were|was) (?:there )?in the "
+                         r"(largest|smallest|average) (row|record|assignment|job|batch|order)", text, re.I):
+        if _single_row(m[3], columns) and business_columns(m[1], columns):
+            op = {"largest": "maximum", "smallest": "minimum", "average": "average"}[m[2].lower()]
+            return f"{op} {m[1]}"
+    if m := re.fullmatch(rf"how much ({_FIELD}) did (?:the|an) average "
+                         rf"(row|record|sailing|job|batch|order) (?:{_EARN})", text, re.I):
+        if _single_row(m[2], columns) and business_columns(m[1], columns):
+            return f"average {m[1]}"
+    if m := re.fullmatch(rf"how much did ({_FIELD}) (?:{_EARN}) on average per (?:row|record)", text, re.I):
+        if named_columns(m[1] + " revenue", columns):
+            return f"average {m[1]} revenue"
+    if m := re.fullmatch(rf"(?:what was|what is|what's) (?:the )?(median|average|total) "
+                         rf"(cost|revenue|amount|profit) (?:at|from) ([\w-]+){_PERIOD}", text, re.I):
+        return f"{m[1]} {m[2]} for {m[3]}{m[4]}"
+    if m := re.fullmatch(rf"(?:how many|count the) (?:different|distinct|unique) ([\w-]+) "
+                         rf"(?:appear|appeared|were recorded|are there|were there){_PERIOD}", text, re.I):
+        return f"count distinct {m[1]}{m[2]}"
+    return None
+
+
+def _single_row(noun, columns):
+    """Avoid treating a line as a whole order or job when a separate key is present."""
+    return noun.lower() in {"row", "record"} or not any(
+        named_columns(name, columns) for name in (
+            noun, noun + "ID", noun + "Key", noun + "Number", noun + "Count", "LineID", "LineItemID"))
 
 
 def _request(text, columns):
     """Recognize complete requests, retaining any following population or group."""
+    if aggregate := _repeat(text) or _derived(text, columns) or _aggregate(text, columns):
+        return aggregate
     if match := _AMOUNT.fullmatch(text):
         measure, subject, tail = match.groups()
         location = "" if subject.casefold() == "we" else f" for {subject}"
@@ -44,6 +174,8 @@ def normalize_question(text, columns):
     text = re.sub(r"^(?:назови|укажи|подскажи|(?:please )?(?:(?:could|can) you )?(?:tell|show) me) ",
                   "", text, flags=re.I)
     text = re.sub(r"((?:за|в) [а-яё]+ \d{4}) года\b", r"\1", text, flags=re.I)
+    text = re.sub(r"^число (?=уникальных |различных |разных )", "количество ", text, flags=re.I)
+    text = re.sub(r"^число строк (?=где )", "количество строк ", text, flags=re.I)
     group = front = ""
     if match := _GROUP.fullmatch(text):
         group, text = match.groups()
@@ -53,6 +185,11 @@ def normalize_question(text, columns):
                   "", text, flags=re.I)
     if not group and (tail := re.search(r" (?:broken down by|for each|for every|grouped by) ([\w-]+)$", text, re.I)):
         group, text = tail[1], text[:tail.start()]
+    if not group and (tail := _EACH.search(text)):
+        # Only detach a new group suffix if the entire remaining request is understood.
+        body = text[:tail.start()]
+        if aggregate := _derived(body, columns) or _aggregate(body, columns):
+            group, text = tail[1], aggregate
     text = _request(text, columns)
     text = re.sub(r"^(?:on )?how many (?:rows|records) (?:had|were|have) (?=.*\d)", "count rows where ",
                   text, flags=re.I)

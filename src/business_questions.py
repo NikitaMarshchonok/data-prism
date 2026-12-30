@@ -3,6 +3,7 @@
 import re
 
 from src.answer_filters import split_scope
+from src.audience_questions import parse_audience
 from src.column_semantics import business_columns, named_columns
 from src.event_questions import parse_event
 
@@ -214,6 +215,8 @@ def parse_business(text, columns):
             return _invalid()
         plan["budget_basis"] = "entity" if policy[1].lower().endswith("id") else "row"
         return plan
+    if audience := parse_audience(text):
+        return _plan("entity_audience", "", **audience)
     if plan := _entity_analysis(text):
         return plan
     if event := parse_event(text):

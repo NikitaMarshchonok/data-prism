@@ -119,6 +119,41 @@ For an aggregate duration expressed in hours, the service can convert
 the threshold to minutes when the only compatible field uses minutes.
 The report shows the threshold in the field's units.
 
+### Audiences and follow-up events
+
+Use one row per event, a stable entity ID and one event label column
+such as `EventType`. For dated questions, include one event date or
+timestamp column. Use explicit years if the table spans several years.
+The report shows the range of observed dates. Missing history can make
+a conversion or repeat rate too low even when the arithmetic is correct.
+
+- **Repeat purchase.** Count distinct IDs with at least two purchase
+  events. “All customers” includes every customer observed in scope.
+  “Buyers” includes only IDs with at least one purchase in scope.
+  In a named month, both purchases must be in that month.
+- **Cohort conversion.** Select IDs with the entry event in the first
+  month. Check each ID for the follow-up event in the later month.
+  Multiple target events still count as one conversion. Entry records
+  determine the segment, even when the customer moves. Conflicting
+  entry segments block the grouped result. An empty cohort has no rate.
+- **Active buyers.** Require a consistent, explicit Active label in a
+  customer status field and at least one purchase in the selected window.
+  Active customers can have zero purchases. The three-month window ends
+  on the latest event date in the file, inclusive. It starts one day
+  after that date shifted back three calendar months. A file ending on
+  March 31 therefore uses January 1 through March 31. Spend is the sum
+  of purchase amounts. Refunds do not reduce this gross amount.
+- **Returns.** A return must be strictly later than a purchase by that
+  ID. Ties do not establish order. “Returned it” additionally requires
+  the same ProductID, ItemID or SKU. A product match cannot establish
+  which individual unit or order was returned.
+
+Repeated event IDs for one entity and repeated purchase lines for the
+same order are rejected when those keys are present. Without event keys,
+check the one-event-per-row assumption yourself. The verifier rebuilds
+histories using individual records and checks the reported counts and
+fractions. The report contains group totals without individual IDs.
+
 ## Reading the result
 
 - The filter note describes the initial population. The explanation gives
@@ -202,6 +237,11 @@ check paid orders by channel on ten seeded tables (16200 through 16209).
 Run `python -m unittest discover -s tests -p 'test_event_aggregates.py' -v`
 to check event and entity thresholds in the web preview, including
 SQLite comparisons for sums and averages on seeds 17200 through 17209.
+
+Run `python -m unittest discover -s tests -p 'test_audience_questions.py' -v`
+to check entry and follow-up months, repeated purchases, active status,
+segment changes, timestamp ties and web results. The suite compares
+conversions and same-product returns with SQLite on seeds 18200–18209.
 
 Run `python -m unittest discover -s tests -p 'test_business_calculations.py' -v`
 for independent fixtures and web regressions. The [exam](BUSINESS_EXAM.md)

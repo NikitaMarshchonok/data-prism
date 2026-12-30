@@ -5,7 +5,7 @@ import re
 
 import pandas as pd
 
-from src.answer_filters import FilterIssue, filter_mask, resolve_filters, split_scope
+from src.answer_filters import FilterIssue, filter_mask, filter_rows, resolve_filters, split_scope
 from src.change_effect import as_times
 from src.column_semantics import (
     business_columns, column_terms, compatible_scales, currency_codes, is_rate_name, named_columns,
@@ -49,7 +49,25 @@ _ACTION = re.compile(
 _EVENTS = {
     "sale": {"sale", "purchase", "sold", "продажа", "покупка"},
     "return": {"return", "returned", "возврат"},
+    "signup": {"signup", "registration", "registered", "регистрация"},
+    "subscribe": {"subscribe", "subscription", "подписка"},
+    "enroll": {"enrollment", "enrolment", "enrolled", "зачисление"},
 }
+_ACTIONS = {
+    "signed up": "signup", "registered": "signup", "зарегистрировались": "signup",
+    "subscribed": "subscribe", "оформили подписку": "subscribe",
+    "enrolled": "enroll", "зачислены": "enroll",
+    "made a purchase": "sale", "purchased": "sale", "совершили покупку": "sale",
+}
+_ACTORS = {
+    "клиентов": "customer", "пользователей": "user", "слушателей": "listener",
+    "участников": "participant", "студентов": "student", "подписчиков": "subscriber",
+}
+_ACTIVITY = re.compile(
+    r"(?:(?:distinct|unique|different|разных|уникальных|различных) )?"
+    rf"([\w-]+) (?:who )?({'|'.join(_ACTIONS)})(?: \(([\w-]+)\))?"
+    r"(?: (?:through|at|in|via) each ([\w-]+))?"
+    r"( (?:in|during|в|за) (?:[a-zа-яё]+ )?\d{4}(?:-\d{2}){0,2})?", re.I)
 _EVENT_FIELDS = {"kind", "type", "event", "eventtype", "operation", "transactiontype", "transactionkind",
                  "action", "тип", "операция", "типоперации", "событие"}
 _DURATION = re.compile(r"(?:took |lasted )?(longer than|shorter than|over|under|at least|at most|"
@@ -92,6 +110,20 @@ def parse_metric(text):
     if not (count or share):
         return None
     body, group, trailing = _group((count or share)[1])
+    if count and (activity := _ACTIVITY.fullmatch(body)):
+        actor, action, label, segment, period = activity.groups()
+        event = _ACTIONS[action.lower()]
+        if (segment and group) or (period and trailing) or (label and label.casefold() not in _EVENTS[event]):
+            return plan("distinct", actor, invalid=True)
+        group = segment or group
+        return plan("distinct", actor, (period or "").strip(), actor=True, event=event, label=label)
+    if count and (handled := re.fullmatch(
+            r"(?:different |distinct |unique )?([a-z]+s) did each ([\w-]+) (?:handle|process|receive)"
+            r"( (?:in|during) (?:[a-z]+ )?\d{4}(?:-\d{2}){0,2})?", body, re.I)):
+        if group:
+            return plan("distinct", handled[1], invalid=True)
+        group = handled[2]
+        return plan("distinct", handled[1], (handled[3] or "").strip(), handled=True)
     if count and (assigned := _ASSIGNED.fullmatch(body)):
         entity, field, value, tail = assigned.groups()
         return plan("distinct", entity, f"where {field} = {value}{tail or ''}", assigned=True)
@@ -215,11 +247,39 @@ def _plural_id(noun, roles):
     """Only infer a regular plural when a single reviewed ID has no competing field."""
     if not re.fullmatch(r"[a-z]+s", noun, re.I) or business_columns(noun, roles):
         return None
-    singular = noun[:-1].casefold()
-    ids = _entity_id(singular, roles)
-    if len(ids) == 1 and roles[ids[0]] == "identifier" and not business_columns(singular, roles):
+    stems = _stems(noun)
+    ids = [c for stem in stems for c in _entity_id(stem, roles)]
+    if len(ids) == 1 and roles[ids[0]] == "identifier" and not any(business_columns(s, roles) for s in stems):
         return ids[0]
     return None
+
+
+def _stems(noun):
+    """Let the schema disambiguate e.g. companies, movies and classes."""
+    noun = noun.casefold()
+    stems = {noun.removesuffix("s")}
+    if noun.endswith("sses"):
+        stems.add(noun[:-2])
+    if noun.endswith("ies"):
+        stems.add(noun[:-3] + "y")
+    return stems
+
+
+def _actor_id(noun, roles):
+    """Count people only through an unambiguous reviewed key, never the number of events."""
+    word = noun.casefold()
+    if word == "people":
+        stems = {"person", "user", "customer", "client", "member"}
+    elif word in _ACTORS or word in _ENTITY:
+        stems = {_ACTORS.get(word) or _ENTITY[word]}
+    elif re.fullmatch("[a-z]+s", word) and not business_columns(noun, roles):
+        stems = _stems(word)
+    else:
+        raise FilterIssue("count_scope")
+    candidates = {c for stem in stems for c in roles if _key(c) in {stem + "id", stem + "key", stem + "number"}}
+    if len(candidates) != 1 or roles[next(iter(candidates))] != "identifier":
+        raise FilterIssue("metric_column")
+    return candidates.pop()
 
 
 def _count_issue(phrase, roles, default="count_scope"):
@@ -229,15 +289,16 @@ def _count_issue(phrase, roles, default="count_scope"):
     return FilterIssue("count_scope", identifier=key) if key else FilterIssue(default)
 
 
-def _event_filter(event, frame, roles):
+def _event_filter(event, frame, roles, *, label=None):
     """Bind an action only to a unique event label. Never infer purchases from positive amounts."""
     matches = []
+    allowed = {label.casefold()} if label else _EVENTS[event]
     for column, role in roles.items():
         if role != "category" or _key(column) not in _EVENT_FIELDS:
             continue
-        for label in frame[column].dropna().astype(str).str.strip().unique():
-            if label.casefold() in _EVENTS[event]:
-                matches.append(dict(column=column, op="in", values=[label]))
+        for value in frame[column].dropna().astype(str).str.strip().unique():
+            if value.casefold() in allowed:
+                matches.append(dict(column=column, op="in", values=[value]))
     if len(matches) != 1:
         raise FilterIssue("event_column")
     return matches[0]
@@ -259,6 +320,8 @@ def _check_grain(entity, frame, roles):
 
 def bind_metric(plan, frame, roles, units):
     op, measure = plan["operation"], plan["measure"]
+    actor = plan.pop("actor", False)
+    handled = plan.pop("handled", False)
     if plan.pop("invalid_count", False):
         phrase = plan.get("object_phrase", "")
         raise _count_issue(phrase, roles)
@@ -272,9 +335,21 @@ def bind_metric(plan, frame, roles, units):
         entity = None if literal else _ENTITY.get(measure.casefold())
         if assigned:
             entity = entity or measure.casefold()
-        if plan.get("event") and entity not in _BUYERS | {"user", "account"}:
+        if not actor and plan.get("event") and entity not in _BUYERS | {"user", "account"}:
             raise FilterIssue("count_scope")
-        if entity:
+        if handled:
+            # Count a named event in a log only with a reviewed event key.
+            # An order or customer can span several different events.
+            if any(_entity_id(s, roles) for s in _stems(measure)):
+                plan["measure"] = _actor_id(measure, roles)
+            elif measure.lower().endswith("ings") and not business_columns(measure, roles):
+                plan["measure"] = _field("EventID", roles, kind="identifier")
+                plan.setdefault("filters", []).append(_event_filter(None, frame, roles, label=measure[:-1]))
+            else:
+                raise FilterIssue("count_scope")
+        elif actor:
+            plan["measure"] = _actor_id(measure, roles)
+        elif entity:
             ids = _entity_id(entity, roles)
             if len(ids) != 1 or (assigned and roles[ids[0]] != "identifier"):
                 raise FilterIssue("metric_column")
@@ -287,10 +362,13 @@ def bind_metric(plan, frame, roles, units):
         elif not literal and measure.casefold().endswith("s") and not named_columns(measure, roles):
             if key := _plural_id(measure, roles):
                 plan["measure"] = key
-            elif _entity_id(measure[:-1].casefold(), roles):
+            elif any(_entity_id(s, roles) for s in _stems(measure)):
                 raise FilterIssue("metric_column")
             else:
-                plan["measure"] = _field(measure[:-1], roles, kind="category")
+                matches = {c for stem in _stems(measure) for c in business_columns(stem, roles)}
+                if len(matches) != 1 or roles[next(iter(matches))] != "category":
+                    raise FilterIssue("metric_column")
+                plan["measure"] = matches.pop()
         elif not literal and " " in measure and not business_columns(measure, roles):
             raise _count_issue(measure, roles, default="metric_column")
         else:
@@ -331,7 +409,7 @@ def bind_metric(plan, frame, roles, units):
     condition = plan.pop("condition", "")
     event = plan.pop("event", None)
     if event:
-        selection = _event_filter(event, frame, roles)
+        selection = _event_filter(event, frame, roles, label=plan.pop("label", None))
         if op == "distinct":
             plan.setdefault("filters", []).append(selection)
         else:
@@ -342,6 +420,11 @@ def bind_metric(plan, frame, roles, units):
             raise FilterIssue("metric_scope")
     elif op in {"value_share", "row_share"}:
         raise FilterIssue("metric_scope")
+    if actor or handled:
+        selected = filter_rows(frame, plan.get("filters", []))
+        ids = selected[plan["measure"]].astype("string").str.strip()
+        if ids.isna().any() or ids.eq("").any():
+            raise FilterIssue("metric_incomplete")
     plan["operation_source"] = "explicit"
 
 
