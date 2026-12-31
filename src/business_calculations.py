@@ -1,6 +1,7 @@
 """Bind a business question to reviewed columns and evaluate its ordered operations."""
 
 from decimal import Decimal, DecimalException, localcontext
+from fractions import Fraction
 import math
 import re
 
@@ -103,6 +104,9 @@ def bind_business(plan, frame, roles, units):
     if kind == "entity_analysis":
         _entity_fields(plan, roles)
     _filters(plan, frame, roles, units)
+    if plan.get("observation") == "class day":
+        plan["class_id"] = _field("ClassID", roles, "identifier")
+        plan["class_date"] = _field("ClassDate" if named_columns("ClassDate", roles) else "Date", roles, "temporal")
     if plan["group"]:
         plan["group"] = _field(plan["group"], roles, "category", plural=True)
     if kind == "entity_audience":
@@ -449,6 +453,10 @@ def calculate_business(frame, plan, total):
         raise FilterIssue("mixed_currency")
     if plan.get("grain") and _labels(frame, plan["grain"]).duplicated().any():
         raise FilterIssue("metric_grain")
+    if plan.get("class_id"):
+        dates = as_times(frame[plan["class_date"]]).dt.date
+        if dates.isna().any() or pd.MultiIndex.from_arrays([_labels(frame, plan["class_id"]), dates]).has_duplicates:
+            raise FilterIssue("metric_grain")
     if plan.get("campus") and _labels(frame, plan["campus"]).nunique() != 2:
         raise FilterIssue("calculation_scope")
     if plan.get("skip_score"):
@@ -507,7 +515,18 @@ def calculate_business(frame, plan, total):
             scores = numerator / denominator * (100 if kind == "rate" else 1)
             parts = numerator, denominator
         elif kind in {"comparison_share", "comparison_count"}:
-            selected = _OPS[plan["compare"]](left, right)
+            if "portion" in plan:
+                # Python integers avoid fixed-width overflow and preserve exact ties.
+                part = Fraction(plan["portion"])
+                a = frame[measure].map(lambda x: Decimal(str(x)))
+                b = frame[plan["other"]].map(lambda x: Decimal(str(x)))
+                if any(not (0 <= x <= y and y > 0 and x == int(x) and y == int(y)) for x, y in zip(a, b)):
+                    raise FilterIssue("share_invalid")
+                compare = _OPS[plan["compare"]]
+                selected = pd.Series([compare(int(x) * part.denominator, int(y) * part.numerator)
+                                      for x, y in zip(a, b)], index=frame.index)
+            else:
+                selected = _OPS[plan["compare"]](left, right)
             numerator = selected.groupby(labels, observed=True).sum()
             if kind == "comparison_share":
                 denominator = selected.groupby(labels, observed=True).size()

@@ -6,6 +6,7 @@ production reducers or their row filters. No intermediate records leave this mod
 
 from collections import defaultdict
 from decimal import Decimal, localcontext
+from fractions import Fraction
 from math import floor, fsum, isclose, isfinite, ulp
 import operator
 from statistics import median
@@ -163,7 +164,15 @@ def _business(plan, left, right, ids):
     if kind == "percentile":
         return dict(value=_percentile(a, plan["percentile"]))
     if kind in {"comparison_count", "comparison_share"}:
-        hits = sum(_COMPARE[plan["compare"]](x, y) for x, y in zip(a, b))
+        if "portion" in plan:
+            threshold = Fraction(plan["portion"])
+            hits = 0
+            for raw, base in zip(left, right):
+                x, y = Fraction(str(raw)), Fraction(str(base))
+                require(x.denominator == y.denominator == 1 and 0 <= x <= y and y > 0)
+                hits += _COMPARE[plan["compare"]](x / y, threshold)
+        else:
+            hits = sum(_COMPARE[plan["compare"]](x, y) for x, y in zip(a, b))
         return dict(value=hits, count=hits) if kind == "comparison_count" else _fraction(hits, len(a))
     combine = {"add": operator.add, "subtract": operator.sub}[kind]
     amounts = [combine(Decimal(str(x)), Decimal(str(y))) for x, y in zip(left, right)]
@@ -316,6 +325,9 @@ def _reference(frame, plan):
     exams = frame[plan["exam_id"]].tolist() if plan.get("exam_id") else None
     events = frame[plan["event_id"]].tolist() if plan.get("event_id") else None
     grain = frame[plan["grain"]].tolist() if plan.get("grain") else None
+    if plan.get("class_id"):
+        classes = frame[plan["class_id"]].tolist()
+        days = as_times(frame[plan["class_date"]]).dt.date.tolist()
     left = None
     text_ids = False
     if op not in ROW_METRICS:
@@ -339,6 +351,10 @@ def _reference(frame, plan):
             require(key not in unique)
             unique.add(key)
         if business:
+            if plan.get("class_id"):
+                identity = (_label(classes[i]), days[i])
+                require(pd.notna(days[i]) and identity not in unique)
+                unique.add(identity)
             if "skipped" in meta and (pd.isna(raw) or (plan.get("skip") and pd.isna(right[i]))):
                 meta["skipped"] += 1
                 continue

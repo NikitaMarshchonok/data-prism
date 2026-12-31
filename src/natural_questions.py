@@ -185,7 +185,8 @@ def normalize_question(text, columns):
                   "", text, flags=re.I)
     text = re.sub(r"((?:за|в) [а-яё]+ \d{4}) года\b", r"\1", text, flags=re.I)
     text = re.sub(r"^число (?=уникальных |различных |разных )", "количество ", text, flags=re.I)
-    text = re.sub(r"^число строк (?=где )", "количество строк ", text, flags=re.I)
+    text = re.sub(r"^число строк (?=где |с )", "количество строк ", text, flags=re.I)
+    text = re.sub(r"^((?:what )?(?:fraction|share|proportion) of .+?),? in percent$", r"\1", text, flags=re.I)
     group = front = ""
     if match := _GROUP.fullmatch(text):
         group, text = match.groups()

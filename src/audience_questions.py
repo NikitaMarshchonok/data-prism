@@ -61,6 +61,17 @@ _ENTITY = {"customers": "Customer", "клиентов": "Customer", "users": "Us
 
 
 def parse_audience(text):
+    # In a changing segment, "by ... of their ... " specifies the entry group.
+    if m := re.fullmatch(rf"by (?:the )?([\w-]+) of their ({_MONTH}) ([a-z]+), "
+                         rf"what (?:percentage|share|percent) of (?:those|these) (leads|customers|users|subjects) "
+                         rf"(?:made|had) (?:an? )?([a-z]+) in ({_MONTH})", text, re.I):
+        text = f"what percentage of {m[4]} with a {m[3]} event in {m[2]} had a {m[5]} event in {m[6]} by {m[1]}"
+    if m := re.fullmatch(r"including trial-only users, (what (?:percent|percentage|share) of all "
+                         r"(?:listeners|users|customers) subscribed .+)", text, re.I):
+        result = parse_audience(m[1])
+        if result and result.get("target_action") == "subscription" and not result.get("period"):
+            return dict(result, include_trial=True)
+        return None
     if match := re.fullmatch(rf"((?:какой )?процент|(?:какая )?доля) зарегистрировавшихся в ({_MONTH}) "
                              r"(клиентов|пользователей) (.+)", text, re.I):
         text = f"{match[1]} {match[3]} зарегистрировались в {match[2]} {match[4]}"
@@ -183,6 +194,8 @@ def bind_audience(plan, frame, roles, units):
     names = [requested] if requested else ["EventType", "Event", "EventKind", "TransactionType", "Kind", "Action"]
     field = plan["measure"] = _one(roles, names, {"category"}, "event_column")
     values = frame[field].dropna().astype(str).str.strip().unique()
+    if plan.pop("include_trial", False):
+        _label(values, "trial")
     target = plan.pop("target_action", "purchase")
     literal = plan.pop("target_name", None)
     plan["target_event"] = _label(values, target, literal)

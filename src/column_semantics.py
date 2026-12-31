@@ -214,6 +214,8 @@ _EVENT_COUNTS = {
     "produced", "defects", "failures", "incidents", "errors", "repairs", "complaints", "returns", "inspected", "rejected",
     "clicks", "impressions", "signups", "registrations", "admissions", "goals", "cnt", "count",
     "words", "guests", "images", "слов", "гостей", "изображений", "attendance", "places", "matches", "wins", "batches",
+    "leased_units", "units_leased", "seats_sold", "cabins_booked", "available_cabins", "total_cabins",
+    "available_places", "available_units",
     "посылки", "посылок", "отправления", "доставки", "заявки", "заявок", "обращения",
     "дефекты", "дефектов", "поломки", "ошибки", "инциденты", "клики", "показы",
 }
@@ -316,7 +318,7 @@ def is_additive_quantity(column: str) -> bool:
     """A physical unit alone is insufficient. Speed, latency and targets can carry units too."""
     return len(measurement_scales(column)) == 1 and bool(re.fullmatch(
         r"distance(?:km|meters|metres)|(?:distance)?(?:kilometers|kilometres)|weight(?:kg|grams|kilograms)|"
-        r"energy(?:wh|kwh|mwh)|duration(?:ms|seconds|minutes|hours)", _concept_key(column)))
+        r"energy(?:wh|kwh|mwh)|(?:duration|patrol)(?:ms|seconds|minutes|hours)", _concept_key(column)))
 
 
 def compatible_scales(first: Any, second: Any) -> bool:
