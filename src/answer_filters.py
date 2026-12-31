@@ -149,9 +149,9 @@ def _threshold(frame, roles, units, field, op, raw):
                 label=raw)
 
 
-def _condition(frame, roles, units, text):
+def _condition(frame, roles, units, text, date_field=None):
     if re.fullmatch(_DATE, text, re.I):
-        return _dates(roles, text, text)
+        return _dates(roles, text, text, date_field)
     equality = _EQUAL.fullmatch(text)
     if equality and equality[2] != "!=" and re.fullmatch(_DATE, equality[3], re.I) and any(
             key.casefold() == equality[1].casefold() and role == "temporal" for key, role in roles.items()):
@@ -179,7 +179,7 @@ def _condition(frame, roles, units, text):
     return _category(frame, roles, text)
 
 
-def resolve_filters(scope, frame, roles, units):
+def resolve_filters(scope, frame, roles, units, *, date_field=None):
     """Parse a conjunction. Never recover a partial plan by skipping a clause."""
     if len(scope) > 512:
         raise FilterIssue()
@@ -193,7 +193,7 @@ def resolve_filters(scope, frame, roles, units):
         if span or bounds:
             if span:
                 first, last = span.groups()[:2] if span[1] else span.groups()[2:]
-                conditions.append(_dates(roles, first, last))
+                conditions.append(_dates(roles, first, last, date_field))
                 rest = scope[span.end():]
             else:
                 field, low, high = bounds.groups()
@@ -210,7 +210,7 @@ def resolve_filters(scope, frame, roles, units):
                 clause = clause[1:-1].strip()
             if "(" in clause or ")" in clause:
                 raise FilterIssue()
-            condition = _condition(frame, roles, units, clause)
+            condition = _condition(frame, roles, units, clause, date_field)
             if not grouped and len(condition.get("values", [])) > 1:
                 ungrouped_or = True
             conditions.append(condition)

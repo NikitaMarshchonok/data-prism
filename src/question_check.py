@@ -34,6 +34,7 @@ from src.answer_filters import FilterIssue, resolve_filters
 from src.business_calculations import bind_business
 from src.column_semantics import business_columns, is_rate_name
 from src.direct_answers import default_operation
+from src.financial_questions import bind_financial
 from src.question_metrics import METRICS, bind_metric
 
 CONTRACT = "question-check-v1"
@@ -42,7 +43,7 @@ ASK_CODES = ("unknown_measure", "ambiguous_measure", "unknown_group", "several_t
              "ambiguous_operation", "rate_operation", "filter_unclear", "filter_ambiguous", "filter_date", "filter_unit",
              "metric_column", "metric_scope", "metric_grain", "column_role", "confirm_column",
              "event_column", "count_scope", "budget_grain", "audience_item", "audience_order",
-             "audience_active", "audience_segment")
+             "audience_active", "audience_segment", "finance_source", "finance_scope", "payment_status", "invoice_status")
 STOP_CODES = ("period_outside", "task_not_supported", "identifier_measure", "sum_rate", "filter_empty",
               "share_invalid", "metric_incomplete", "business_units", "duplicate_conflict",
               "net_sign", "business_denominator", "mixed_currency")
@@ -532,6 +533,7 @@ def _resolve_calculation(question: str, request: Mapping[str, Any], roles: Mappi
     if plan["limit"] is not None and not 1 <= plan["limit"] <= 10:
         return [_item("calculation_scope")]
     try:
+        bind_financial(plan, frame, roles, units)
         if plan["operation"] == "business":
             bind_business(plan, frame, roles, units)
             result["calculation"] = plan

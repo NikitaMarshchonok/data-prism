@@ -120,7 +120,16 @@ _CONCEPTS = (
     ("gross profit", "валовая прибыль", "валовой прибыли"),
     ("net profit", "чистая прибыль", "чистой прибыли"),
     ("operating profit", "операционная прибыль", "операционной прибыли"),
-    ("billings", "amount billed", "billed amount", "invoiced amount", "сумма выставленных счетов"),
+    ("recognized revenue", "revenue recognized", "recognised revenue", "revenue recognised",
+     "признанная выручка", "признанной выручки", "признанную выручку"),
+    ("billings", "amount billed", "billed amount", "invoiced amount", "amount invoiced", "invoice amount",
+     "invoice total", "billed revenue", "invoiced revenue", "total invoiced",
+     "сумма выставленных счетов", "выставленных счетов", "выставленные счета", "сумма счета", "сумма счёта"),
+    ("payments received", "payment received", "payment amount", "amount paid", "paid amount", "cash collected",
+     "collected amount", "amount collected", "cash received", "amount received", "received amount",
+     "actual payments", "customer payments", "received payments", "оплаченная сумма", "сумма оплаты",
+     "cash collections", "payments collected", "поступления", "фактические поступления", "фактических поступлений",
+     "фактические платежи", "фактических платежей", "полученных платежей", "полученные платежи", "оплаты"),
     ("cost of goods sold", "cogs", "себестоимость продаж", "себестоимости продаж"),
     ("gross merchandise value", "gmv"),
     ("average revenue per user", "arpu", "средняя выручка на пользователя"),
@@ -172,6 +181,14 @@ def _business_key(phrase: str):
         if noun.endswith("s") and not noun.endswith(("ss", "us", "is")) and noun != "sales":
             noun = noun[:-1]
         return f"{noun} {metric.removesuffix('s')}", currency
+    return None
+
+
+def financial_concept(phrase):
+    """Identify whole monetary concepts, keeping qualified amounts separate."""
+    key = _business_key(phrase)
+    if key and key[0] in {"revenue", "recognized revenue", "billings", "payments received"}:
+        return key
     return None
 
 
@@ -338,7 +355,7 @@ def measure_hint(column: Any) -> Optional[str]:
         return "number"
     if name == "exchange_rate":
         return "number"
-    if terms & _CURRENCY_TERMS or name in _MONEY_NAMES or currency_codes(column):
+    if terms & _CURRENCY_TERMS or name in _MONEY_NAMES or currency_codes(column) or financial_concept(column):
         return "currency"
     if (terms & {"cnt", "count", "quantity", "records", "units", "volume"}
             and not terms & {"per", "average", "avg", "mean", "median"}):

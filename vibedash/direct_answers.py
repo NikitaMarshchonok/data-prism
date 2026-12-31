@@ -349,7 +349,8 @@ def _entity_wording(answer, ru, key, left, right, note):
             note += (" Каждая строка добавляет свою часть бюджета." if ru else
                      " Each row contributes its own budget amount.")
     else:
-        condition = f"{left} {op} {right}"
+        unit = "$" if answer.get("usd") else ""
+        condition = f"{left} {op} {unit}{right}"
         test = (f"не менее {threshold} строк с {condition}" if ru else
                 f"at least {threshold} rows with {condition}")
         note += (f" Для каждой строки проверено условие {condition}. Затем совпадения подсчитаны по {key}."
@@ -556,6 +557,12 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     if op in ROW_METRICS:
         coverage += (" Каждая строка считается одним наблюдением." if russian else
                      " Each row counts as one observation.")
+    if concept := answer.get("financial_concept"):
+        field = answer["measure"]
+        if answer.get("confirmed_finance"):
+            coverage += f" You confirmed “{field}” as {concept}."
+        elif concept != "revenue":
+            coverage += f" Used “{field}” for {concept}."
     if observation := answer.get("observation"):
         if observation == "delivery":
             coverage += (" Все указанные единицы считаются доставленными." if russian else

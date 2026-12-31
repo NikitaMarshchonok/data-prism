@@ -183,15 +183,50 @@ def _capacity(text, columns):
 
 def _financial(text, columns):
     # A service's billed amount is not necessarily its cost, revenue or payment.
+    if m := re.fullmatch(r"how many ([a-z]+s) (?:worked|handled|completed|had) at least "
+                         r"(\d{1,6}|one|two|three|four|five) (patrols|jobs|shoots|tows|invoices) "
+                         rf"(?:billed|invoiced) ({COMPARISON}) (\$?{NUMBER}) each", text):
+        record = m[3][:-1]
+        return Request(f"count {_key(columns, m[1])} with at least {m[2]} rows where Billings "
+                       f"{_op(m[4])} {m[5].replace(',', '')}",
+                       record if record == "invoice" else _observation(columns, record))
+    if m := re.fullmatch(r"сколько (переводчиков|охранников|клиентов) получили "
+                         r"(?:как минимум|не менее|хотя бы) (два|три|\d{1,6}) задания со сч[её]том "
+                         rf"(свыше|больше|не менее) ({NUMBER}) долларов за каждое", text):
+        entity = {"переводчиков": "translators", "охранников": "guards", "клиентов": "customers"}[m[1]]
+        count = {"два": "2", "три": "3"}.get(m[2], m[2])
+        op = ">" if m[3] == "свыше" else _op(m[3])
+        return Request(f"count {_key(columns, entity)} with at least {count} rows where Billings "
+                       f"{op} $" + m[4].replace(",", ""), _observation(columns, "job"))
+    if m := re.fullmatch(r"сколько осталось по (филиалу|региону|каналу) ([\w-]+) после вычета затрат "
+                         r"из (выставленных счетов|полученных платежей)", text):
+        group = {"филиалу": "Branch", "региону": "Region", "каналу": "Channel"}[m[1]]
+        field = "Billings" if m[3].startswith("выставленных") else "PaymentsReceived"
+        return Request(f"total {field} minus Cost where {group} = {m[2]}")
+    if m := re.fullmatch(rf"for how many ([a-z]+s) did the (sum|average) of "
+                         rf"(billed amounts|payments received) exceed (\$?{NUMBER})(?: per person)?", text):
+        field = "Billings" if m[3] == "billed amounts" else "PaymentsReceived"
+        return Request(f"count {_key(columns, m[1])} with {m[2]} {field} > {m[4]}")
+    if m := re.fullmatch(r"(?:за работу скольких|для скольких) (охранников|переводчиков|клиентов) "
+                         rf"(?:суммарно|в сумме) выставили (больше|меньше|не менее) ({NUMBER}) "
+                         r"долларов(?: на человека)?", text):
+        entity = {"охранников": "guards", "переводчиков": "translators", "клиентов": "customers"}[m[1]]
+        return Request(f"count {_key(columns, entity)} with sum Billings {_op(m[2])} {m[3]} USD")
+    if m := re.fullmatch(rf"how many ([a-z]+s) (billed|invoiced|averaged) ({COMPARISON}) (\$?{NUMBER})"
+                         r"( in billings)? per (job|shoot|tow|patrol|record)( on average)?", text):
+        _require((m[2] == "averaged") == bool(m[5]) and bool(m[5]) != bool(m[7]))
+        return Request(f"count {_key(columns, m[1])} with average Billings {_op(m[3])} {m[4]}",
+                       _observation(columns, m[6]))
+    if m := re.fullmatch(r"(?:at |for )?how many ([a-z]+s) (?:had an|was the) average invoice "
+                         rf"({COMPARISON}) (\$?{NUMBER})", text):
+        return Request(f"count {_key(columns, m[1])} with average Billings {_op(m[2])} {m[3]}", "invoice")
     if m := re.fullmatch(r"(?:for ([\w-]+), )?how much (?:was left|remained) of (?:the )?"
                          r"(?:total )?(?:billed|billings|amount billed) after costs?", text):
-        _require(len(business_columns("amount billed", columns)) == 1)
-        return Request("total amount billed minus Cost" + (f" for {m[1]}" if m[1] else ""))
+        return Request("total Billings minus Cost" + (f" for {m[1]}" if m[1] else ""))
     if m := re.fullmatch(r"(?:at |for )?how many ([a-z]+s) (?:had|with|was the) "
                          rf"(average|total) (?:billings|billed amount|amount billed) ({COMPARISON}) "
                          rf"(\$?{NUMBER})( usd| dollars?)?", text):
-        amount = _one(columns, "BilledAmount", "AmountBilled", "InvoicedAmount", "Billings")
-        return Request(f"count {_key(columns, m[1])} with {m[2]} {amount} {_op(m[3])} {m[4]}{m[5] or ''}")
+        return Request(f"count {_key(columns, m[1])} with {m[2]} Billings {_op(m[3])} {m[4]}{m[5] or ''}")
     if m := re.fullmatch(r"(?:break down |show |give me )?(?:the )?(?:total )?revenue "
                          r"(?:net of|less|after deducting) costs? by (?:each )?([\w-]+(?: [\w-]+)?)", text):
         group = m[1]

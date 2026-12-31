@@ -4,6 +4,7 @@ import re
 
 from src.answer_filters import split_scope
 from src.column_semantics import business_columns, is_count_name, measurement_scales, named_columns
+from src.financial_questions import financial_request
 
 
 _FIELD = r"[\w-]+(?: [\w-]+){0,4}"
@@ -157,7 +158,7 @@ def _single_row(noun, columns):
 
 def _request(text, columns):
     """Recognize complete requests, retaining any following population or group."""
-    if aggregate := _repeat(text) or _derived(text, columns) or _aggregate(text, columns):
+    if aggregate := financial_request(text, columns) or _repeat(text) or _derived(text, columns) or _aggregate(text, columns):
         return aggregate
     if match := _AMOUNT.fullmatch(text):
         measure, subject, tail = match.groups()

@@ -154,7 +154,7 @@ _OCCUPANCY = re.compile(
     rf"({_OP}|превысила) (\d{{1,3}}(?:\.\d+)?)%", re.I)
 _EVENTS = re.compile(
     rf"(?:with|had|с) {_MINIMUM} (?:rows?|records?|строк\w*) (?:where|with|где) "
-    rf"({_FIELD}) ({_OP}) (-?\d+(?:\.\d+)?|{_FIELD})", re.I)
+    rf"({_FIELD}) ({_OP}) (\$?-?\d+(?:\.\d+)?|{_FIELD})", re.I)
 _EXAMS = re.compile(rf"(?:passed|сдали) {_MINIMUM} (?:exams?|экзамен\w*)", re.I)
 _NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "двух": 2, "трёх": 3, "трех": 3}
 
@@ -211,6 +211,9 @@ def _entity_analysis(text):
         return _invalid()
     elif pattern is _EVENTS:
         minimum, left, op, right = test.groups()
+        if right.startswith("$"):
+            options.update(money=True, usd=True)
+            right = right[1:]
     elif pattern is _SUMMARY:
         minimum, agg, field, op, dollar, number, currency = test.groups()
         # Preserve the older total-count contract, including net and deduplication checks.
