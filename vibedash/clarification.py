@@ -22,6 +22,9 @@ def _options(question, item, plan, language):
     """Only offer rewrites that leave the rest of the calculation intact."""
     code = item["code"]
     values = item.get("values", {})
+    if code == "finance_source":
+        return [(name, f"{question.rstrip('?.! ')} using {name} as {values['concept']}")
+                for name in values["columns"] if re.fullmatch(r"[\w-]+(?: [\w-]+){0,4}", name)]
     if code == "budget_grain":
         ru = language_of(question) == "ru"
         base = question.rstrip("?.! ")
@@ -57,7 +60,9 @@ def _choices(question, check, plan, columns, language):
             continue
         # A word may occur both in a condition and in the requested measure.
         # Reject a rewrite if parsing it changes anything outside the chosen slot.
-        if code == "budget_grain":
+        if code == "finance_source":
+            valid = new == dict(plan, finance_choice=[label, item["values"]["concept"]])
+        elif code == "budget_grain":
             valid = new.get("budget_basis") in {"entity", "row"} and new == dict(plan, budget_basis=new["budget_basis"])
         elif code in {"filter_date", "filter_ambiguous"}:
             scope = plan["scope"].replace(item["values"]["clause"], f'{label} = {item["values"]["clause"]}')
