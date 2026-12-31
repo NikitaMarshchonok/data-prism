@@ -12,6 +12,7 @@ from src.answer_filters import filter_rows, split_scope
 from src.business_calculations import calculate_business
 from src.business_questions import parse_business
 from src.column_semantics import business_columns, column_terms, is_count_name, is_rate_name
+from src.industry_questions import Unresolved, industry_request
 from src.natural_questions import normalize_question
 from src.question_metrics import METRICS, calculate_metric, parse_metric
 
@@ -45,7 +46,20 @@ def parse_calculation(question: str, *, columns: Iterable[str] = ()) -> dict | N
     """Recognize a whole request, never an aggregate mentioned inside a different task."""
     text = " ".join(question.strip().rstrip("?.!").split())
     columns = tuple(columns)
-    text = normalize_question(text, columns)
+    try:
+        request = industry_request(text, columns)
+    except Unresolved:
+        # A recognized but ambiguous operation must not fall back to a simpler one.
+        return {"operation": "business", "kind": "invalid", "measure": "", "group": None, "limit": None}
+    if not request:
+        return _parse(normalize_question(text, columns), columns)
+    plan = _parse(request.text, columns)
+    if plan and request.observation:
+        plan["observation"] = request.observation
+    return plan
+
+
+def _parse(text, columns):
     core = _PREFIX.sub("", text, count=1)
     if business := parse_business(core, columns):
         return business

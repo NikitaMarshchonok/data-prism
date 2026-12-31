@@ -497,6 +497,9 @@ def _business_wording(answer, ru):
         return f"P{answer['percentile']}", metric, note
     if kind in {"comparison_count", "comparison_share"}:
         label = _LABELS["count" if kind == "comparison_count" else "row_share"][ru]
+        if "portion" in answer:
+            other = f"{answer['portion']} × {other}"
+            note += (" Сравнение выполнено для каждой строки." if ru else " Compared counts within each row.")
         return label, f"({metric} {answer['compare']} {other})", note
     if kind in {"rate", "unit_cost"}:
         label = ("Доля от итога" if ru else "Overall rate") if kind == "rate" else (
@@ -553,6 +556,13 @@ def wording(answer: dict, language: str = "en") -> tuple[str, str]:
     if op in ROW_METRICS:
         coverage += (" Каждая строка считается одним наблюдением." if russian else
                      " Each row counts as one observation.")
+    if observation := answer.get("observation"):
+        if observation == "delivery":
+            coverage += (" Все указанные единицы считаются доставленными." if russian else
+                         " Assumes all reported units were delivered.")
+        else:
+            coverage += (" Одна строка принята за одно наблюдение." if russian else
+                         f" Assumes one {observation} per row.")
     if op == "percentile":
         coverage += (" Между соседними значениями применена линейная интерполяция." if russian else
                      " Uses linear interpolation between adjacent sorted values.")

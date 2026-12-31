@@ -1,5 +1,6 @@
 """Translate complete, bounded business questions into data-only calculation plans."""
 
+from fractions import Fraction
 import re
 
 from src.answer_filters import split_scope
@@ -258,6 +259,30 @@ def _minimum(value):
     return int(value) if value.isdecimal() else _NUMBERS[value.lower()]
 
 
+def _row_fraction(text):
+    """A comparison within each row, distinct from a pooled rate per ID."""
+    body, group = _group(text)
+    match = re.fullmatch(
+        rf"(count|how many|percentage of|share of) (?:rows|records) where "
+        rf"(?:({_FIELD} = {_FIELD}|{_FIELD}) and )?({_FIELD}) *(>=|<=|>|<|=) *"
+        rf"(?:(0?\.[0-9]{{1,6}}|[0-9]{{1,3}}(?:\.[0-9]{{1,4}})?%)(?: *\* *| of )({_FIELD})"
+        rf"|({_FIELD}) */ *(\d{{1,6}}))", body, re.I)
+    if not match:
+        return None
+    request, scope, left, op, factor, right, divided, divisor = match.groups()
+    if divisor:
+        if not int(divisor):
+            return _invalid()
+        fraction = Fraction(1, int(divisor))
+    else:
+        fraction = Fraction(factor.rstrip("%")) / (100 if factor.endswith("%") else 1)
+    if not 0 < fraction <= 1:
+        return _invalid()
+    kind = "comparison_share" if request.lower().endswith(" of") else "comparison_count"
+    return _plan(kind, left, other=right or divided, compare=op, portion=str(fraction),
+                 nonnegative=True, group=group, scope=f"where {scope}" if scope else "")
+
+
 def parse_business(text, columns):
     """Consume all conditions. Never execute a prefix of an unsupported formula."""
     if len(text) > 700:
@@ -270,6 +295,8 @@ def parse_business(text, columns):
             return _invalid()
         plan["budget_basis"] = "entity" if policy[1].lower().endswith("id") else "row"
         return plan
+    if fraction := _row_fraction(text):
+        return fraction
     if audience := parse_audience(text):
         return _plan("entity_audience", "", **audience)
     if plan := _entity_analysis(text):
