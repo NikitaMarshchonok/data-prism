@@ -5,6 +5,7 @@ import re
 from src.answer_filters import split_scope
 from src.audience_questions import parse_audience
 from src.column_semantics import business_columns, named_columns
+from src.event_aggregates import COMPARISON, NUMBER, record_metric
 from src.event_questions import parse_event
 
 
@@ -14,12 +15,13 @@ _SYMBOL = {"more than": ">", "greater than": ">", "above": ">", "over": ">", "б
            "exceeds": ">", "exceeded": ">",
            "less than": "<", "below": "<", "меньше": "<", "at least": ">=", "не менее": ">=", "at most": "<="}
 _ENTITY = {"shoppers": "Shopper", "buyers": "Buyer", "customers": "Customer", "clients": "Client",
+           "trucks": "Truck", "грузовиков": "Truck",
            "accounts": "Account", "users": "User", "аккаунтов": "Account", "клиентов": "Customer",
            "покупателей": "Shopper", "пользователей": "User"}
 _COUNT = re.compile(
     rf"(?:how many|count|сколько) (?:distinct |unique |уникальных )?({_FIELD}) "
     rf"(?:(?:with|where|whose|с) (?:total|summed|суммой) ({_FIELD})|"
-    r"(spent|generated|paid|принесли|потратили)) "
+    r"(?:суммарно )?(spent|generated|paid|принесли|потратили)) "
     rf"({_OP}) (\$?)(\d+(?:\.\d+)?)( dollars?| USD| доллар(?:ов|а)?)?"
     r"( net)?(?: across all (?:their )?receipts| in total(?: revenue)?| суммарно)?"
     r"((?: (?:in|for|where|during|за|где|в) [^?!]+?)?)"
@@ -122,8 +124,9 @@ def _expression(text, scope, skip):
 
 
 _POPULATION = re.compile(
-    r"(?:(?P<count>count|how many|сколько)|(?P<share>(?:what )?(?:percentage|share|fraction) of|доля)) "
-    r"(?:(?:distinct|unique|уникальных) )?(?P<entity>[\w-]+) (?P<condition>.+)", re.I)
+    r"(?:(?P<count>count|how many|сколько|число|у скольких)|(?P<share>(?:what )?(?:percentage|percent|share|fraction) of|"
+    r"(?:какая )?доля|(?:какой )?процент)) "
+    r"(?:(?:distinct|unique|all|уникальных|всех) )?(?P<entity>[\w-]+) (?P<condition>.+)", re.I)
 _BUDGET = re.compile(
     r"(?:(?:were |went |ended up )?over budget|exceeded (?:their |the )?budgets?|превысили бюджет)"
     r"(?: overall| after (?:offsetting|accounting for) savings(?: across all (?:departments|phases))?"
@@ -137,6 +140,17 @@ _POOLED = re.compile(
     rf"(?:with|where|had|с) (?:a |an )?(?:(?:overall |weighted )?(?:ctr|click[- ]through rate)"
     rf"|(?:rate of|долей) ({_FIELD}) / ({_FIELD})) ({_OP}) (\d{{1,3}}(?:\.\d+)?)%", re.I)
 _MINIMUM = r"(?:at least|не менее) (\d{1,6}|one|two|three|four|five|двух|тр[её]х)"
+_SUMMARY = re.compile(
+    rf"(?:with|where|whose|had|с|где) (?:{_MINIMUM} (?:rows|records|строк|записей) (?:and|и) )?"
+    rf"(?:an? )?(average|mean|sum|total|суммой|сумма|средним|среднее) (?:of )?({_FIELD}) "
+    rf"({COMPARISON}) (\$?)({NUMBER})( USD| dollars?| доллар(?:ов|а)?)?(?=$| )", re.I)
+_OVERALL = re.compile(
+    rf"(?:with|where|had|с|где) (?:overall ({_FIELD}) / ({_FIELD})|"
+    rf"sum (?:of )?({_FIELD}) (?:divided by|/) sum (?:of )?({_FIELD})|"
+    rf"отношением суммы ({_FIELD}) к сумме ({_FIELD})) ({_OP}) (\d{{1,3}}(?:\.\d+)?)%", re.I)
+_OCCUPANCY = re.compile(
+    rf"(?:(?:with|had) overall occupancy|с общей загрузкой|загрузка за весь период|с загрузкой за весь период) "
+    rf"({_OP}|превысила) (\d{{1,3}}(?:\.\d+)?)%", re.I)
 _EVENTS = re.compile(
     rf"(?:with|had|с) {_MINIMUM} (?:rows?|records?|строк\w*) (?:where|with|где) "
     rf"({_FIELD}) ({_OP}) (-?\d+(?:\.\d+)?|{_FIELD})", re.I)
@@ -169,7 +183,7 @@ def _entity_analysis(text):
         return None
     # Consume the complete test first. "where" inside a row test and
     # "for" in "accounting for savings" do not introduce scope filters.
-    for pattern in (_EXAMS, _EVENTS, _BUDGET, _POOLED, _TOTALS):
+    for pattern in (_EXAMS, _EVENTS, _BUDGET, _POOLED, _TOTALS, _OVERALL, _OCCUPANCY, _SUMMARY):
         if test := pattern.match(condition):
             break
     else:
@@ -196,11 +210,33 @@ def _entity_analysis(text):
         return _invalid()
     elif pattern is _EVENTS:
         minimum, left, op, right = test.groups()
-    elif pattern is _POOLED:
-        left, right, op, threshold = test.groups()
+    elif pattern is _SUMMARY:
+        minimum, agg, field, op, dollar, number, currency = test.groups()
+        # Preserve the older total-count contract, including net and deduplication checks.
+        if (output == "count" and not minimum and _COUNT.fullmatch(base)
+                and (entity.lower() in _ENTITY or "key" in options)):
+            return None
+        n = _minimum(minimum) if minimum else 1
+        if not n:
+            return _invalid()
+        metric = record_metric(agg, field, op, dollar, number, currency)
+        return _plan("entity_analysis", "", reduction="events", event="record", event_test={},
+                     event_metric=metric, compare=">=", threshold=str(n), **options)
+    elif pattern in (_POOLED, _OVERALL, _OCCUPANCY):
+        if pattern is _POOLED:
+            left, right, op, threshold = test.groups()
+            left, right = left or "Clicks", right or "Impressions"
+        elif pattern is _OCCUPANCY:
+            op, threshold = test.groups()
+            if op.lower() == "превысила":
+                op = ">"
+            left, right = "", ""
+            options["occupancy"] = True
+        else:
+            left, right, op, threshold = [part for part in test.groups() if part is not None]
         if float(threshold) > 100:
             return _invalid()
-        return _plan("entity_analysis", left or "Clicks", other=right or "Impressions", reduction="rate",
+        return _plan("entity_analysis", left, other=right, reduction="rate",
                      compare=_SYMBOL.get(op.lower(), op), threshold=threshold, **options)
     elif pattern is _BUDGET:
         return _plan("entity_analysis", "Cost", other="Budget", reduction="difference",
@@ -210,12 +246,16 @@ def _entity_analysis(text):
         symbol = (op or gap_op).lower()
         return _plan("entity_analysis", left, other=right or subtrahend, reduction="difference",
                      compare=_SYMBOL.get(symbol, symbol), threshold=threshold or "0", **options)
-    n = int(minimum) if minimum.isdecimal() else _NUMBERS[minimum.lower()]
+    n = _minimum(minimum)
     if not n:
         return _invalid()
     options["cutoff" if re.fullmatch(r"-?\d+(?:\.\d+)?", right) else "other"] = right
     return _plan("entity_analysis", left, reduction="matches",
                  compare=_SYMBOL.get(op.lower(), op), threshold=str(n), **options)
+
+
+def _minimum(value):
+    return int(value) if value.isdecimal() else _NUMBERS[value.lower()]
 
 
 def parse_business(text, columns):
@@ -404,5 +444,5 @@ def parse_business(text, columns):
 
 
 def _group(text):
-    parts = re.split(r" (?:by|по(?! \d{4}\b)) ", text, maxsplit=1, flags=re.I)
+    parts = re.split(r" (?:(?<!divided )by|по(?! \d{4}\b)) ", text, maxsplit=1, flags=re.I)
     return (parts[0], parts[1]) if len(parts) == 2 else (text, None)

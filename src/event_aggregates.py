@@ -30,6 +30,13 @@ def _money(aggregation, fields, op, sign, number, suffix):
     return _metric(aggregation, fields, op, number, money=True, usd=bool(sign or suffix))
 
 
+def record_metric(operation, field, op, sign, number, suffix):
+    """A named column supplies the unit unless the request also specifies dollars."""
+    mean = operation.lower() in {"average", "mean", "средним", "среднее"}
+    dollars = bool(sign or suffix)
+    return _metric("mean" if mean else "sum", [field], op, number, money=dollars, usd=dollars)
+
+
 def _amounts(event):
     return [event + "Amount", event + "Value", "Amount"]
 

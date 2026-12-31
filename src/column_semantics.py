@@ -196,7 +196,8 @@ def is_capacity_name(column: Any) -> bool:
     """Capacities are measurable counts, but may repeat across snapshots."""
     return _normalized_name(column) in {
         "seats", "paid_seats", "licensed_seats", "active_seats", "available_seats", "total_seats",
-        "beds", "available_beds", "occupied_beds", "rooms", "available_rooms", "occupied_rooms",
+        "sold_seats", "booked_seats", "cabins", "booked_cabins", "occupied_seats",
+        "beds", "total_beds", "available_beds", "occupied_beds", "rooms", "total_rooms", "available_rooms", "occupied_rooms",
     }
 
 
